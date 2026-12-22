@@ -37,6 +37,19 @@ class Owner(QWidget):
 
 
 class AvatarMaskTests(unittest.TestCase):
+    def test_image_opacity_is_independent_of_background(self):
+        avatar=self.owner.avatar
+        background=self.owner.settings['avatar_background_opacity']
+        self.owner.settings['avatar_image_opacity']=40
+        avatar.scale_image()
+        image=avatar.display_pixmap().toImage()
+        alpha=image.pixelColor(image.width()//2,image.height()//2).alpha()
+        self.assertTrue(100<=alpha<=103)
+        self.assertEqual(self.owner.settings['avatar_background_opacity'],background)
+        self.owner.settings['avatar_image_opacity']=100
+        avatar.scale_image()
+        self.assertEqual(avatar.display_pixmap().toImage().pixelColor(0,0).alpha(),255)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

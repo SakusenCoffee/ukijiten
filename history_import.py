@@ -1,5 +1,6 @@
 """Read-only source adapters for importing existing GSM and Mokuro history."""
 from collections import defaultdict
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -7,6 +8,50 @@ import sqlite3
 
 from reading_stats import ReadingStats, gsm_line_key, local_timestamp,japanese_characters
 from study_day import study_date
+
+
+def gsm_game_library(path, include_images=True):
+    """Read played titles and GSM's own daily totals without importing ledger entries."""
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)) as source:
+        source.execute('BEGIN')
+        days = defaultdict(dict)
+        recorded_names = defaultdict(set)
+        for identifier, name, day, characters in source.execute('''
+                SELECT game_id, game_name, date(timestamp, 'unixepoch', 'localtime'), SUM(length(line_text))
+                FROM game_lines WHERE (game_id <> '' OR trim(game_name) <> '') AND timestamp > 0
+                GROUP BY 1, 2, 3'''):
+            if day:
+                name = (name or '').strip()
+                identifier = identifier or 'name:' + name.casefold()
+                if name:
+                    recorded_names[identifier].add(name)
+                row = days[identifier].setdefault(day, {'day': day, 'characters': 0, 'seconds': None})
+                row['characters'] += characters or 0
+        has_rollups = source.execute("SELECT 1 FROM sqlite_master WHERE name='game_daily_rollup'").fetchone()
+        if has_rollups:
+            for identifier, day, characters, seconds in source.execute('''
+                    SELECT game_id, date, total_characters, total_reading_time_seconds FROM game_daily_rollup
+                    WHERE game_id <> '' AND date <> '' '''):
+                # GSM writes rollups after a day ends. They take precedence over the raw lines.
+                days[identifier][day] = {'day': day, 'characters': int(characters or 0), 'seconds': float(seconds or 0)}
+        metadata = {}
+        columns = {row[1] for row in source.execute('PRAGMA table_info(games)')}
+        details = ', '.join(field if field in columns else "''" for field in ('description', 'release_date', 'vndb_id'))
+        image_column = 'image' if include_images else "''"
+        for identifier, original, romaji, english, scene, image, about, release, vndb in source.execute(f'''
+                SELECT id, title_original, title_romaji, title_english, obs_scene_name, {image_column}, {details} FROM games'''):
+            title = original or english or romaji or scene
+            if title:
+                metadata[identifier] = {'title': title, 'aliases': [original, english, romaji, scene], 'image': image or '',
+                                        'description': about or '', 'release': release or '', 'vndb_id': vndb or ''}
+        games = []
+        for identifier, daily in days.items():
+            names = sorted(recorded_names[identifier])
+            profile = metadata.get(identifier, {'title': next(iter(names), ''), 'aliases': [], 'image': ''})
+            if profile['title']:
+                ordered_days = [daily[day] for day in sorted(daily, reverse=True)]
+                games.append({**profile, 'id': identifier, 'aliases': [*profile['aliases'], *names], 'days': ordered_days})
+    return games
 
 
 def import_gsm(store, path):

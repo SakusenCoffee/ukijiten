@@ -17,7 +17,7 @@ function renderStatsSourceSettings() {
   const heading=document.createElement('div');heading.className='stats-top';
   const back=document.createElement('button');back.className='dictionary-back-icon';back.title='Back to Statistics';back.setAttribute('aria-label',back.title);back.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 3 8l5 5M3 8h9M5 20v-4m6 4v-8m6 8V6m5 14H3"/></svg>';
   back.onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);};
-  const title=document.createElement('h2');title.textContent='Stats settings';const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back,dictionaryBackButton());heading.append(navigation,title);area.append(heading);
+  const title=document.createElement('h2');title.textContent='Stats settings';const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);heading.append(navigation,title);area.append(heading);
   const form=document.createElement('form');form.className='stats-source-settings';area.append(form);
   const description=document.createElement('p');description.className='stats-setting-note';description.textContent='Disabling a source stops updates. Uploaded files stay enabled.';form.append(description);
   function rememberExpanded(details,key,expanded){
@@ -102,7 +102,7 @@ function renderStatsSourceSettings() {
     }
     if(source==='renshuu'){
       field(setup,'API key','',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'');
-      const saveConnection=document.createElement('button');saveConnection.type='button';saveConnection.textContent='Save connection';saveConnection.onclick=()=>{saveConnection.disabled=true;app.stats_save_sources(JSON.stringify({renshuu:{...conf,enabled:true}}),response=>{const result=JSON.parse(response);saveConnection.disabled=false;if(result.error){document.getElementById('stats-source-save-status').textContent=result.error;return;}readingStats.source_settings=result.settings;statsSettingsDraft.renshuu=result.settings.renshuu;renderStatsSourceSettings();document.getElementById('stats-source-save-status').textContent='Connection saved. Use Refresh to update activity.';});};setup.append(saveConnection);
+      const saveConnection=document.createElement('button');saveConnection.type='button';saveConnection.textContent='Save connection';saveConnection.onclick=()=>{saveConnection.disabled=true;app.stats_save_sources(JSON.stringify({renshuu:{...conf,enabled:true}}),response=>{if(!form.isConnected)return;const result=JSON.parse(response);saveConnection.disabled=false;if(result.error){document.getElementById('stats-source-save-status').textContent=result.error;return;}readingStats.source_settings=result.settings;statsSettingsDraft.renshuu=result.settings.renshuu;renderStatsSourceSettings();document.getElementById('stats-source-save-status').textContent='Connection saved. Use Refresh to update activity.';});};setup.append(saveConnection);
     }
     if(source==='mokuro') {
       for(const [key,label] of [['google_drive','Google Drive'],['mega','MEGA'],['onedrive','OneDrive']]) {
@@ -113,6 +113,7 @@ function renderStatsSourceSettings() {
         connect.onclick=()=>{connect.disabled=true;app.stats_cloud_connect(key);};
         const disconnect=document.createElement('button');disconnect.type='button';disconnect.textContent='Disconnect';disconnect.dataset.cloudDisconnect=key;
         disconnect.onclick=()=>{disconnect.disabled=true;app.stats_cloud_disconnect(key,response=>{
+          if(!form.isConnected)return;
           const result=JSON.parse(response);disconnect.disabled=false;
           if(result.error){document.getElementById('stats-source-save-status').textContent=result.error;return;}
           readingStats.cloud_connections=result.connections;
@@ -134,6 +135,7 @@ function renderStatsSourceSettings() {
         if(![...body.querySelectorAll('input')].every(input=>input.reportValidity()))return;
         connectWebdav.disabled=true;webdavStatus.textContent='Saving…';
         app.stats_save_sources(JSON.stringify({mokuro:{enabled:true,webdav:{...webdav,enabled:true}}}),response=>{
+          if(!form.isConnected)return;
           const result=JSON.parse(response);connectWebdav.disabled=false;
           if(result.error){webdavStatus.textContent=result.error;return;}
           readingStats.source_settings=result.settings;statsSettingsDraft.mokuro.enabled=true;statsSettingsDraft.mokuro.webdav=result.settings.mokuro.webdav;
@@ -175,6 +177,7 @@ function renderStatsSourceSettings() {
   setupStatsBackToTop();
   form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;save.disabled=true;
     app.stats_save_sources(JSON.stringify(statsSettingsDraft),response=>{
+      if(!form.isConnected)return;
       const result=JSON.parse(response);save.disabled=false;
       if(result.error){status.textContent=result.error;return;}
       readingStats.refresh_notice='';readingStats.source_settings=result.settings;statsSettingsDraft=null;statsNotice='Settings saved';updateReadingStats(readingStats);
@@ -212,6 +215,7 @@ function refreshUploadedFiles() {
       info.textContent=file.kind==='jpdb'?statsNumber(file.reviews)+' reviews':file.kind==='renshuu'?statsNumber(file.activity_days)+' days of study-goal activity':statsNumber(file.characters)+' characters · '+Math.floor(file.seconds/3600)+'h '+Math.floor(file.seconds%3600/60)+'m';text.append(name,info);
       const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';remove.title='Remove this history from the totals';
       remove.onclick=()=>{remove.disabled=true;app.stats_remove_file(file.id,response=>{
+        if(!list.isConnected)return;
         const result=JSON.parse(response);
         if(result.error){remove.disabled=false;document.getElementById('stats-source-save-status').textContent=result.error;return;}
         readingStats.imported_files=result.files;
@@ -234,7 +238,7 @@ function renderManualEntries(parent) {
     const text=document.createElement('div'),name=document.createElement('strong'),info=document.createElement('small');name.textContent=entry.description;
     info.textContent=entry.day+' · '+statsNumber(entry.characters)+' characters · '+Math.floor(entry.seconds/3600)+'h '+Math.floor(entry.seconds%3600/60)+'m';text.append(name,info);
     const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';
-    remove.onclick=()=>app.stats_remove_manual(entry.id,response=>{if(JSON.parse(response).ok){readingStats.manual_entries=readingStats.manual_entries.filter(item=>item.id!==entry.id);renderManualEntries(parent);}});
+    remove.onclick=()=>app.stats_remove_manual(entry.id,response=>{if(parent.isConnected&&JSON.parse(response).ok){readingStats.manual_entries=readingStats.manual_entries.filter(item=>item.id!==entry.id);renderManualEntries(parent);}});
     row.append(text,remove);card.append(row);
   }
   parent.append(card);

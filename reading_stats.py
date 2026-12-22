@@ -72,6 +72,10 @@ class ReadingStats:
             CREATE INDEX IF NOT EXISTS study_asset_key ON study_asset_rows(key);
             CREATE TABLE IF NOT EXISTS game_ocr_texts(key TEXT PRIMARY KEY,digest TEXT,captured REAL);
             CREATE INDEX IF NOT EXISTS game_ocr_digest ON game_ocr_texts(digest,captured);
+            CREATE TABLE IF NOT EXISTS ocr_mined_words (
+                note_id INTEGER PRIMARY KEY, source TEXT NOT NULL, term TEXT NOT NULL,
+                reading TEXT NOT NULL, sentence TEXT NOT NULL, captured REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS ocr_mined_source ON ocr_mined_words(source,captured);
             CREATE TABLE IF NOT EXISTS game_ocr_echoes(remote_key TEXT PRIMARY KEY,native_key TEXT,digest TEXT);
             CREATE TABLE IF NOT EXISTS gsm_live_texts(key TEXT PRIMARY KEY,digest TEXT,captured REAL);
             CREATE INDEX IF NOT EXISTS gsm_live_digest ON gsm_live_texts(digest,captured);
@@ -99,6 +103,46 @@ class ReadingStats:
     def set_preference(self, key, value):
         with self.db:
             self.db.execute('INSERT OR REPLACE INTO preferences VALUES (?,?)', (key, json.dumps(value)))
+
+    def save_capture_games(self, profiles, choice, merged_sources=()):
+        aliases = self.preference('source_aliases', {})
+        aliases.update({f'Screen OCR · {identifier}': f"Screen OCR · {item['title']}"
+                        for identifier, item in profiles.items()})
+        with self.db:
+            for source, destination in merged_sources:
+                for table in ('readings', 'ocr_mined_words'):
+                    self.db.execute(f'UPDATE {table} SET source=? WHERE source=?', (destination, source))
+            self.db.executemany('INSERT OR REPLACE INTO preferences VALUES (?,?)', (
+                ('capture_games', json.dumps({'profiles': profiles, 'choice': choice})),
+                ('source_aliases', json.dumps(aliases)),
+            ))
+
+    def record_game_ocr(self, session, text, seconds, characters=None, source='Screen OCR', captured=None):
+        stamp = datetime.fromtimestamp(captured).astimezone() if captured is not None else local_timestamp()
+        day = stamp.date().isoformat()
+        if text:
+            key = 'game-ocr:' + uuid.uuid4().hex
+            with self.db:
+                self.db.execute('INSERT INTO readings VALUES (?,?,?,?,?,?,?,?)',
+                                (key, day, source, len(japanese_characters(text)) if characters is None else characters,
+                                 0, 'live', 0, stamp.timestamp()))
+                self.db.execute('INSERT INTO reading_texts VALUES (?,?)', (key, text))
+        elif seconds > 0:
+            key = f'game-ocr:{session}:{day}:{study_date(stamp, self.day_cutoff_hour())}'
+            with self.db:
+                self.db.execute('''INSERT INTO readings
+                    SELECT ?,?,?,0,?,'live',0,? WHERE NOT EXISTS (SELECT 1 FROM reading_deleted WHERE key=?)
+                    ON CONFLICT(key) DO UPDATE SET seconds=readings.seconds+excluded.seconds''',
+                    (key, day, source, seconds, stamp.timestamp(), key))
+
+    def ocr_reading_seconds(self, since):
+        return self.db.execute("SELECT COALESCE(SUM(seconds), 0) FROM readings "
+                               "WHERE key GLOB 'game-ocr:*' AND seconds > 0 AND captured >= ?", (since,)).fetchone()[0]
+
+    def record_ocr_word(self, note_id, source, term, reading, sentence):
+        with self.db:
+            self.db.execute('INSERT OR IGNORE INTO ocr_mined_words VALUES (?,?,?,?,?,?)',
+                            (note_id, source, term, reading, sentence, datetime.now().timestamp()))
 
     def record(self, key, text, source='Texthooker', timestamp=None, revision=0, excluded=False):
         if self.db.execute('SELECT 1 FROM reading_deleted WHERE key=?',(key,)).fetchone():return False
@@ -300,6 +344,11 @@ class ReadingStats:
         for day,milliseconds,_ in anki_rows:
             days.setdefault(day, {'characters': 0, 'seconds': 0})['seconds'] += milliseconds/1000
         consistency_days={day:{'characters':characters,'seconds':seconds} for day,characters,seconds in rows}
+        pace_days = {day: {'characters': chars, 'seconds': seconds} for day, chars, seconds in self.db.execute(f'''
+            SELECT day,SUM(chars),SUM(duration) FROM (
+                SELECT day,source,SUM(characters) AS chars,SUM(seconds) AS duration
+                FROM {readings} GROUP BY day,source HAVING chars>0 AND duration>0
+            ) GROUP BY day''')}
         anki_days={day:{'seconds':milliseconds/1000,'reviews':reviews} for day,milliseconds,reviews in anki_rows}
         total = sum(row[1] for row in rows)
         activity_dates = {row[0] for row in rows} | {day for day,value in anki_days.items() if value['reviews']>0 or value['seconds']>0}
@@ -335,7 +384,7 @@ class ReadingStats:
             f'SELECT {display_source} AS display_source,SUM(characters),SUM(seconds),COUNT(DISTINCT day) FROM {readings} WHERE characters>0 OR seconds>0 GROUP BY display_source ORDER BY SUM(characters) DESC', parameters)]
         from reading_scripts import totals as script_totals
         return {'scripts':script_totals(self.db,readings,total),'study_sources':study_sources,'today_day':today.isoformat(),'day_cutoff_hour':cutoff,'total': total, 'today': days.get(today.isoformat(), {}).get('characters', 0),
-            'days': days, 'consistency_days': consistency_days, 'anki_days': anki_days, 'active_days': len(rows), 'streak': current, 'longest': longest,
+            'days': days, 'consistency_days': consistency_days, 'pace_days': pace_days, 'anki_days': anki_days, 'active_days': len(rows), 'streak': current, 'longest': longest,
             'seconds': reading_seconds + anki_seconds, 'reading_seconds': reading_seconds, 'anki_seconds': anki_seconds, 'anki_decks': anki_decks, 'sources': sources,
             'recent': [dict(zip(('day','source','characters','kind','seconds'), row)) for row in self.db.execute(
                 f'SELECT day,{display_source} AS display_source,SUM(characters),kind,SUM(seconds) FROM {readings} WHERE characters>0 OR seconds>0 GROUP BY day,display_source,kind ORDER BY day DESC LIMIT 12', parameters)],

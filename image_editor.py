@@ -68,6 +68,8 @@ def avatar_rect(image_size,pane_size,settings):
     x=(pane_size.width()-size.width() if settings.get('avatar_right',False) else 0) if fill or stacked else (pane_size.width()-size.width())//2
     at_top=settings.get('avatar_top',False) if stacked else settings.get('avatar_vertical_position')=='top'
     y=0 if at_top else pane_size.height()-size.height()
+    x+=round(pane_size.width()*settings.get('avatar_offset_x',0)/100)
+    y+=round(pane_size.height()*settings.get('avatar_offset_y',0)/100)
     return QRect(x,y,size.width(),size.height())
 
 
@@ -147,7 +149,7 @@ class ImageEditDialog(QDialog):
         super().__init__(parent);self.kind=kind;self.source,edit=source_and_edit(path)
         reader=QImageReader(self.source);reader.setAutoTransform(True);self.original=reader.read()
         if self.original.isNull():raise ValueError('Could not read this image.')
-        self.setWindowTitle('Edit avatar' if kind=='avatar' else 'Edit dictionary background');self.resize(760,650)
+        self.setWindowTitle({'avatar':'Edit avatar','background':'Edit dictionary background','navbar-icon':'Edit navbar icon'}[kind]);self.resize(760,650)
         self.setWindowModality(Qt.WindowModality.WindowModal)
         color=QColor(settings.get('panel_color','#183b47'));light=color.lightnessF()>.65
         text='#152126' if light else '#eef3f5'
@@ -157,7 +159,9 @@ class ImageEditDialog(QDialog):
         layout=QVBoxLayout(self);layout.setSpacing(12);layout.setContentsMargins(18,18,18,18)
         tools=QHBoxLayout();self.operations=[]
         self.canvas=CropCanvas(self.original,self)
-        for title,operation in [('Rotate left','left'),('Rotate right','right'),('Mirror left/right','horizontal'),('Mirror top/bottom','vertical')]:
+        operations = [('Rotate left','left'),('Rotate right','right'),('Mirror left/right','horizontal'),('Mirror top/bottom','vertical')]
+        if kind=='navbar-icon':operations=[('Mirror left/right','horizontal')]
+        for title,operation in operations:
             button_widget=QPushButton(title);button_widget.setObjectName('image-'+operation);button_widget.clicked.connect(lambda checked=False,op=operation:self.transform_image(op));tools.addWidget(button_widget)
         reset=QPushButton('Reset');reset.clicked.connect(self.reset);tools.addWidget(reset);layout.addLayout(tools)
         self.crop_check=QCheckBox('Crop image');self.crop_check.setToolTip('Drag on the image to select a crop. Drag inside it to move it; drag a corner to resize it.')
@@ -173,6 +177,7 @@ class ImageEditDialog(QDialog):
         self.fill.setChecked(settings.get('avatar_fill_pane',False));self.fill.setVisible(kind=='avatar');layout.addWidget(self.fill)
         self.auto_sides=QCheckBox('Auto-mirror when swapping sides (⇄)');self.auto_sides.setChecked(settings.get(kind+'_auto_mirror_sides',False));layout.addWidget(self.auto_sides)
         self.auto_vertical=QCheckBox('Auto-mirror when moving top/bottom (⇅)');self.auto_vertical.setChecked(settings.get(kind+'_auto_mirror_vertical',False));layout.addWidget(self.auto_vertical)
+        self.auto_vertical.setVisible(kind!='navbar-icon')
         self.notice=QLabel('Drag on the image to crop. Original files stay unchanged.');self.notice.setWordWrap(True);layout.addWidget(self.notice)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Apply|QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)

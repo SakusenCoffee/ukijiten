@@ -1,0 +1,12 @@
+/* Midnight. Smoked blue surfaces and violet highlights. */
+:root {
+  --ui-panel:#121528; --ui-fg:#edf2ff; --ui-quiet:#b8c4e6;
+  --ui-stroke:#526498; --ui-corner:8px; --ui-card-corner:14px;
+  --ui-active:#b5bcff; --ui-focus:#ced6ff; --ui-on:#131b38; --ui-mark:#a9bfff;
+  --ui-control:linear-gradient(#30395b,#222d50);
+  --ui-slot:#181f39;
+  --ui-selected:linear-gradient(128deg,#b2d9ff,#c9b8ff);
+  --ui-paper:linear-gradient(116deg,#1e2848f7,#17182df7);
+  --ui-relief:inset 0 1px 0 #e1ecff3d, inset 0 0 0 1px #a6bfff24;
+  --ui-binding:inset 1px 1px #b8c8ff0a,0 4px 9px #06091428;
+}

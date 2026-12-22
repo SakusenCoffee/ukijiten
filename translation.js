@@ -1,13 +1,13 @@
 let translationConfig=null,translationDraft=null,translationModels=[],translationSequence=0,translationDetectTimer=null,translationModelsRequest=null;
 const translationState={text:'',output:'',language:'',target:'en',busy:false,request:'',notice:''};
-function translationId(){return String(++translationSequence);}
+function translationId(){return lookupViewRequestKey+String(++translationSequence);}
 function openTranslation(config){
   translationConfig=config;translationDraft=structuredClone(config);translationState.target=config.target;
-  closeSettings();showSettings(motion);
-  const area=document.getElementById('inline-settings');area.replaceChildren();area.dataset.page='translation';area.setAttribute('aria-label','Translation');
+  closeSettings();
+  const area=createAppPage('Translation','translation');
   const pane=document.createElement('div');pane.className='translation-pane';area.append(pane);
   const heading=document.createElement('div');heading.className='translation-heading';
-  const title=document.createElement('h2');title.textContent='Translation';heading.append(dictionaryBackButton(),title);pane.append(heading);
+  const title=document.createElement('h2');title.textContent='Translation';heading.append(title);pane.append(heading);
   const connection=document.createElement('details');connection.className='metadata-selector translation-connection';
   const summary=document.createElement('summary');summary.textContent='Model & connection';connection.append(summary);
   const settings=document.createElement('div');settings.className='translation-provider-settings';connection.append(settings);pane.append(connection);

@@ -94,7 +94,7 @@ def anki_request(config, action, **params):
         with urllib.request.urlopen(request, timeout=20) as response:
             data = json.load(response)
     except (OSError, ValueError):
-        raise ValueError('AnkiConnect unavailable. Open Anki and check its address and API key.') from None
+        raise ValueError('AnkiConnect unavailable') from None
     if not isinstance(data, dict) or data.get('error'):
         raise ValueError('AnkiConnect: ' + str(data.get('error', 'invalid response')) if isinstance(data, dict) else 'Invalid AnkiConnect response.')
     return data.get('result')

@@ -1,102 +1,56 @@
-# Performance review
+# Performance and memory
 
-## Search
+## Repeated lookups
 
-The existing SQLite term and reading indexes are appropriate. Search keeps its
-current romaji variants, wildcard rules, ranking, dictionary order and 40-result
-limit per dictionary. Popup search keeps its independent source selection and
-longest-match behavior.
+The following measurements compare the same dictionary collection and saved display preferences before and after the renderer changes. Both runs used Qt WebEngine offscreen on Linux. Each run made six passes over the six queries below, cleared the search and waited approximately nine seconds. The final five passes supply the warm medians.
 
-Changes:
+| Process after clearing the query | Before | After |
+| --- | ---: | ---: |
+| Qt application | 220.4 MiB | 227.1 MiB |
+| Main web renderer | 1,012.4 MiB | 149.3 MiB |
+| Sum of these two processes | 1,232.8 MiB | 376.4 MiB |
 
-- Cache recent result rows across panes, bounded by 128 entries and approximately
-  16 MiB of Python row/string storage. Database, WAL and journal changes invalidate
-  keys, including imports and source enable/order changes.
-- Prepare definitions in lookup workers. Cache rendered definitions separately,
-  bounded by 512 entries and approximately 8 MiB of string storage.
-- Deliver completion through queued Qt signals instead of 25 ms polling for main
-  searches and 8 ms polling for popup searches. Stale results remain discarded.
-- Fetch popup definitions in one batch and read metadata-source flags in one query.
+Values are proportional set size (PSS) from Linux `/proc/PID/smaps_rollup`. PSS divides shared pages among processes. A desktop monitor may group additional processes or use a different metric. The table excludes the optional overlay, model workers, other Qt helpers and GPU allocations.
 
-Measurements on a 4.81-million-entry collection (five repetitions, warm OS cache):
-
-| Query | Result rows | Direct SQL median | Result-cache median |
+| Query | Result rows | Warm second frame before | Warm second frame after |
 | --- | ---: | ---: | ---: |
-| 先生 | 31 | 0.234 ms | 0.024 ms |
-| sensei | 112 | 0.500 ms | 0.025 ms |
-| 懐 | 248 | 1.941 ms | 0.024 ms |
-| hara | 262 | 3.819 ms | 0.023 ms |
-| あ | 320 | 109.201 ms | 0.025 ms |
-| *先生 | 69 | 446.260 ms | 0.023 ms |
-| 先? | 280 | 2.989 ms | 0.023 ms |
+| 先生 | 28 | 58.7 ms | 58.9 ms |
+| 読む | 14 | 60.5 ms | 60.2 ms |
+| 瞬く | 45 | 69.7 ms | 59.8 ms |
+| あ | 280 | 255.8 ms | 69.0 ms |
+| せ | 261 | 248.6 ms | 68.5 ms |
+| そう | 246 | 189.1 ms | 66.7 ms |
 
-These are backend lookup times, not keystroke-to-paint measurements. They exclude
-metadata enrichment, rendering, and the unchanged 180 ms typing debounce. First
-lookups still depend on disk/cache state. Leading wildcards still scan indexes.
+The timer starts immediately before submitting a search to the app. It ends at the second animation-frame callback after the results have entered the document. It includes the application round trip and initial rendering work. The typing delay and physical display latency are outside this measurement. Small timing differences can fall within normal run-to-run variation.
 
-Covering indexes and an alternative per-dictionary top-K query were tested on a
-separate database copy. Neither justified replacing the existing query. No search
-schema migration or new indexes were retained.
+A second stress run made 66 searches, opened Stats, Settings and Screen OCR 88 times each and posted 1,500 simulated capture updates. After clearing the search, the application settled at 236.5 MiB and its renderer at 184.2 MiB. A separate history test scrolled through 4,800 entries and back. Closing history returned the document to its initial 169 elements.
 
-Reproduce with:
+## What remains in memory
+
+- **Search.** Indexed prefix and exact lookups run in workers. The row cache is bounded by 128 entries and about 16 MiB. A separate rendered-definition cache is bounded by 512 entries and about 8 MiB. File, WAL and journal changes invalidate cached results. Repeated searches keep both caches warm.
+- **Results.** The renderer inserts the first 12 entries immediately. Entries farther down the page stay as markup until they approach the viewport. The original order and 40-row limit per dictionary are unchanged.
+- **History and statistics.** Search history keeps page-sized placeholders for distant results. Stats reuses heatmap cells. Navigating to a different page avoids constructing the complete Settings form first.
+- **Idle time.** Closing or replacing a view schedules a best-effort collection of unreachable web objects. The app waits for an idle period after input and spaces collections at least six seconds apart. Set `UKIJITEN_IDLE_GC=0` before launch to compare with the engine's default scheduling. Existing custom Chromium JavaScript flags take precedence.
+- **OCR.** Models load in a worker on demand. Pausing or stopping Game capture ends the inference worker. Native capture passes the selected region to recognition. Repeated identical images can skip recognition. The dictionary's paste and drop path uses a short-lived Tesseract process.
+- **Audio.** Ordinary dictionary searches do not contact audio servers or Anki. Source indexes live on disk. The audio menu caches a bounded number of recording references. Playback loads the chosen recording and releases the player when it ends.
+- **Review data.** Scheduled AnkiConnect refreshes can skip a full review import when the local collection and profile are unchanged. Manual refresh still requests fresh data.
+
+Some memory remains available for reuse in Qt, WebEngine and the system allocator after a view closes. Compare the settled size after repeating the same workload. Immediate changes in a desktop memory graph alone cannot establish a leak.
+
+## Repeat the measurements
+
+After importing dictionaries, run the following from the project directory with the application environment activated.
 
 ```sh
-python tools/benchmark_lookup.py /path/to/dictionaries.sqlite3
+DB="$HOME/.local/share/yomitan-goldendict/dictionaries.sqlite3"
+python tools/benchmark_lookup.py "$DB" --repeats 11 --queries 先生 sensei 懐 hara あ そう せ 瞬く 読む '先?'
+python tools/benchmark_renderer.py "$DB" --repeats 5 --queries 先生 読む 瞬く あ せ そう
 ```
 
-## Background work
+Both tools open the dictionary read-only. The first compares the exact result rows from SQL and the cache. For the collection above, cached medians were 0.021–0.024 ms. The second uses a temporary profile with default appearance, so its initial memory and timing figures will differ from a customized desktop. Choose queries that have results in the enabled dictionaries. The tool reports first DOM insertion, warm DOM insertion, the second frame and memory per round.
 
-AnkiConnect previously fetched every selected card's full review history every
-30 seconds. A measured 97,569-review import took 18–20 seconds. An unchanged local
-refresh now checks the active profile and collection/WAL/journal signatures;
-the measured repeat took 27 ms. Reviews still come from AnkiConnect. Changed
-collections and settings trigger a full refresh. Remote or unverifiable sources
-retain the previous refresh behavior. Manual Refresh still performs a full fetch.
+## Capture measurements
 
-Background images rotate at the configured interval. Rendering, transparency and
-animation settings were retained. Existing image-scaling and metadata caches were
-already present and remain in use. Stats updates only render when the stats view
-exists. Focus checks update the page only when focus changes.
+With model weights already cached, a CPU test on eight changing Japanese frames measured 711 ms for the first recognition through the previous wrapper and 572 ms for the first direct MeikiOCR recognition. Subsequent frames took about 47 ms in both runs. The measured inference process settled near 339 MiB, down from 356 MiB. These are sample recognition times. Resolution, crop size, scan interval, capture transport, model and stability delay all affect end-to-end latency.
 
-## Structure and cleanup
-
-- `dictionary_search.py`: query normalization and SQL search, without Qt imports.
-- `dictionary_database.py`: paths and schema initialization.
-- `dictionary_render.py`: restricted HTML rendering and definition caching.
-- `image_panes.py`: avatar/background painting and interaction, extracted unchanged.
-- `lookup_cache.py`: bounded worker-safe caches and database signatures.
-- `anki_change_monitor.py`: local change detection for scheduled Anki refreshes.
-- `tools/benchmark_lookup.py`: repeatable read-only performance check.
-
-The dictionary manager retains compatibility exports. Launchers, asset paths,
-configuration locations and user databases are unchanged. Removed unused imports
-from extracted code and closed two short-lived SQLite readers explicitly.
-
-The main window still coordinates many features. Further splitting its settings,
-statistics and popup controllers is possible, but is not needed for the measured
-improvements. A blanket directory move would add path/import churn without a
-runtime benefit. Existing frontend modules and test layout are retained.
-
-## Comparison
-
-[Yomitan's database](https://github.com/yomidevs/yomitan/blob/master/ext/js/dictionary/dictionary-database.js)
-uses indexed expression/reading lookups, bulk requests and bounded prefix ranges.
-Its [translator](https://github.com/yomidevs/yomitan/blob/master/ext/js/language/translator.js)
-groups deinflection candidates before database lookup and caches supporting data.
-[GoldenDict](https://github.com/goldendict/goldendict/blob/master/btreeidx.cc)
-uses B-tree exact/prefix lookup and cancellable worker requests.
-
-Ukijiten uses the same basic indexed/off-thread strategy. This review does not
-establish that it is faster than either application: they were not benchmarked
-with identical dictionaries and workloads. Adding new deinflection rules, fuzzy
-search or full-text search would change functionality and is outside this pass.
-
-## Validation
-
-- 157 unit tests passed, including new cache bounds, WAL invalidation, mutation
-  isolation, render parity, and Anki change-monitor tests.
-- Full floating-window UI smoke test passed, including dictionary, statistics,
-  popup and appearance flows.
-- Byte-for-byte result-list equality checked for the benchmark queries.
-- Python compilation and whitespace checks passed.
-- Existing unrelated local edits were preserved. No commit or push performed.
+The [native capture test](ocr.md#native-capture-test) checks actual text, crop coordinates, process release, resume and shutdown. OBS and compositor behavior also need testing on the target desktop.

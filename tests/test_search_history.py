@@ -25,3 +25,18 @@ class SearchHistoryTests(unittest.TestCase):
             query="'; DROP TABLE searches;--";history.add(query,'<img src=x>')
             self.assertEqual(history.entries()[0]['query'],query)
             history.add('先','先');self.assertEqual(len(history.entries()),2);history.close()
+
+    def test_pages_follow_sort_order_and_stop_at_end(self):
+        with tempfile.TemporaryDirectory() as folder:
+            history = SearchHistory(Path(folder) / 'history.sqlite3')
+            for index in range(65):
+                with patch('search_history.time.time_ns', return_value=index):
+                    history.add(f'query {index}', '先')
+            for oldest in (False, True):
+                page = history.page(oldest)
+                last = history.page(oldest, len(page['rows']))
+                self.assertEqual(len(page['rows']), 60)
+                self.assertTrue(page['more'])
+                self.assertFalse(last['more'])
+                self.assertEqual(page['rows'] + last['rows'], history.entries(oldest))
+            history.close()

@@ -1,0 +1,4 @@
+# Install in a separate environment or alongside the app.
+Pillow>=10
+meikiocr==0.3.4
+obsws-python>=1.8,<2

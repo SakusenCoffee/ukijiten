@@ -1,0 +1,7 @@
+/* Change shape without changing the space a button takes up. */
+#toolbar button, #inline-settings :is(button, select) {
+  border-radius: 18px !important;
+}
+:where(.stats-surface, .stats-card) {
+  border-radius: 24px !important;
+}

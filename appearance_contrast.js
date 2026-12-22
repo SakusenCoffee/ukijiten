@@ -29,6 +29,14 @@ function textContrastPalette(color,opacity=100) {
   palette.scheme=light?'light':'dark';
   return palette;
 }
+function updateTextModeIcon(){
+  const selector=document.querySelector?.('.settings-text-color > select');if(!selector)return;
+  const mode=motion.text_color_mode||'automatic';
+  let custom=selector.querySelector('option[value=custom]');
+  if(mode==='custom'&&!custom){custom=document.createElement('option');custom.value='custom';custom.textContent='Custom';custom.disabled=true;selector.append(custom);}
+  if(mode!=='custom'&&custom)custom.remove();
+  selector.value=mode;
+}
 function applyTextContrast(color) {
   const root=document.documentElement;
   const mode=motion.text_color_mode||'automatic';
@@ -37,9 +45,10 @@ function applyTextContrast(color) {
   const palette=automatic?textContrastPalette(color,motion.panel_darkness??100):mode==='black'?{
     text:'#000000',muted:'#000000',accent:'#000000',line:'rgba(25,35,45,.23)',scheme:'light'
   }:{
-    text:'#ffffff',muted:'#ffffff',accent:'#ffffff',line:'rgba(210,215,240,.16)',scheme:'dark'
+    text:mode==='custom'?motion.custom_text_color:'#ffffff',muted:mode==='custom'?motion.custom_text_color:'#ffffff',accent:mode==='custom'?motion.custom_text_color:'#ffffff',line:'rgba(210,215,240,.16)',scheme:'dark'
   };
   for(const key of ['text','muted','accent','line'])root.style.setProperty('--'+key,palette[key]);
+  updateTextModeIcon();
   root.dataset.contrastScheme=palette.scheme;
   root.dataset.automaticContrast=String(automatic);
 }

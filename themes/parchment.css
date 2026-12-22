@@ -1,0 +1,18 @@
+/* Parchment. Cream paper, sepia rules, russet seals. */
+:root {
+  --ui-panel:#f0e1c2; --ui-fg:#392719; --ui-quiet:#695338; --ui-scheme:light;
+  --ui-stroke:#966d42; --ui-corner:6px; --ui-card-corner:7px;
+  --ui-active:#873f26; --ui-focus:#ffdf9d; --ui-on:#fff5db; --ui-mark:#844126;
+  --ui-control:linear-gradient(155deg,#fff3d6,#ebd3a9);
+  --ui-slot:#fff3d8;
+  --ui-selected:linear-gradient(#934f36,#76391e);
+  --ui-paper:radial-gradient(ellipse at top left,#fff3cf,transparent 64%),
+    repeating-linear-gradient(175deg,#b6844b08 0px 1px,transparent 1px 4px),#f1e0bd;
+  --ui-relief:inset 0 0 0 1px #69432280,inset 0 0 0 3px #ffeec34a,0 2px 3px #1f100b28;
+  --ui-binding:inset 0 0 14px #aa764329,0 1px 0 #a48252,0 3px 0 #ebd3a9,0 5px 7px #36201230;
+}
+html #inline-settings .stats-surface > .stats-section-head h3,
+html #inline-settings .settings-preview-group > .settings-preview-heading {
+  font-family:"Noto Serif",Georgia,serif;
+}
+html .dictionary > summary h2 { text-shadow:0 1px 3px #331e10; }

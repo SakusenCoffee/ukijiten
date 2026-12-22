@@ -1,0 +1,9 @@
+/* Native side pane variables are read from :root. */
+:root {
+  --avatar-opacity: 85%;
+  --avatar-radius: 24px;
+  --avatar-blur: 1px;
+}
+#pane-background {
+  filter: saturate(.6) blur(5px) brightness(.78);
+}

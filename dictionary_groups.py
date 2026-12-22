@@ -1,0 +1,98 @@
+"""Presets for the main dictionary catalog and its entry metadata sources."""
+
+import json
+import sqlite3
+
+
+METADATA_KINDS = ('frequency', 'pitch')
+METADATA_KEYS = frozenset(f'main_{kind}_{field}' for kind in METADATA_KINDS for field in ('order', 'paths'))
+
+
+def dictionary_snapshot(dictionaries, preferences):
+    snapshot = {'catalog': [[row['path'], row['enabled']] for row in dictionaries]}
+    for kind in METADATA_KINDS:
+        selected = preferences[f'main_{kind}_paths']
+        order = preferences[f'main_{kind}_order'] or selected
+        paths = [row['path'] for row in dictionaries if row[kind]]
+        ordered = ordered_members(order, paths)
+        snapshot[kind] = {'order': ordered, 'paths': [path for path in ordered if path in selected]}
+    return snapshot
+
+
+def ordered_members(order, available):
+    present = set(available)
+    ranked = set(order)
+    return [path for path in order if path in present] + [path for path in available if path not in ranked]
+
+
+class DictionaryGroups:
+    def __init__(self, db):
+        self.db = db
+
+    def load(self):
+        row = self.db.execute("SELECT value FROM settings WHERE key='dictionary_groups'").fetchone()
+        return json.loads(row[0]) if row else {'selected': '', 'groups': {}}
+
+    def store(self, data):
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES ('dictionary_groups', ?)",
+                        (json.dumps(data, ensure_ascii=False),))
+
+    def summary(self, current):
+        data = self.load()
+        selected = data['selected']
+        return {'selected': selected, 'names': list(data['groups']),
+                'changed': bool(selected and data['groups'].get(selected) != current)}
+
+    def save(self, name, current, overwrite=False):
+        data = self.load()
+        if overwrite:
+            if name != data['selected'] or name not in data['groups']:
+                raise ValueError('Select the group to overwrite.')
+        elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+            raise ValueError('Enter a group name of up to 80 characters.')
+        else:
+            name = name.strip()
+            if any(existing.casefold() == name.casefold() for existing in data['groups']):
+                raise ValueError('A group with this name already exists.')
+        data['groups'][name] = current
+        data['selected'] = name
+        with self.db:
+            self.store(data)
+
+    def apply(self, name, current, popup_settings):
+        data = self.load()
+        if not isinstance(name, str) or (name and name not in data['groups']):
+            raise ValueError('This dictionary group is unavailable.')
+        data['selected'] = name
+        if not name:
+            with self.db:
+                self.store(data)
+            return
+
+        saved = data['groups'][name]
+        enabled = dict(current['catalog']) | dict(saved['catalog'])
+        order = ordered_members([row[0] for row in saved['catalog']], [row[0] for row in current['catalog']])
+        metadata = {}
+        for kind in METADATA_KINDS:
+            previous = saved[kind]
+            live = current[kind]
+            paths = ordered_members(previous['order'], live['order'])
+            selected = set(previous['paths']) | (set(live['paths']) - set(previous['order']))
+            metadata[f'main_{kind}_order'] = paths
+            metadata[f'main_{kind}_paths'] = [path for path in paths if path in selected]
+
+        originals = {key: popup_settings.values[key] for key in METADATA_KEYS}
+        preferences_written = False
+        try:
+            with self.db:
+                self.db.executemany('UPDATE dictionaries SET sort_order=?, enabled=? WHERE path=?',
+                                    [(index, int(enabled[path]), path) for index, path in enumerate(order)])
+                self.store(data)
+                popup_settings.values.update(metadata)
+                popup_settings.save()
+                preferences_written = True
+        except (OSError, sqlite3.Error):
+            popup_settings.values.update(originals)
+            if preferences_written:
+                popup_settings.save()
+            raise

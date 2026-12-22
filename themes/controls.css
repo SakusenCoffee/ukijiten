@@ -1,0 +1,114 @@
+/* These rules only paint existing UI. Geometry and pane artwork are left alone. */
+:root {
+  --word-menu-bg: var(--ui-panel);
+  --word-menu-fg: var(--ui-fg);
+}
+html :is(#toolbar, #inline-settings, .searchbar, .recording-menu, #content, header) {
+  --accent: var(--ui-active);
+}
+html :is(#toolbar,.searchbar,header,.recording-menu) button,
+html #inline-settings button:not(:where(
+  :disabled, .settings-preview-heading, .settings-section-divider, .settings-collapse-space,
+  .settings-section-tabs *, .capture-quick-controls *, .stats-collapse-rail, .stats-collapse-button,
+  .game-chart-bars *, .game-word-edit, .game-hero-cover-button, .stats-heatmap *, .stats-legend *,
+  .entry-column-height, [data-font-preset], .navbar-edit-label, .navbar-icon-dot, .navbar-icon-add,
+  .stats-spark *, .stats-jump *, .stats-mini-chart *, .stats-section-toggle, .stats-cpm-plot *
+)),
+html .word-buttons button.word-button {
+  --text: var(--ui-fg);
+  --muted: var(--ui-fg);
+  border-color:var(--ui-stroke);
+  border-radius:var(--ui-corner);
+  background:var(--ui-control);
+  color:var(--ui-fg);
+  box-shadow:var(--ui-relief);
+  text-shadow:var(--ui-shadow,none);
+}
+html #toolbar#toolbar button:not(.navbar-label-edit,.navbar-icon-options),
+html #inline-settings #settings-back-to-top {
+  background:var(--ui-control) !important;
+  color:var(--ui-fg) !important;
+}
+html #toolbar#toolbar button:not(:disabled):is(:hover,:focus-visible,.active,[aria-pressed=true]) {
+  background:var(--ui-selected) !important;
+  color:var(--ui-on) !important;
+}
+html #inline-settings :is(input[type=text], input[type=url], textarea, select):not(:disabled) {
+  background:var(--ui-slot) !important;
+  color:var(--ui-fg) !important;
+  border-color:var(--ui-stroke);
+  caret-color:var(--ui-fg);
+  color-scheme:var(--ui-scheme,dark);
+}
+html #inline-settings option { background: var(--ui-panel); color: var(--ui-fg); }
+html :is(#toolbar,#inline-settings,.searchbar,header,.recording-menu) button:not(:disabled):is(:hover,:focus-visible,.active,[aria-pressed=true],[aria-selected=true]),
+html .word-buttons .word-button:is(:hover,:focus-visible,.word-browse) {
+  --text: var(--ui-on);
+  background: var(--ui-selected);
+  color: var(--ui-on);
+  border-color: var(--ui-stroke);
+  box-shadow: var(--ui-selected-relief,var(--ui-relief));
+}
+html :is(#toolbar,#inline-settings,.searchbar,header) button:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
+html :is(#toolbar,#inline-settings) button:disabled { color:var(--muted); box-shadow:none; }
+html #inline-settings :is(.settings-preview-heading,.settings-section-divider,.settings-collapse-space,
+  .settings-section-tabs button,.capture-section-tabs button,.stats-collapse-rail,.stats-collapse-button,.stats-edit-title) {
+  color:inherit !important; box-shadow:none !important; text-shadow:none;
+}
+html #inline-settings .settings-section-tabs button:hover { color:var(--ui-focus) !important; }
+html #inline-settings .settings-section-divider::after { background: linear-gradient(90deg,transparent,var(--ui-stroke),transparent); }
+html #inline-settings :is(.stats-surface,.stats-card,.translation-card), html .recording-menu {
+  --text: var(--ui-fg);
+  --muted: var(--ui-quiet);
+  --line: color-mix(in srgb, var(--ui-fg) 20%, transparent);
+  --stats-accent: var(--ui-active);
+  color:var(--ui-fg);
+  border-color:var(--ui-stroke);
+  border-radius:var(--ui-card-corner,12px);
+  background:var(--ui-paper,var(--ui-panel));
+  box-shadow:var(--ui-binding);
+  color-scheme:var(--ui-scheme,dark);
+}
+html #inline-settings :is(.stats-card,.stats-surface) :is(small, .stats-section-head p,.stats-section-head>span,.capture-status),
+html #inline-settings .stats-section-head .stats-year-label,
+html #inline-settings .stats-card > span { color:var(--ui-quiet); }
+html #inline-settings #reading-stats .stats-toolbar .stats-actions > button {
+  background:var(--ui-control);
+  color:var(--ui-fg);
+}
+html #inline-settings #reading-stats .stats-toolbar .stats-actions > button:is(:hover,:focus-visible) {
+  background:var(--ui-selected);
+  color:var(--ui-on);
+}
+html #inline-settings :is(.stats-surface,.stats-card) h3 { color:var(--ui-fg); }
+html #inline-settings :is(.settings-fade-top>.settings-row, .settings-fade-durations>.settings-row,
+.settings-source-buttons .settings-row, .theme-picker, .behavior-group, .settings-image-rotation, .settings-image-actions) {
+  border-color:var(--ui-stroke);
+}
+html #inline-settings input[type=checkbox]:not(:disabled) {
+  border-color:var(--ui-stroke); background-color:var(--ui-panel);
+}
+html #inline-settings input[type=checkbox]:not(:disabled)::after { background:var(--ui-quiet); }
+html #inline-settings input[type=checkbox]:checked:not(:disabled) { background:var(--ui-selected); }
+html #inline-settings input[type=checkbox]:checked:not(:disabled)::after { background:var(--ui-on); }
+html #inline-settings input[type=range] { accent-color:var(--ui-active); }
+html .searchbar:focus-within { border-bottom-color:var(--ui-focus); }
+html .dictionary > summary h2 { color:var(--ui-focus); }
+html ::selection { color:var(--ui-on); background:var(--ui-mark); }
+html #inline-settings button:is(.settings-section-divider,.settings-collapse-space,.stats-collapse-rail,.stats-heat-cell,.stats-heatmap-day),
+html #inline-settings :is(.stats-heatmap,.stats-legend) button { box-shadow:none; }
+html #inline-settings .settings-collapse-space { background:transparent; }
+
+html #inline-settings :is(.game-chart-bars,.stats-heatmap,.stats-spark,.stats-mini-chart,.stats-cpm-plot) button {
+  box-shadow:none !important;
+}
+html #inline-settings .theme-scope button:not([aria-pressed=true]) {
+  background:none !important;
+  box-shadow:none;
+  color:inherit !important;
+}
+html #inline-settings .theme-scope button[aria-pressed=true] {
+  background:var(--ui-selected) !important;
+  color:var(--ui-on) !important;
+}
+html #inline-settings option { background:var(--ui-panel) !important;color:var(--ui-fg) !important; }

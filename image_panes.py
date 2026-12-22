@@ -1,7 +1,7 @@
 """Avatar and background painting, animation, and pointer handling."""
 from PySide6.QtCore import Property, QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QImageReader, QMovie, QPainter, QPixmap
-from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QWidget
 from image_editor import avatar_rect
 from image_effects import blur_pixmap, corner_path
 
@@ -12,6 +12,8 @@ class AvatarPane(QLabel):
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
+        self.css_values = {}
+        self.base_image_path = ''
         self.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
         self.setMinimumWidth(145)
         self.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored)
@@ -22,7 +24,10 @@ class AvatarPane(QLabel):
         self.movie = None
         self._image_hovered = False
         self.drag_offset = None
+        self.reveal_press = None
         self._image_opacity = 1.0
+        self.pane_opacity = 1.0
+        self._pane_render_size = None
         self._opacity_target = 1.0
         self.opacity_animation = QPropertyAnimation(self, b'imageOpacity', self)
         self.previous_avatar = QPixmap()
@@ -79,7 +84,24 @@ class AvatarPane(QLabel):
         self.previous_avatar=QPixmap();self.previous_avatar_rect=QRect();self._avatar_progress=1.0
         self.update();self.image_geometry_changed.emit()
 
+    def paint_settings(self):
+        if not self.css_values:
+            return self.owner.settings
+        return {**self.owner.settings, **self.css_values}
+
+    def set_css_values(self, values):
+        if self.css_values == values:
+            return
+        was_overridden = self.css_values.get('avatar')
+        self.css_values = values
+        if values.get('avatar') != was_overridden and not self.owner.settings.get('avatar_hidden'):
+            self.set_image(self.base_image_path or self.owner.settings.get('avatar', ''))
+        else:
+            self.scale_image()
+
     def set_image(self, path):
+        self.base_image_path = path
+        path = self.css_values.get('avatar', path)
         previous = QPixmap()
         previous_rect = self.image_rect()
         current = self.display_pixmap()
@@ -129,18 +151,38 @@ class AvatarPane(QLabel):
 
     def display_pixmap(self):
         pixmap=self.movie.currentPixmap() if self.movie else self.original
-        if not pixmap or pixmap.isNull() or self.size().isEmpty():return QPixmap()
-        settings=self.owner.settings
+        render_size = self._pane_render_size if self._pane_render_size is not None else self.size()
+        if not pixmap or pixmap.isNull() or render_size.isEmpty():return QPixmap()
+        settings=self.paint_settings()
         mirror_x=settings.get('avatar_mirror_x',False);mirror_y=settings.get('avatar_mirror_y',False)
-        rect=avatar_rect(pixmap.size(),self.size(),settings)
+        rect=avatar_rect(pixmap.size(),render_size,settings)
         blur=settings.get('avatar_image_blur',0)
-        key=(pixmap.cacheKey(),rect.x(),rect.y(),rect.width(),rect.height(),mirror_x,mirror_y,blur)
+        opacity=settings.get('avatar_image_opacity',100)
+        key=(pixmap.cacheKey(),rect.x(),rect.y(),rect.width(),rect.height(),mirror_x,mirror_y,blur,opacity)
         if key!=self._render_key:
             if mirror_x or mirror_y:pixmap=QPixmap.fromImage(pixmap.toImage().mirrored(mirror_x,mirror_y))
             self._rendered_pixmap=pixmap.scaled(rect.size(),Qt.AspectRatioMode.IgnoreAspectRatio,Qt.TransformationMode.SmoothTransformation)
             self._rendered_pixmap=blur_pixmap(self._rendered_pixmap,blur)
+            if opacity < 100:
+                faded=QPixmap(self._rendered_pixmap.size());faded.fill(Qt.GlobalColor.transparent)
+                painter=QPainter(faded);painter.setOpacity(opacity/100)
+                painter.drawPixmap(0,0,self._rendered_pixmap);painter.end()
+                self._rendered_pixmap=faded
             self._rendered_rect=rect;self._render_key=key
         return self._rendered_pixmap
+
+    def begin_pane_resize(self, full_size):
+        self._pane_render_size = full_size
+        self.display_pixmap()
+
+    def end_pane_resize(self):
+        self._pane_render_size = None
+        self.update()
+        self.image_geometry_changed.emit()
+
+    def set_pane_opacity(self, opacity):
+        self.pane_opacity = opacity
+        self.update()
 
     def paint_avatar(self, painter):
         if not self.previous_avatar.isNull():
@@ -152,19 +194,26 @@ class AvatarPane(QLabel):
         if pixmap and not pixmap.isNull():
             painter.save()
             painter.setOpacity(painter.opacity() * self._avatar_progress)
-            painter.drawPixmap(self.current_image_rect().topLeft(), pixmap)
+            if self._pane_render_size is None:
+                painter.drawPixmap(self._rendered_rect.topLeft(), pixmap)
+            else:
+                source = self.movie.currentPixmap() if self.movie else self.original
+                rect = avatar_rect(source.size(), self.size(), self.paint_settings())
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                painter.drawPixmap(rect, pixmap, pixmap.rect())
             painter.restore()
 
     def paintEvent(self, event):
         if self.owner.settings.get('avatar_hidden',False):return
-        pixmap = self.display_pixmap()
-        if self._image_opacity > 0:
+        opacity = self._image_opacity * self.pane_opacity
+        if opacity > 0:
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setClipPath(corner_path(self.rect(),self.owner.settings.get('avatar_corner_radius',23),self.owner.settings.get('avatar_corner_mode','all')))
-            painter.setOpacity(self._image_opacity)
-            background_opacity = self.owner.settings['avatar_background_opacity']
-            background_color=self.owner.settings.get('avatar_background_color','#000000')
+            settings = self.paint_settings()
+            painter.setClipPath(corner_path(self.rect(),settings.get('avatar_corner_radius',23),settings.get('avatar_corner_mode','all')))
+            painter.setOpacity(opacity)
+            background_opacity = settings['avatar_background_opacity']
+            background_color=settings.get('avatar_background_color','#000000')
             if background_opacity and background_color:
                 tint = QColor(background_color)
                 tint.setAlphaF(background_opacity / 100)
@@ -176,6 +225,9 @@ class AvatarPane(QLabel):
         return self.current_image_rect().united(self.previous_avatar_rect).intersected(self.rect())
 
     def current_image_rect(self):
+        if self._pane_render_size is not None:
+            source = self.movie.currentPixmap() if self.movie else self.original
+            return avatar_rect(source.size(), self.size(), self.paint_settings())
         pixmap = self.display_pixmap()
         if not pixmap or pixmap.isNull():
             return QRect()
@@ -191,6 +243,9 @@ class AvatarPane(QLabel):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if self._pane_render_size is not None:
+            self.update()
+            return
         self.finish_avatar_transition()
         self.scale_image()
 
@@ -218,18 +273,45 @@ class AvatarPane(QLabel):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            if (self.owner.settings.get('avatar_reveal_click', 'off') != 'off'
+                    and self.image_rect().contains(event.position().toPoint())):
+                self.reveal_press = event.globalPosition()
+                event.accept()
+                return
             self.begin_window_drag(event.globalPosition())
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
         self.update_image_hover(event.position().toPoint())
+        if (self.reveal_press is not None and
+                (event.globalPosition() - self.reveal_press).manhattanLength() >= QApplication.startDragDistance()):
+            self.begin_window_drag(self.reveal_press)
+            self.reveal_press = None
         if self.drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
             self.owner.move(event.globalPosition().toPoint() - self.drag_offset)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self.reveal_press is not None:
+            self.reveal_press = None
+            if (self.owner.settings.get('avatar_reveal_click') == 'click'
+                    and self.image_rect().contains(event.position().toPoint())):
+                self.reveal_dictionary()
         self.drag_offset = None
         super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if (event.button() == Qt.MouseButton.LeftButton and self.owner.settings.get('avatar_reveal_click') == 'double'
+                and self.image_rect().contains(event.position().toPoint())):
+            self.reveal_press = None
+            self.reveal_dictionary()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def reveal_dictionary(self):
+        if self.owner.page_loaded:
+            self.owner.web.page().runJavaScript('showPanel()')
 
     def enterEvent(self, event):
         self.update_image_hover(event.position().toPoint())

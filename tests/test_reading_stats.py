@@ -34,6 +34,16 @@ class ReadingStatsTests(unittest.TestCase):
         self.store.ingest(self.event('日本語', 3, excluded_from_stats=True))
         self.assertEqual(self.store.summary()['total'], 0)
 
+    def test_reading_pace_uses_only_sources_with_reading_time(self):
+        import datetime
+        stamp = datetime.datetime(2026, 11, 12, 12).timestamp()
+        self.store.record_game_ocr('game', '日本語', 0, captured=stamp)
+        self.store.record_game_ocr('game', '', 6, captured=stamp)
+        self.store.record_game_ocr('other', '未計測', 0, source='Untimed', captured=stamp)
+        summary = self.store.summary()
+        self.assertEqual(summary['total'], 6)
+        self.assertEqual(summary['pace_days'], {'2026-11-12': {'characters': 3, 'seconds': 6}})
+
     def test_snapshot_and_legacy_do_not_double_count(self):
         record = json.loads(self.event('日本語'))['data']
         self.store.ingest(json.dumps({'event':'text_v2_snapshot','lines':[record]}))

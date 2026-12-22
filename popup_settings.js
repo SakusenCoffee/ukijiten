@@ -28,32 +28,27 @@ function imagePickerControl(choose,kind,values){
   group.append(choose,eye,remove);updateImagePicker(group,values);return group;
 }
 function previewSettingsSection(section){
-  const summary=section.querySelector(':scope > summary'),first=summary.nextElementSibling,title=summary.textContent;
+  const summary=section.querySelector(':scope > summary'),first=summary.nextElementSibling;
   if(!first)return;
-  const group=document.createElement('section');group.className='settings-preview-group';
-  const heading=document.createElement('button');heading.type='button';heading.className='settings-preview-heading';heading.textContent=summary.textContent;
-  heading.onclick=toggleExpanded;
-  summary.replaceChildren();summary.setAttribute('aria-label','Expand '+title);
-  const footer=document.createElement('button');footer.type='button';footer.className='settings-preview-footer';footer.onclick=toggleExpanded;
-  section.before(group);
+  const permanent=['main-motion-visibility','main-navbar','main-entry-text-size'].includes(section.dataset.section);
+  section.open=permanent||!!settingsSectionState[section.dataset.section];
+  const group=document.createElement('section');group.className='settings-preview-group'+(permanent?' settings-permanent':'');
+  const heading=document.createElement(permanent?'h3':'button');if(!permanent)heading.type='button';heading.className='settings-preview-heading';
+  heading.textContent=section.dataset.section==='main-entry-text-size'?'Font size & color':section.dataset.section==='main-motion-visibility'?'Fade & transition':summary.textContent;
+  const divider=document.createElement('button');divider.type='button';divider.className='settings-section-divider';divider.setAttribute('aria-label','Toggle '+heading.textContent);
+  const bottom=document.createElement('button');bottom.type='button';bottom.className='settings-collapse-space';bottom.setAttribute('aria-label','Collapse '+heading.textContent);
+  const crop=section.querySelector('#edit-avatar-image,#edit-background-image');
   const corners=section.querySelector('.pane-corner-controls');
+  section.before(group);group.append(divider,heading,first);
   if(corners){
     const tools=document.createElement('div');tools.className='settings-source-buttons settings-image-tools';
-    const crop=section.querySelector('#edit-avatar-image,#edit-background-image');
-    if(crop)tools.append(crop);tools.append(corners);
-    group.append(heading,first,tools,section,footer);
-  }else group.append(heading,first,section,footer);
-  const sync=()=>{for(const button of [heading,footer]){button.setAttribute('aria-expanded',String(section.open));button.setAttribute('aria-label',(section.open?'Collapse ':'Expand ')+title);}footer.textContent='Collapse';footer.hidden=!section.open;group.classList.toggle('expanded',section.open);};
-  let animation;
-  function toggleExpanded(){
-    const before=group.getBoundingClientRect().height;
-    animation?.cancel();section.open=!section.open;sync();
-    const after=group.getBoundingClientRect().height;
-    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-      animation=group.animate([{height:before+'px'},{height:after+'px'}],{duration:210,easing:'cubic-bezier(.2,.7,.2,1)'});
-    }
+    if(crop)tools.append(crop);tools.append(corners);group.append(tools);
+    for(const selector of ['.settings-image-rotation','.settings-image-actions']){const row=section.querySelector(selector);if(row)group.append(row);}
   }
-  summary.onclick=event=>{event.preventDefault();toggleExpanded();};
+  group.append(section,bottom);
+  const sync=()=>{group.classList.toggle('expanded',section.open);if(!permanent)heading.setAttribute('aria-expanded',String(section.open));bottom.hidden=permanent||!section.open;};
+  const toggle=()=>{if(!permanent)toggleDisclosure(group,section,sync);};
+  heading.onclick=divider.onclick=toggle;bottom.onclick=()=>{if(section.open)toggle();};summary.onclick=event=>{event.preventDefault();toggle();};
   section.addEventListener('toggle',sync);sync();
 }
 function collapseSettingsSections(area,prefix){
@@ -64,18 +59,54 @@ function collapseSettingsSections(area,prefix){
     while(next&&next.tagName!=='H3'&&next.tagName!=='DETAILS') {const following=next.nextElementSibling;section.append(next);next=following;}
   }
 }
-function dictionaryBackButton() {
-  const button=document.createElement('button');button.className='dictionary-back-icon';button.title='Back to dictionary';button.setAttribute('aria-label','Back to dictionary');button.onclick=closeSettings;
-  button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 8V3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8M4 17h7M8 7h3M8 10h3"/><circle cx="17" cy="14" r="4"/><path d="m20 17 2 2"/></svg>';
-  return button;
-}
 function isWordDictionary(dictionary){return !dictionary.frequency&&!dictionary.pitch&&!dictionary.kanji&&!dictionary.kanji_frequency;}
+function persistDictionaryOrder(list, members, dictionaries) {
+  const ordered = [...list.children].map(row => Number(row.dataset.id));
+  const ids = new Set(members.map(row => row.id));
+  let index = 0;
+  app.dictionary_action('order', JSON.stringify(dictionaries.map(row => ids.has(row.id) ? ordered[index++] : row.id)));
+}
+function appendDictionaryMoves(buttons, list, row, title, persist) {
+  for (const [text, direction] of [['↑', -1], ['↓', 1]]) {
+    const button = document.createElement('button');
+    button.textContent = text;
+    button.title = direction === -1 ? 'Move up' : 'Move down';
+    button.setAttribute('aria-label', button.title+' — '+title);
+    button.onclick = () => {
+      if (direction < 0 && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+      else if (direction > 0 && row.nextElementSibling) list.insertBefore(row.nextElementSibling, row);
+      else return;
+      persist();
+    };
+    buttons.append(button);
+  }
+}
+function enableDictionaryDragging(list, row, persist) {
+  row.draggable = true;
+  row.ondragstart = event => {
+    list.draggedRow = row;
+    event.dataTransfer.setData('text/plain', row.dataset.id || row.dataset.path);
+  };
+  row.ondragover = event => { if (list.draggedRow && list.draggedRow !== row) event.preventDefault(); };
+  row.ondrop = event => {
+    event.preventDefault();
+    if (!list.draggedRow || list.draggedRow === row) return;
+    const {top, height} = row.getBoundingClientRect();
+    list.insertBefore(list.draggedRow, event.clientY > top+height/2 ? row.nextSibling : row);
+    persist();
+  };
+  row.ondragend = () => { list.draggedRow = null; };
+}
 function appendCharacterSelectors(area,values,dictionaries,main){
   for(const [kind,title] of [['kanji','Kanji / Hanzi dictionaries'],['kanji_frequency','Kanji / Hanzi frequency']]){
-    const candidates=dictionaries.filter(dictionary=>dictionary[kind]);if(!candidates.length)continue;
-    const group=makeSettingsSection(title,(main?'dictionary-':'popup-')+kind);
+    const candidates=dictionaries.filter(dictionary=>dictionary[kind]);if(!candidates.length&&!main)continue;
+    const group=makeSettingsSection(main&&kind==='kanji'?'Kanji / Hanzi':title,(main?'dictionary-':'popup-')+kind);
     group.className='metadata-selector';group.dataset.kind=kind;
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
+    if (!candidates.length) {
+      const empty = document.createElement('p');empty.className='settings-intro';empty.textContent='No sources installed.';list.append(empty);
+    }
+    const persist = () => persistDictionaryOrder(list, candidates, dictionaries);
     for(const dictionary of candidates){
       const row=document.createElement('div');row.className='settings-row metadata-source-row';row.dataset.characterSource=dictionary.path;
       const label=document.createElement('label');label.className='popup-dictionary-label';
@@ -85,9 +116,12 @@ function appendCharacterSelectors(area,values,dictionaries,main){
       input.onchange=()=>main?app.dictionary_action('toggle',JSON.stringify({id:dictionary.id,enabled:input.checked})):app.popup_preference('dictionary',JSON.stringify({path:dictionary.path,enabled:input.checked}));
       label.append(name,input);row.append(label);
       if(main){
+        row.dataset.id = dictionary.id;
         const buttons=document.createElement('div');buttons.className='popup-order-buttons';
+        appendDictionaryMoves(buttons,list,row,dictionary.title,persist);
         const remove=document.createElement('button');remove.textContent='×';remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);
         remove.onclick=()=>app.dictionary_action('remove',JSON.stringify(dictionary.id));buttons.append(remove);row.append(buttons);
+        enableDictionaryDragging(list,row,persist);
       }
       list.append(row);
     }
@@ -98,30 +132,23 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
   for(const [key,label,capability] of [[prefix+'frequency_paths','Frequency dictionaries','frequency'],[prefix+'pitch_paths','Pitch accent dictionaries','pitch']]) {
     const orderKey=prefix+capability+'_order';
     const rank=new Map((values[orderKey]?.length?values[orderKey]:values[key]||[]).map((path,index)=>[path,index]));
-    const group=document.createElement('details');group.className='metadata-selector';const stateKey='metadata-'+prefix+capability;group.open=!!settingsSectionState[stateKey];group.dataset.kind=capability;rememberSection(group,stateKey);
-    const summary=document.createElement('summary');summary.textContent=label;group.append(summary);
+    const group=makeSettingsSection(label,'metadata-'+prefix+capability);
+    group.className='metadata-selector';group.dataset.kind=capability;
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
     const candidates=dictionaries.filter(dictionary=>dictionary[capability]).sort((a,b)=>(rank.get(a.path)??rank.size)-(rank.get(b.path)??rank.size));
     if(!candidates.length){const empty=document.createElement('p');empty.className='settings-intro';empty.textContent='Add a '+(capability==='pitch'?'pitch accent':'frequency')+' dictionary in Dictionaries.';list.append(empty);}
     const persist=()=>{values[orderKey]=[...list.children].map(row=>row.dataset.path);save(orderKey,values[orderKey]);};
-    let dragging=null;
     for(const dictionary of candidates){
-      const row=document.createElement('div');row.className='settings-row metadata-source-row';row.dataset.path=dictionary.path;row.draggable=true;
+      const row=document.createElement('div');row.className='settings-row metadata-source-row';row.dataset.path=dictionary.path;
       const label=document.createElement('label');label.className='popup-dictionary-label';
       const name=document.createElement('span');name.textContent=dictionary.title;
       const input=document.createElement('input');input.type='checkbox';input.checked=(values[key]||[]).includes(dictionary.path);input.dataset.metadataKey=key;input.dataset.path=dictionary.path;
       input.onchange=()=>{const selected=new Set(values[key]||[]);if(input.checked)selected.add(dictionary.path);else selected.delete(dictionary.path);values[key]=[...selected];save(key,values[key]);};
       label.append(name,input);row.append(label);
       const moves=document.createElement('div');moves.className='popup-order-buttons';
-      for(const [text,direction] of [['↑',-1],['↓',1]]){
-        const button=document.createElement('button');button.textContent=text;button.title=direction<0?'Move up':'Move down';button.setAttribute('aria-label',button.title+' — '+dictionary.title);
-        button.onclick=()=>{if(direction<0&&row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);if(direction>0&&row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);persist();};moves.append(button);
-      }
+      appendDictionaryMoves(moves,list,row,dictionary.title,persist);
       row.append(moves);list.append(row);
-      row.ondragstart=event=>{dragging=row;event.dataTransfer.setData('text/plain',dictionary.path);};
-      row.ondragover=event=>{if(dragging&&dragging!==row)event.preventDefault();};
-      row.ondrop=event=>{event.preventDefault();if(dragging&&dragging!==row){list.insertBefore(dragging,event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2?row.nextSibling:row);persist();}};
-      row.ondragend=()=>dragging=null;
+      enableDictionaryDragging(list,row,persist);
     }
     area.append(group);
   }
@@ -131,11 +158,10 @@ let scanHotkeyListening=false;
 let cancelScanHotkeyCapture=()=>{};
 function setPopupPreferences(values) { Object.assign(settingsSectionState,values.section_states||{});scannerConfig = values; window.dispatchEvent(new Event('popup-preferences')); }
 function showPopupSettings(values, dictionaries) {
-  clearTimeout(timer); closeSettings(); showSettings(motion);
+  closeSettings();
   setPopupPreferences(values);
-  const area=document.getElementById('inline-settings');area.replaceChildren();
-  area.dataset.page='popup';
-  const back=document.createElement('button');back.textContent='← Dictionaries';back.onclick=()=>app.dictionaries();const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back,dictionaryBackButton());area.append(navigation);
+  const area=createAppPage('Popup settings','popup');
+  const back=document.createElement('button');back.textContent='← Dictionaries';back.onclick=()=>app.dictionaries();const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);area.append(navigation);
   const title=document.createElement('h2');title.textContent='Popup settings';area.append(title);
   function section(title){const h=document.createElement('h3');h.textContent=title;area.append(h);}
   function save(key,value){scannerConfig[key]=value;app.popup_preference(key,JSON.stringify(value));}
@@ -217,56 +243,97 @@ function showPopupSettings(values, dictionaries) {
   collapseSettingsSections(area,'popup');
 }
 
-function showDictionarySettings(values,dictionaries,notice='') {
-  clearTimeout(timer);closeSettings();showSettings(motion);
-  const area=document.getElementById('inline-settings');area.replaceChildren();area.dataset.page='dictionaries';
-  area.append(dictionaryBackButton());
-  const title=document.createElement('h2');title.textContent='Dictionaries';area.append(title);
+function updateDictionaryGroupControls(groups, error='') {
+  const panel = document.getElementById('dictionary-group-controls');
+  if (!panel) return;
+  const select = panel.querySelector('select');
+  select.replaceChildren(new Option('Current setup', ''), ...groups.names.map(name => new Option(name, name)));
+  select.value = groups.selected;
+  panel.querySelector('[data-overwrite]').disabled = !groups.changed;
+  const status = panel.querySelector('[role=status]');
+  status.textContent = error || (groups.changed ? 'Unsaved changes' : '');
+  if (!error && panel.querySelector('form').dataset.saving) {
+    panel.querySelector('form').hidden = true;
+    panel.querySelector('input').value = '';
+  }
+  delete panel.querySelector('form').dataset.saving;
+  panel.querySelector('form button').disabled = false;
+}
+
+function dictionaryGroupControls() {
+  const card = document.createElement('section');
+  card.id = 'dictionary-group-controls';
+  card.className = 'stats-surface';
+  card.innerHTML = `<div class="dictionary-group-bar"><label for="dictionary-group">Dictionary group</label>
+    <select id="dictionary-group"></select>
+    <div class="dictionary-group-actions"><button type="button" data-new>Save new…</button><button type="button" data-overwrite>Overwrite</button></div>
+    <span role="status"></span></div>
+    <form class="dictionary-group-form" hidden><input aria-label="Group name" placeholder="Group name" maxlength="80" required>
+    <button type="submit">Save group</button><button type="button" data-cancel>Cancel</button></form>`;
+  const select = card.querySelector('select');
+  const form = card.querySelector('form');
+  const input = form.querySelector('input');
+  const send = (action, name) => app.dictionary_action(action, JSON.stringify(name));
+  select.onchange = () => send('group_select',select.value);
+  card.querySelector('[data-new]').onclick = () => { form.hidden = false;input.focus(); };
+  card.querySelector('[data-overwrite]').onclick = () => send('group_overwrite',select.value);
+  form.querySelector('[data-cancel]').onclick = () => { form.hidden = true;input.value = ''; };
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!input.value.trim()) return;
+    form.dataset.saving = 'true';
+    form.querySelector('button').disabled = true;
+    send('group_save',input.value.trim());
+  };
+  return card;
+}
+
+function showDictionarySettings(values,dictionaries,notice='',groups={names:[],selected:'',changed:false}) {
+  closeSettings();
+  const area=createAppPage('Dictionaries','dictionaries');
+  const page = document.createElement('div');page.className = 'reading-stats dictionary-settings-dashboard';area.append(page);
+  const heading = document.createElement('header');heading.className = 'stats-section-head';
+  const title=document.createElement('h2');title.textContent='Dictionaries';heading.append(title);
   const navigation=document.createElement('div');navigation.className='settings-source-buttons';
   const popup=document.createElement('button');popup.id='dictionary-popup-settings';popup.textContent='Popup settings';popup.onclick=()=>app.popup_settings();navigation.append(popup);
-  const addButton=document.createElement('button');addButton.id='dictionary-add';addButton.textContent='Add dictionaries…';addButton.onclick=()=>app.dictionary_action('add','null');navigation.append(addButton);area.append(navigation);
+  const addButton=document.createElement('button');addButton.id='dictionary-add';addButton.textContent='Add dictionaries…';addButton.onclick=()=>app.dictionary_action('add','null');navigation.append(addButton);heading.append(navigation);page.append(heading);
   const collapse=document.createElement('button');collapse.id='dictionary-collapse-settings';collapse.textContent='Collapse defaults…';collapse.onclick=()=>app.collapse_settings();navigation.append(collapse);
-  const status=document.createElement('p');status.className='settings-intro';status.id='dictionary-import-status';status.textContent=notice;status.hidden=!notice;status.setAttribute('role','status');area.append(status);
-  appendMetadataSelectors(area,values,dictionaries,'main_', (key,value)=>app.popup_preference(key,JSON.stringify(value)));
-  appendCharacterSelectors(area,values,dictionaries,true);
-  const label=document.createElement('h3');label.textContent='Dictionaries';area.append(label);
-  const actions=document.createElement('div');actions.className='settings-source-buttons';
+  const status=document.createElement('p');status.className='settings-intro';status.id='dictionary-import-status';status.textContent=notice;status.hidden=!notice||notice==='Ready';status.setAttribute('role','status');page.append(status);
+  page.append(dictionaryGroupControls());
+  updateDictionaryGroupControls(groups);
+  const columns = document.createElement('div');columns.className='dictionary-settings-columns';page.append(columns);
+  const terms = document.createElement('section');terms.className='stats-surface';columns.append(terms);
+  const termGroup = makeSettingsSection('Dictionaries','dictionary-main-terms');
+  termGroup.className='metadata-selector';terms.append(termGroup);
+  const sources = document.createElement('section');sources.className='stats-surface dictionary-source-settings';columns.append(sources);
+  appendMetadataSelectors(sources,values,dictionaries,'main_', (key,value)=>app.popup_preference(key,JSON.stringify(value)));
+  appendCharacterSelectors(sources,values,dictionaries,true);
+  const actions=document.createElement('div');actions.className='dictionary-group-actions';
   function action(text,fn){const button=document.createElement('button');button.textContent=text;button.onclick=fn;actions.append(button);return button;}
   action('Select all',()=>app.dictionary_action('all','true')).id='dictionary-select-all';
-  action('Unselect all',()=>app.dictionary_action('all','false')).id='dictionary-unselect-all';area.append(actions);
-  const list=document.createElement('div');list.id='main-dictionary-list';area.append(list);
-  const persist=()=>{
-    const visible=[...list.children].map(row=>Number(row.dataset.id));let index=0;
-    const order=dictionaries.map(dictionary=>!isWordDictionary(dictionary)?dictionary.id:visible[index++]);
-    app.dictionary_action('order',JSON.stringify(order));
-  };
-  let dragging=null;
-  for(const dictionary of dictionaries.filter(isWordDictionary)){
+  action('Unselect all',()=>app.dictionary_action('all','false')).id='dictionary-unselect-all';termGroup.append(actions);
+  const list=document.createElement('div');list.id='main-dictionary-list';termGroup.append(list);
+  const members = dictionaries.filter(isWordDictionary);
+  const persist = () => persistDictionaryOrder(list, members, dictionaries);
+  for(const dictionary of members){
     const row=document.createElement('div');row.className='settings-row popup-dictionary-row';row.dataset.id=dictionary.id;row.draggable=true;
     const label=document.createElement('label');label.className='popup-dictionary-label';
     const name=document.createElement('span');name.textContent=dictionary.title;name.title=dictionary.path;
     const input=document.createElement('input');input.type='checkbox';input.checked=dictionary.enabled;input.setAttribute('aria-label','Enable '+dictionary.title);
     input.onchange=()=>app.dictionary_action('toggle',JSON.stringify({id:dictionary.id,enabled:input.checked}));label.append(name,input);row.append(label);
     const buttons=document.createElement('div');buttons.className='popup-order-buttons';
-    for(const [text,direction] of [['↑',-1],['↓',1]]) {
-      const button=document.createElement('button');button.textContent=text;button.title=direction<0?'Move up':'Move down';button.setAttribute('aria-label',button.title+' — '+dictionary.title);
-      button.onclick=()=>{if(direction<0&&row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);if(direction>0&&row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);persist();};buttons.append(button);
-    }
+    appendDictionaryMoves(buttons,list,row,dictionary.title,persist);
     const remove=document.createElement('button');remove.textContent='×';remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);remove.onclick=()=>app.dictionary_action('remove',JSON.stringify(dictionary.id));buttons.append(remove);
     row.append(buttons);list.append(row);
-    row.ondragstart=event=>{dragging=row;event.dataTransfer.setData('text/plain',String(dictionary.id));};
-    row.ondragover=event=>{if(dragging&&dragging!==row)event.preventDefault();};
-    row.ondrop=event=>{event.preventDefault();if(dragging&&dragging!==row){list.insertBefore(dragging,event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2?row.nextSibling:row);persist();}};
-    row.ondragend=()=>dragging=null;
+    enableDictionaryDragging(list,row,persist);
   }
-  collapseSettingsSections(area,'dictionary');
 }
 
 function showCollapseSettings(values,dictionaries) {
-  clearTimeout(timer);closeSettings();showSettings(motion);
-  const area=document.getElementById('inline-settings');area.replaceChildren();area.dataset.page='collapse-defaults';
+  closeSettings();
+  const area=createAppPage('Collapsed by default','collapse-defaults');
   const back=document.createElement('button');back.textContent='← Dictionaries';back.onclick=()=>app.dictionaries();
-  const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back,dictionaryBackButton());area.append(navigation);
+  const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);area.append(navigation);
   const heading=document.createElement('h2');heading.textContent='Collapsed by default';area.append(heading);
   const selected=new Set(values.main_collapsed_paths||[]);
   const candidates=dictionaries.filter(isWordDictionary);
@@ -285,11 +352,11 @@ function showCollapseSettings(values,dictionaries) {
     area.append(section);
   }
 }
-function updateDictionarySettings(values,dictionaries,notice) {
+function updateDictionarySettings(values,dictionaries,notice,groups) {
   const collapseArea=document.querySelector('#inline-settings[data-page=collapse-defaults]');
   if(collapseArea){const scroll=collapseArea.scrollTop;showCollapseSettings(values,dictionaries);document.getElementById('inline-settings').scrollTop=scroll;return;}
   const area=document.querySelector('#inline-settings[data-page=dictionaries]');if(!area)return;
   const scroll=area.scrollTop;const expanded=[...area.querySelectorAll('details')].map(group=>group.open);
-  showDictionarySettings(values,dictionaries,notice);
+  showDictionarySettings(values,dictionaries,notice,groups);
   const next=document.getElementById('inline-settings');next.querySelectorAll('details').forEach((group,index)=>group.open=expanded[index]??true);next.scrollTop=scroll;
 }

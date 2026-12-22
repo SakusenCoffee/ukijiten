@@ -61,7 +61,7 @@ def query_history(store,request):
     return dict(entries=entries,total=total,records=summary[0],characters=summary[1],seconds=summary[2],offset=offset,limit=limit,grouped=grouped,sources=sources)
 
 
-def delete_history(store,selection):
+def delete_history(store,selection,*,extra_keys=()):
     keys=selection.get('keys',[]);groups=selection.get('groups',[])
     if not isinstance(keys,list) or len(keys)>10000 or not all(isinstance(key,str) and len(key)<2000 for key in keys):raise ValueError('Invalid history selection.')
     if not isinstance(groups,list) or len(groups)>250:raise ValueError('Select up to 250 groups at a time.')
@@ -72,12 +72,14 @@ def delete_history(store,selection):
     for group in groups:
         if not isinstance(group,dict) or not all(group.get(key) for key in ('day','source','kind')):raise ValueError('Invalid history group.')
         clause,values=filters(store,group);clauses.append('('+clause+')');params.extend(values)
-    if not clauses:raise ValueError('Select at least one history entry.')
+    if not clauses and not extra_keys:raise ValueError('Select at least one history entry.')
     where=' OR '.join(clauses)
     with store.db:
         store.db.execute('DROP TABLE IF EXISTS temp.history_selection')
         store.db.execute('CREATE TEMP TABLE history_selection(key TEXT PRIMARY KEY)')
-        store.db.execute('INSERT INTO history_selection SELECT r.key FROM readings r LEFT JOIN reading_texts t ON t.key=r.key WHERE '+where,params)
+        if clauses:
+            store.db.execute('INSERT INTO history_selection SELECT r.key FROM readings r LEFT JOIN reading_texts t ON t.key=r.key WHERE '+where,params)
+        store.db.executemany('INSERT OR IGNORE INTO history_selection VALUES (?)', ((key,) for key in extra_keys))
         count,characters,seconds=store.db.execute('SELECT COUNT(*),COALESCE(SUM(characters),0),COALESCE(SUM(seconds),0) FROM readings WHERE key IN (SELECT key FROM history_selection)').fetchone()
         # Old local OCR records may have matching GSM IDs; keep their echoes
         # deleted too, so a feed snapshot cannot restore the removed statistics.

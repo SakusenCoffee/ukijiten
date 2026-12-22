@@ -49,3 +49,9 @@ def font_choices():
     if others:
         groups.append({'label': 'Other installed fonts', 'families': others})
     return groups
+
+
+DEFAULT_ENTRY_ORDER=('headword','reading','frequency','pitch','definition','example')
+
+def normalize_entry_order(value):
+    return list(value) if isinstance(value,list) and len(value)==6 and all(isinstance(part,str) for part in value) and set(value)==set(DEFAULT_ENTRY_ORDER) else list(DEFAULT_ENTRY_ORDER)

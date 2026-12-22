@@ -1,56 +1,135 @@
-# 浮き辞典 · Ukijiten
+# Ukijiten · 浮き辞典
 
-A floating dictionary and reading tracker for Linux.
+Ukijiten is a floating Japanese dictionary for Linux. It imports **Yomitan dictionary ZIP files** and searches them locally. **Screen OCR** reads Japanese text from games, OBS sources and manga so you can look up words, play pronunciations and add notes to Anki.
 
-- Import Yomitan dictionary ZIPs, including frequency, pitch accent, and kanji dictionaries.
-- Look up words in independent, resizable search panes and nested popups.
-- Customize fonts, colors, backgrounds, and an optional avatar pane.
-- Track reading through texthooker WebSockets, Mokuro Browser, and history imports.
-- Import Anki review time through AnkiConnect or local collections.
-- Translate text using a running local model server or a configured API.
+![Two dictionary panes showing Japanese and English entries for 木漏れ日 and 日差し, with audio and Anki buttons](docs/screenshots/dictionary.png)
 
-## Run
+## Install
 
-Requires Python 3.11 or newer and a graphical Linux session.
+Use Python 3.11 or newer on a Linux desktop. Install a Japanese font such as Noto Sans CJK JP if your system lacks one. The application uses Qt 6 and Qt WebEngine through PySide6.
 
 ```sh
+git clone https://github.com/SakusenCoffee/ukijiten.git
+cd ukijiten
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python ukijiten.py
 ```
 
-Open Dictionaries → Add dictionaries to import Yomitan ZIP files.
-Open Statistics → Settings to configure reading sources and Anki decks.
+For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository. If the window is hard to see over a light desktop, open **Settings → Main pane** and adjust its background and opacity.
 
-Click the search icon to open a scrollable history column on the left. Sort by newest or oldest, then
-choose a headword to load it in the same search pane.
+### Add dictionaries
 
-Mokuro Browser imports update automatically. Its live indicator appears only
-while the matching browser server is running. Cloud imports use Refresh.
+1. Open **Dictionaries** using the book icon.
+2. Choose **Add dictionaries…** and select one or more Yomitan ZIPs. Leave the archives compressed. Include a term dictionary for word definitions.
+3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Save a dictionary group to switch between source lists.
+4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
-Reading history shows daily character counts and time. Japanese totals exclude
-punctuation and digits. Time from live scans is estimated from gaps of up to
-90 seconds. Sources with their own recorded time retain it.
+Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Bring your own dictionaries and audio collections.
 
-## Optional integrations
+### Search and compare entries
 
-- AnkiConnect: Anki running with the AnkiConnect add-on.
-- Cloud storage: `rclone` installed for Google Drive, OneDrive, or MEGA.
-- Local translation: an existing Ollama or LM Studio server.
-- ChatGPT account translation: the Codex CLI installed and signed in.
-- KDE global shortcuts: `dbus-python` and PyGObject, then run `shortcut_daemon.py`.
+| Action | How |
+| --- | --- |
+| Match any number of characters | Use `*`, as in `*方`. A leading wildcard can take longer. |
+| Match one character | Use `?`, as in `先?`. |
+| Look up a kanji | Click the character in a headword. |
+| Reopen a search | Click the magnifying glass beside the input and select a history entry. |
+| Compare searches | Focus a pane, then split right or down. Drag a divider to resize. |
+| Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
+| Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |
 
-KDE Plasma Wayland is the main tested desktop. Window behavior may differ on
-other desktops.
+Configure nested lookups separately under **Dictionaries → Popup settings**. **Collapse defaults** controls which dictionary groups start closed.
+
+## Screen OCR
+
+Install the optional recognition packages once. The following commands use a separate Python 3.13 environment so the dictionary and OCR can use different Python versions.
+
+```sh
+python3.13 -m venv ocr-runtime/python
+ocr-runtime/python/bin/python -m pip install -r requirements-ocr.txt
+.venv/bin/python ukijiten.py
+```
+
+MeikiOCR downloads model files on first use. Recognition runs locally. Native screen capture also requires the system packages listed in [OCR setup and troubleshooting](docs/ocr.md). OBS can provide frames directly through its WebSocket server.
+
+![Game capture controls with scan area selection, overlay, MeikiOCR, two-pass recognition and reading filters](docs/screenshots/ocr.png)
+
+### Games and OBS
+
+Open **Screen OCR → Game**. Choose the desktop capture source or **OBS**, then **Draw area…** around the dialogue and **Start capture**. For OBS, enter the local WebSocket port and password and select the source containing the game.
+
+- Hold **Shift** over recognized text for a dictionary lookup with the built-in overlay. An existing compatible Yomitan overlay can also be used.
+- If **Scanned text** updates but the overlay is misplaced, use **Match game window…** to associate the source with the visible window. Cropped, scaled and composite OBS scenes may require adjustment.
+- Turn on **Two-pass OCR** for text that appears gradually. Use a smaller scan area to reduce recognition work.
+- Open **Gamepad** to bind a controller or keyboard. Press all the buttons in a combination, release them, then click the checkmark to save.
+- **Mined** lists words added from the game. Click a word to open the matching note in Anki Browse.
+
+### Manga and images
+
+Open **Screen OCR → Manga**. Game and Manga capture run one at a time.
+
+| Source | What Ukijiten reads |
+| --- | --- |
+| Existing browser window | The visible portion of a window you share through the desktop picker. Use **Draw scan areas…** to exclude browser controls and margins. Your current browser session stays open. |
+| Dedicated reading window | A selected tab in a separate Brave or Firefox profile. Choose the largest visible image or the visible tab area. This profile has its own sign-ins. |
+| Image link or clipboard | A full image supplied directly or fetched from its image URL. A link requiring browser cookies may fail. |
+
+Use **Scan now**, a scan shortcut or **Auto scan**. No browser extension is required. Pasting or dropping an image directly into dictionary search uses a separate, short-lived Tesseract process with the `jpn` and `jpn_vert` language packs.
+
+## Audio and Anki
+
+The speaker and plus buttons appear beside words in dictionary results and lookup popups.
+
+- **Speaker** plays the first available recording. Right-click it to choose a speaker or source. Star a recording to use it for playback and the next note for that word.
+- **Settings → Audio** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
+- **+** adds the note immediately through AnkiConnect. After a successful add, the button opens the note in **Anki Browse**.
+
+Ukijiten reads the active overlay's Yomitan term card format when available. To load another profile, use **Load settings file…** with a Yomitan settings export. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
+
+See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
+
+## Reading statistics
+
+**Reading statistics** shows daily character counts, reading time, characters per minute, streaks, review time and activity heatmaps. Click a section heading to collapse it. The section list on the left opens a section and scrolls to it. In narrow panes the list moves above the cards.
+
+Open **Stats settings** to choose reading sources, import history, set the day boundary and choose which Anki decks contribute to the totals. Available sources include OCR, texthooker WebSockets, Mokuro, Mokuro Browser, ttsu, JPDB, Renshuu and local files. Anki review time can come from AnkiConnect or a local collection. Reading speed excludes review time.
+
+## Appearance and navigation
+
+- In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
+- **Side pane**, **Main pane** and **Font and Color** control images, fonts, opacity and other display preferences.
+- **Themes** includes Main, Classic Library, Manga, Parchment, Evergreen and Midnight. You can layer CSS over a theme, edit a copy or save presets. **Ctrl+Alt+0** restores Main and disables custom CSS without deleting presets. See the [CSS guide](docs/appearance.md).
+
+To compare three Settings layouts and three Stats layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
+
+```sh
+.venv/bin/python tools/design_preview.py
+.venv/bin/python tools/design_preview.py --export ukijiten-preview.html
+```
+
+## Desktop integration and data
+
+See [Desktop support](docs/desktop-support.md) for global shortcuts, window positioning, compositor features and tray behavior. Optional integrations include `rclone` for cloud imports and a configured local model server or API for translation.
+
+| Location | Contents |
+| --- | --- |
+| `~/.local/share/yomitan-goldendict/` | Dictionary index |
+| `~/.config/yomitan-floating/` | Settings, presets, custom icons, audio indexes, reading statistics and search history |
+| `ocr-runtime/python/` | Optional OCR environment in the application directory |
+
+Quit Ukijiten before copying its data directories for backup. Keep configuration files private. They can include service credentials, local paths, reading history and custom commands. The [kanji source list](assets/KANJI-SOURCES.md) documents the bundled character references.
 
 ## Development
 
 ```sh
-QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -p 'test_*.py'
+. .venv/bin/activate
+export QT_QPA_PLATFORM=offscreen
+python -m unittest discover -s tests -p 'test_*.py'
+python tests/smoke_floating.py
+python tests/smoke_disclosures.py
+python tests/smoke_design_preview.py
 ```
 
-Bundled fonts and libraries include their licenses. Kanji reference sources are
-listed in [assets/KANJI-SOURCES.md](assets/KANJI-SOURCES.md).
-
-Search architecture, measurements and validation: [performance review](docs/performance-review.md).
+The [performance review](docs/performance-review.md) covers renderer memory, lookup timings and the commands to repeat the measurements. The [OCR guide](docs/ocr.md) includes a separate native capture test.

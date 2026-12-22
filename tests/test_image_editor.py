@@ -110,3 +110,14 @@ class ImageEditorTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class CornerSelectionTests(unittest.TestCase):
+    def test_independent_corners(self):
+        from image_effects import corner_path
+        from PySide6.QtCore import QRectF, QPointF
+        rect=QRectF(0,0,100,100)
+        points=[QPointF(1,1),QPointF(99,1),QPointF(99,99),QPointF(1,99)]
+        for bits in ('1111','0000','0101','1010','0111'):
+            path=corner_path(rect,20,'corners:'+bits)
+            self.assertEqual([path.contains(p) for p in points],[bit=='0' for bit in bits])

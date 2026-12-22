@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ukijiten · Settings and statistics</title>
+<style>
+:root {
+  --text:#f3f0f7; --muted:#adb5c8; --line:#d2d7f029; --accent:#dba6d9;
+  --font:"Noto Sans CJK JP","Noto Sans JP",system-ui,sans-serif;
+  color-scheme:dark;
+}
+* { box-sizing:border-box; scrollbar-width:thin; scrollbar-color:#9095a653 transparent; }
+body { margin:0; height:100dvh; display:flex; flex-direction:column; background:#111319; color:var(--text); font:14px var(--font); }
+button,input,select { font:inherit; color:inherit; }
+select,input[type=number],button {
+  background:#ffffff05; border:1px solid var(--line); border-radius:6px; padding:6px 10px; min-width:0;
+}
+option { background:#22242c; }
+input[type=number] { width:6em; text-align:right; }
+button,select,input[type=checkbox],input[type=range],summary { cursor:pointer; }
+button:hover { background:#ffffff12; }
+button:focus-visible,select:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+[hidden] { display:none !important; }
+#picker, #picker label, .choices { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+#picker { flex:none; border-bottom:1px solid var(--line); padding:13px 20px; gap:12px 22px; color:var(--muted); font-size:13px; }
+#picker strong { font-size:16px; letter-spacing:.025em; color:var(--text); }
+#picker select { color:var(--text); }
+.choices { gap:2px; padding:3px; background:#090a0f; border-radius:8px; }
+.choices button { border:0; padding:5px 12px; }
+.choices [aria-pressed=true] { color:var(--text); background:#30323e; box-shadow:0 1px 4px #0004; }
+#picker small { margin-left:auto; font-size:12px; }
+#stage { display:grid; flex:auto; min-height:0; grid-template-rows:1fr; padding:18px; }
+#inline-settings {
+  width:100%; min-width:0; margin:auto; max-width:1420px; height:100%; min-height:0;
+  border:1px solid #ffffff16; border-radius:15px; overflow:auto; container-type:inline-size;
+  background:radial-gradient(ellipse at 15% -20%,#354755,transparent 65%),
+    radial-gradient(ellipse at 105% 105%,#332838,transparent 72%),#151923;
+}
+#stage.narrow #inline-settings { max-width:540px; }
+#stage.narrow #inline-settings .prefs { grid-template-columns:minmax(0,1fr); }
+/* STATS_CSS */
+#inline-settings .prefs { display:grid; gap:20px; padding:clamp(18px,3cqw,38px); align-items:start; }
+.prefs nav { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+#inline-settings .prefs nav button { background:transparent; box-shadow:none; font-size:14px; font-weight:600; border:0; color:var(--muted); }
+#inline-settings .prefs nav button[aria-current] { color:var(--text); background:#ffffff0e; box-shadow:inset 0 -2px var(--accent); }
+#inline-settings .prefs nav button:hover { color:var(--text); background:#ffffff11; }
+.prefs .sections { display:grid; gap:14px; min-width:0; }
+#inline-settings .prefs .stats-surface { padding:16px 20px; margin:0; }
+.prefs summary { list-style:none; display:flex; align-items:center; gap:12px; font-size:15px; font-weight:650; }
+.prefs summary::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); margin-left:auto; }
+.prefs [open]>summary::after { transform:rotate(45deg); }
+.prefs summary:only-child::after { content:none; }
+.prefs .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:15px; }
+.prefs label { border-radius:7px; border:1px solid var(--line); display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:6px 11px; min-height:38px; }
+.prefs label:has(select,input[type=number]) { padding:2px 2px 2px 11px; }
+.prefs input[type=number],.prefs select { background:#0001; border-color:transparent; }
+.prefs input[type=checkbox] {
+  appearance:none; margin:0; padding:3px; background:#7773; border:1px solid #9a98ab77; border-radius:20px; width:34px; height:20px;
+}
+.prefs input[type=checkbox]::after {
+  display:block; content:""; background:var(--muted); height:12px; width:12px; border-radius:50%;
+}
+.prefs input[type=checkbox]:checked { background:#dba6d922; border-color:var(--accent); }
+.prefs input[type=checkbox]:checked::after { background:var(--accent); transform:translateX(14px); }
+.prefs input[type=range] { width:105px; max-width:35cqw; accent-color:#9fbae7; }
+.prefs output { font-variant-numeric:tabular-nums; min-width:3.25em; font-size:13px; }
+.prefs input[type=color] { width:42px; height:22px; background:transparent; border:0; padding:0; }
+.prefs .sample { padding:10px 12px; border-inline-start:2px solid currentColor; margin:16px 0 0; background:#171c25; }
+.prefs .sample span { font-size:13px; margin-left:12px; }
+.prefs[data-layout="1"] .sections details:not(.chosen) { display:none; }
+.prefs[data-layout="2"] nav { display:none; }
+@container (min-width:760px) {
+  #inline-settings .prefs[data-layout="1"] { grid-template-columns:180px minmax(0,1fr); }
+  .prefs[data-layout="1"] nav { position:sticky; top:22px; flex-direction:column; align-items:stretch; border-right:1px solid var(--line); padding-right:15px; }
+  .prefs[data-layout="1"] nav button { text-align:left; padding-block:10px; }
+  #inline-settings .prefs[data-layout="1"] nav button[aria-current] { box-shadow:inset 2px 0 var(--accent); }
+  .prefs[data-layout="1"] .controls { flex-direction:column; align-items:stretch; }
+  .prefs[data-layout="1"] label { justify-content:space-between; border-width:0 0 1px; border-radius:0; padding:9px 0; }
+  .prefs[data-layout="2"] .sections { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+}
+#inline-settings #reading-stats[data-layout="1"] .stats-dashboard { display:block; }
+#inline-settings #reading-stats[data-layout="1"] .stats-jump { display:none; }
+#inline-settings #reading-stats[data-layout="1"] .stats-surface { padding:12px 16px; margin-bottom:8px; }
+#inline-settings #reading-stats[data-layout="2"] .stats-dashboard { grid-template-columns:1fr; gap:8px; }
+#inline-settings #reading-stats[data-layout="2"] .stats-jump {
+  position:static; flex-direction:row; align-items:center; border:0; flex-wrap:wrap;
+}
+#inline-settings #reading-stats[data-layout="2"] .stats-jump h2 { margin:0 auto 0 0; }
+#inline-settings #reading-stats[data-layout="2"] .stats-jump button[data-current] { box-shadow:inset 0 -2px var(--stats-accent); }
+@container (min-width:980px) {
+  #reading-stats[data-layout="2"] .stats-stream { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+  #reading-stats[data-layout="2"] .stats-stream > * { margin:0 !important; }
+  #reading-stats[data-layout="2"] .stats-stream > :is(.stats-toolbar,.stats-cards,#stats-recent-reading,.stats-footer) { grid-column:1/-1; }
+  #reading-stats[data-layout="2"] .stats-stream > #anki-consistency { grid-row:3;grid-column:2; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .prefs input[type=checkbox]::after { transition:transform .15s; }
+  #inline-settings { transition:max-width .2s; }
+}
+@media(max-width:740px) { #picker { gap:6px 10px; padding:8px; } #stage { padding:4px; } #picker small { display:none; } }
+</style>
+<style id="theme"></style>
+<div id="picker">
+  <strong>浮き辞典</strong>
+  <div class="choices" aria-label="Page"></div>
+  <div class="choices" aria-label="Layout"></div>
+  <label>Theme <select id="palette"></select></label>
+  <button id="width" aria-pressed="false">Narrow pane</button>
+  <small>Preview · Sample data</small>
+</div>
+<div id="stage"><main id="inline-settings">
+  <div class="prefs"><nav class="settings-section-tabs"></nav><div class="sections"></div></div>
+  <div id="reading-stats" class="reading-stats" hidden></div>
+</main></div>
+<script>
+/* STATS_JS */
+const themes = /* THEME_MAP */;
+const $ = (selector, root=document) => root.querySelector(selector);
+const main = $('#inline-settings'), prefs = $('.prefs'), stats = $('#reading-stats');
+const tab = $('.prefs nav'), themeSelect = $('#palette');
+const layouts = [['Sections','Sidebar','Columns'], ['Sidebar','Accordion','Dashboard']];
+let current = 0, panel = 0;
+const layout = [0,0];
+const animate = element => {
+  if (matchMedia('(prefers-reduced-motion:no-preference)').matches)
+    element.animate([{opacity:.3},{opacity:1}],{duration:170,easing:'ease-out'});
+};
+const choose = (row, names, selected, action) => {
+  row.replaceChildren();
+  names.forEach((name, index) => {
+    const button = document.createElement('button');
+    button.textContent = name;
+    button.setAttribute('aria-pressed',String(index===selected));
+    button.onclick = () => action(index);
+    row.append(button);
+  });
+};
+
+const controls = [
+  ['App behavior', [
+    ['Fade main pane',true],['Fade side pane',false],['Idle before fade (ms)',195],
+    ['Fade in (ms)',360],['Fade out (ms)',450],['Reveal on hover',true],['Reveal on',['Click','Double-click','Off']]
+  ]],
+  ['Side pane', [
+    ['Position',['Left','Right','Top','Bottom']],['Corner radius',25],['Mirror on swap',true],
+    ['Blur',{value:0,max:24,unit:'px'}],['Opacity',{value:100,max:100,unit:'%'}]
+  ]],
+  ['Main pane', [
+    ['Corner radius',25],['Order',['Default','Random']],['Mirror on swap',false],
+    ['Blur',{value:5,max:24,unit:'px'}],['Opacity',{value:78,max:100,unit:'%'}]
+  ]],
+  ['Font and Color', [
+    ['Headword',{value:30,max:54,min:16,unit:'px'}],['Definition',{value:16,max:28,min:12,unit:'px'}],
+    ['Headword color','#c5b0f9'],['Text color','#def4e7']
+  ]],
+  ['Audio', [
+    ['Local Audio Server for Yomichan',true],['Use Yomitan settings',true],['Deck',['Mining','Listening','Reading']],
+    ['Note type',['Vocabulary','Basic']]
+  ]],
+  ['Themes', [['Theme', Object.keys(themes)],['Use custom CSS',false],['Replace theme',false]]]
+];
+const sections = controls.map(([name, fields], index) => {
+  const block = document.createElement('details');
+  block.className = 'stats-surface';
+  block.open = true;
+  const title = document.createElement('summary'), body = document.createElement('div');
+  title.textContent = name;
+  body.className = 'controls';
+  block.append(title,body);
+  $('.sections').append(block);
+  const link = document.createElement('button');
+  link.textContent = name;
+  link.onclick = () => selectPanel(index);
+  tab.append(link);
+  for (const [caption, initial] of fields) {
+    const label = document.createElement('label');
+    const input = document.createElement(Array.isArray(initial)?'select':'input');
+    label.append(caption,input);
+    body.append(label);
+    if (Array.isArray(initial)) {
+      for (const item of initial) input.add(new Option(item));
+      if (caption === 'Theme') {
+        input.id = 'pref-theme';
+        input.onchange = () => setTheme(input.value);
+      }
+    } else if (typeof initial === 'boolean') {
+      input.type = 'checkbox';
+      input.checked = initial;
+    } else if (typeof initial === 'object') {
+      input.type = 'range';
+      input.min = initial.min || 0;
+      input.max = initial.max;
+      input.value = initial.value;
+      const value = document.createElement('output');
+      label.append(value);
+      input.oninput = () => value.value = input.value + initial.unit;
+      input.oninput();
+    } else {
+      input.type = typeof initial === 'number' ? 'number' : 'color';
+      if (input.type === 'number') input.min = 0;
+      input.value = initial;
+    }
+  }
+  if (name === 'Font and Color') {
+    const example = document.createElement('div');
+    example.className = 'sample';
+    example.innerHTML = '<b lang="ja">辞典</b><span lang="ja">じてん</span><div>dictionary</div>';
+    block.append(example);
+    const [headSize,textSize,headColor,textColor] = body.querySelectorAll('input');
+    const update = () => {
+      $('b',example).style.cssText = 'font-size:'+headSize.value+'px;color:'+headColor.value;
+      example.style.cssText = 'font-size:'+textSize.value+'px;color:'+textColor.value;
+    };
+    block.addEventListener('input',update);
+    update();
+  }
+  return block;
+});
+function selectPanel(index, navigate=true) {
+  panel=index;
+  sections.forEach((item,i)=>{
+    item.classList.toggle('chosen',i===panel);
+    tab.children[i].toggleAttribute('aria-current',i===panel);
+  });
+  const active=sections[panel];
+  if (navigate) {
+    active.open=true;
+    if (layout[0]===1) {
+      main.scrollTop=0;
+      animate(active);
+    } else {
+      main.scrollTo({top:active.getBoundingClientRect().top-main.getBoundingClientRect().top+main.scrollTop-12,
+        behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+    }
+  }
+}
+function setTheme(name) {
+  $('#theme').textContent=themes[name];
+  $('#pref-theme').value=themeSelect.value=name;
+  animate(main);
+}
+for (const name of Object.keys(themes)) themeSelect.add(new Option(name));
+themeSelect.onchange=()=>setTheme(themeSelect.value);
+const sample = () => {
+  const days={},anki={},today=statsDate(new Date()),recent=[];
+  let total=0,seconds=0;
+  const sources=[{source:'Game OCR',characters:0},{source:'Manga OCR',characters:0},{source:'Reader',characters:0}];
+  for (let i=0;i<570;i++) {
+    const date=new Date();
+    date.setDate(date.getDate()-i);
+    const day=statsDate(date);
+    const chars=500+Math.floor(Math.sin(0.47+i*7.9)**2*3400);
+    const time=Math.round(chars*60/(72+Math.sin(i/2)*23));
+    if (i<18 || i%9!==0 && i%7!==4) {
+      total+=chars;
+      seconds+=time;
+      days[day]={characters:chars,seconds:time};
+      const source=sources[i%6<3?0:i%6<5?1:2];
+      source.characters+=chars;
+      if (i<6) recent.push({day,source:source.source,characters:chars,seconds:time,kind:'live'});
+    }
+    if(i%11!==3) anki[day]={reviews:Math.floor(Math.sin(.24+i*.42)**2*175),seconds:1340};
+  }
+  const anki_decks=[{deck:'Core',seconds:198300,reviews:10320},{deck:'Mining',seconds:418750,reviews:30421}];
+  return {status:'Sample data',today:days[today].characters,today_day:today,total,days,recent,seconds:seconds+617050,
+    streak:18,longest:65,consistency_days:days,pace_days:days,anki_days:anki,anki_decks,anki_status:'',sources};
+};
+// The preview has no connection to the desktop app, card collection or reading database.
+function ankiInsightButtons(){return '';}
+function mountAnkiInsights(){}
+function showStatsSourceSettings(){}
+function retireView(){}
+function setBackToTopVisible(button,show){button.hidden=!show;}
+function prepareStats() {
+  if (stats.childElementCount) return;
+  updateReadingStats(sample());
+  for (const item of stats.querySelectorAll('#stats-history,.stats-actions')) item.remove();
+  for (const row of stats.querySelectorAll('.stats-recent-row')) {
+    row.removeAttribute('tabindex');
+    row.removeAttribute('role');
+    row.onclick = row.onkeydown = null;
+    row.style.cursor='default';
+  }
+}
+function display(page=current, variant=layout[page]) {
+  current=page;
+  layout[current]=variant;
+  choose($('[aria-label=Page]'),['Settings','Stats'],page,index=>display(index));
+  choose($('[aria-label=Layout]'),layouts[page],variant,index=>display(page,index));
+  prefs.hidden=page===1;
+  stats.hidden=page===0;
+  main.scrollTop=0;
+  if (page===0) {
+    prefs.dataset.layout=variant;
+    selectPanel(panel,false);
+    if (variant===1) sections[panel].open=true;
+  } else {
+    stats.dataset.layout=variant;
+    prepareStats();
+    for (const card of stats.querySelectorAll('.stats-stream > .stats-surface')) {
+      foldStatsSection(card,variant===1 && card.id!=='reading-consistency');
+      const toggle=$('.stats-section-toggle',card);
+      toggle.onclick=()=>{
+        const folded=statsFolds.has(card.id);
+        if (folded && layout[1]===1) {
+          for (const other of stats.querySelectorAll('.stats-stream > .stats-surface')) {
+            if(other!==card) foldStatsSection(other,true);
+          }
+        }
+        foldStatsSection(card,!folded);
+      };
+    }
+    markStatsSection();
+  }
+  animate(page?stats:prefs);
+}
+$('#width').onclick=event=>{
+  const slim=$('#stage').classList.toggle('narrow');
+  event.currentTarget.setAttribute('aria-pressed',String(slim));
+  event.currentTarget.textContent=slim?'Full width':'Narrow pane';
+};
+display();
+</script>
+</html>

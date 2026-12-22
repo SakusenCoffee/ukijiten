@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -71,7 +72,7 @@ class BrowserStatsTests(unittest.TestCase):
     def test_legacy_gsm_text_backfill_never_adds_readings(self):
         from reading_scripts import backfill_gsm_text
         source=Path(self.temp.name)/'gsm.sqlite3'
-        with sqlite3.connect(source) as db:
+        with closing(sqlite3.connect(source)) as db, db:
             db.execute('CREATE TABLE game_lines(id TEXT,line_text TEXT)')
             db.executemany('INSERT INTO game_lines VALUES (?,?)',[('old','漢字'),('unrelated','未読')])
         with self.store.db:self.store.db.execute("INSERT INTO readings VALUES ('gsm-line:old','2026-11-22','Book',2,0,'live',0,0)")

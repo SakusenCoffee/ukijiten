@@ -1,31 +1,32 @@
-#!/usr/bin/python3
-"""Focus the running floating dictionary through KDE's window manager."""
-import os
+#!/usr/bin/env python3
+"""Reveal Ukijiten, using KWin activation when available."""
+import subprocess
+import sys
 from pathlib import Path
-import socket
-import uuid
-
-import dbus
 
 
 def main():
-    # Reveal a hidden pane without creating another Qt application or prompt.
-    with socket.socket(socket.AF_UNIX) as client:
-        client.connect(f'/tmp/yomitan-floating-{os.getuid()}')
-        client.sendall(b'{"query":""}\n')
-
-    bus = dbus.SessionBus()
-    scripting = dbus.Interface(bus.get_object('org.kde.KWin', '/Scripting'), 'org.kde.kwin.Scripting')
-    name = 'focus-floating-dictionary-' + uuid.uuid4().hex
-    script_id = scripting.loadScript(str(Path(__file__).with_suffix('.js')), name, signature='ss')
-    if script_id < 0:
-        raise RuntimeError('KWin could not load the dictionary focus script.')
+    # Qt's local socket works on every supported desktop; the running instance
+    # reveals its search pane and asks the compositor for activation.
+    process=subprocess.Popen([sys.executable,str(Path(__file__).with_name('ukijiten.py')),'--focus'])
+    try:process.wait(timeout=2)
+    except subprocess.TimeoutExpired:return
     try:
-        script = dbus.Interface(bus.get_object('org.kde.KWin', f'/Scripting/Script{script_id}'), 'org.kde.kwin.Script')
-        script.run()
-    finally:
-        scripting.unloadScript(name)
+        import dbus
+        import uuid
+        bus=dbus.SessionBus()
+        if not bus.name_has_owner('org.kde.KWin'):return
+        scripting=dbus.Interface(bus.get_object('org.kde.KWin','/Scripting'),'org.kde.kwin.Scripting')
+        name='focus-ukijiten-'+uuid.uuid4().hex
+        identifier=scripting.loadScript(str(Path(__file__).with_suffix('.js')),name,signature='ss')
+        if identifier<0:return
+        try:dbus.Interface(bus.get_object('org.kde.KWin',f'/Scripting/Script{identifier}'),'org.kde.kwin.Script').run()
+        finally:scripting.unloadScript(name)
+    except (ImportError, RuntimeError):
+        pass
+    except Exception as error:
+        # Activation may be denied by a compositor; the IPC reveal already worked.
+        print('Desktop activation unavailable:',str(error),file=sys.stderr)
 
 
-if __name__ == '__main__':
-    main()
+if __name__=='__main__':main()

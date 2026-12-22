@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Keep a KDE global shortcut registered for the Ukijiten lookup prompt."""
+"""Register dictionary shortcuts through KDE or the desktop portal."""
 import subprocess
 import sys
 from pathlib import Path
 
-import dbus
-import dbus.mainloop.glib
-from gi.repository import GLib
+try:
+    import dbus
+    import dbus.mainloop.glib
+    from gi.repository import GLib
+except ImportError:
+    dbus = None
 
 COMPONENT = 'yomitan-dictionary-lookup'
 ACTION = '_launch'
@@ -19,8 +22,23 @@ FOCUS_KEY = 0x10000000 | 0x08000000 | 0x02000000 | ord('N')
 
 
 def main():
+    if dbus is None:
+        print('Install dbus-python and PyGObject for automatic shortcuts, or assign ukijiten.py --popup and --focus in desktop settings.',file=sys.stderr)
+        return 1
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
+    if not bus.name_has_owner('org.kde.kglobalaccel'):
+        from portal_shortcuts import PortalShortcuts
+        loop=GLib.MainLoop();portal=PortalShortcuts(bus,loop)
+        try:
+            portal.start();loop.run()
+        except dbus.DBusException as error:
+            print('Assign ukijiten.py --popup and --focus in desktop shortcut settings:',str(error),file=sys.stderr)
+            return 1
+        finally:
+            try:portal.close()
+            except dbus.DBusException:pass
+        return 0
     obj = bus.get_object('org.kde.kglobalaccel', '/kglobalaccel')
     service = dbus.Interface(obj, 'org.kde.KGlobalAccel')
     action_id = [COMPONENT, ACTION, 'Ukijiten lookup', 'Ukijiten lookup']
@@ -47,4 +65,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

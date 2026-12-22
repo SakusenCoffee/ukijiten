@@ -10,9 +10,10 @@ import tempfile
 import time
 import zipfile
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from PySide6.QtWidgets import QApplication, QWidget, QStyle, QStyleOptionViewItem
+from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QPushButton, QApplication, QWidget, QStyle, QStyleOptionViewItem, QSystemTrayIcon
 from PySide6.QtTest import QTest
-from PySide6.QtCore import Qt, QEvent, QPointF, QPoint
+from PySide6.QtCore import Qt, QEvent, QPointF, QPoint, QPropertyAnimation
+from PySide6.QtCore import qInstallMessageHandler
 from PySide6.QtGui import QColor, QImage, QEnterEvent
 from unittest.mock import patch
 from PySide6.QtNetwork import QHostAddress
@@ -22,8 +23,19 @@ from test_performance import database
 import async_lookup
 import hover_lookup
 import yomitan_goldendict as manager_module
+import word_audio
 
 app=QApplication([])
+floating.initialize_webengine()
+js_errors = []
+def check_messages(kind, context, message):
+    if context.category == 'js' and 'Uncaught' in message:
+        js_errors.append(message)
+    if previous_handler:
+        previous_handler(kind, context, message)
+    else:
+        print(message, file=sys.stderr)
+previous_handler = qInstallMessageHandler(check_messages)
 
 def wait_until(condition, seconds=10):
     deadline=time.monotonic()+seconds
@@ -52,6 +64,7 @@ with tempfile.TemporaryDirectory() as directory:
     gif=root/'background.gif';gif.write_bytes(base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'))
     floating.CONFIG_DIR=root
     floating.CONFIG_FILE=root/'settings.json'
+    floating.STYLE_FILE=root/'style.css'
     floating.CONFIG_FILE.write_text(json.dumps({'auto_fade':False,'background_image':str(gif),'avatar_folder':str(root),'avatar_seconds':3,'background_folder':str(root)}))
     floating.SOCKET_NAME='yomitan-test-'+str(os.getpid())
     floating.connect=lambda:sqlite3.connect(path)
@@ -83,15 +96,23 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.page_loaded)
         assert js("getComputedStyle(document.getElementById('clear-query')).display")=='none'
         assert js("getComputedStyle(document.getElementById('secondary-clear')).display")=='none'
-        assert not js("!!document.getElementById('toolbar-tools-toggle')")
+        assert js("!!document.getElementById('toolbar-tools-toggle')")
+        js("document.getElementById('toolbar-tools-toggle').click()")
+        assert js("tools.matches(':popover-open')")
+        assert js("document.getElementById('lookup-split').parentElement.classList.contains('toolbar-right')")
+        js("document.getElementById('navbar-hide').click();document.getElementById('navbar-hide').click()")
+        assert js("tools.matches(':popover-open')")
+        js("moveNavbar(0,true)")
+        assert js("tools.matches(':popover-open')")
+        js("dismissNavbarTools();moveNavbar(1,true);document.getElementById('toolbar-tools-toggle').click()")
         assert js("getComputedStyle(document.getElementById('toolbar-tool-items')).visibility")=='visible'
-        assert js("document.getElementById('reading-stats-button').parentElement.id==='toolbar'")
+        assert js("document.getElementById('reading-stats-button').parentElement.classList.contains('toolbar-left')")
         assert js("document.getElementById('dictionaries').parentElement.classList.contains('toolbar-right')")
         assert js("!!document.querySelector('#pin svg') && !pin.classList.contains('active')")
         js('updateKeepAbove(true)');pinned_transform=js("getComputedStyle(pin.querySelector('svg')).transform")
         js('updateKeepAbove(false)');assert js("getComputedStyle(pin.querySelector('svg')).transform")!=pinned_transform
         assert js("getComputedStyle(pin).backgroundColor")=='rgba(0, 0, 0, 0)'
-        assert js("pin.nextElementSibling.id")=='pane-stay-visible'
+        assert not js("document.querySelector('.navbar-tool-caption')")
         assert js("document.getElementById('pane-stay-visible').getAttribute('aria-pressed')")=='true'
         js("document.getElementById('pane-stay-visible').click()")
         wait_until(lambda:window.settings['auto_fade'])
@@ -131,11 +152,15 @@ with tempfile.TemporaryDirectory() as directory:
         js("secondaryQuery.value='先制';secondaryQuery.dispatchEvent(new Event('input',{bubbles:true}))")
         wait_until(lambda:window.secondary_query=='先制' and window.secondary_worker.pending is None)
 
-        # Repeated add controls grow a rectangular grid without replacing old searches.
+        # Repeated splits add panes without replacing old searches.
         assert js("getComputedStyle(document.getElementById('lookup-split')).backgroundColor")=='rgba(0, 0, 0, 0)'
         js("for(let i=0;i<9;i++)document.getElementById('lookup-split').click()")
         wait_until(lambda:len(window.settings['lookup_grid'][0])==11)
         assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==11
+        assert js("motion.lookup_grid[0].filter(id=>lookupCells.get(id).input.value==='先制').join(',')")=='1'
+        assert js("lookupCells.get(1).position")=='1x11'
+        wait_until(lambda:window.settings['lookup_slot_queries'].get('1x11')=='先制')
+        assert '1x2' not in window.settings['lookup_slot_queries']
         js("const third=lookupCells.get(2).input;third.value='先';third.dispatchEvent(new Event('input',{bubbles:true}))")
         wait_until(lambda:js("lookupCells.get(2).output.querySelector('.entry h3')?.textContent==='先'"))
         assert window.extra_queries[2]=='先' and window.query=='先生' and window.secondary_query=='先制'
@@ -162,21 +187,22 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.extra_workers[2].executor is window.secondary_worker.executor
         js("document.getElementById('lookup-add-row').click();document.getElementById('lookup-add-row').click()")
         wait_until(lambda:len(window.settings['lookup_grid'])==3)
-        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==33
+        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==13
         assert js("lookupCells.get(2).input.value")=='先'
         assert floating.load_settings()['lookup_grid']==window.settings['lookup_grid']
         js("resetLookupGrid();for(let i=0;i<4;i++)document.getElementById('lookup-split').click();document.getElementById('lookup-add-row').click()")
         wait_until(lambda:len(window.settings['lookup_grid'])==2 and len(window.settings['lookup_grid'][0])==5)
-        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==10
+        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==6
         js("document.getElementById('lookup-add-row').click()")
         wait_until(lambda:len(window.settings['lookup_grid'])==3)
-        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==15
+        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==7
+        old_row_weight=window.settings['lookup_row_weights'][0]
         js("document.querySelector('.lookup-grid-divider[data-axis=row]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))")
-        wait_until(lambda:window.settings['lookup_row_weights'][0]>1/3)
+        wait_until(lambda:window.settings['lookup_row_weights'][0]>old_row_weight)
         assert floating.load_settings()['lookup_row_weights']==window.settings['lookup_row_weights']
         js("document.getElementById('lookup-split').click()")
         wait_until(lambda:len(window.settings['lookup_grid'][0])==6)
-        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==18
+        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==8
         QTest.qWait(100);window.web.grab().save('/tmp/ukijiten-lookup-grid.png')
         js("resetLookupGrid();for(let i=0;i<10;i++)document.getElementById('lookup-add-row').click()")
         wait_until(lambda:len(window.settings['lookup_grid'])==11)
@@ -184,28 +210,59 @@ with tempfile.TemporaryDirectory() as directory:
         js("resetLookupGrid();document.getElementById('lookup-split').click()")
         wait_until(lambda:window.settings['lookup_grid']==[[0,1]])
 
-        # Tiny dots close one search; closing the first promotes its neighbour.
+        # The handle swaps complete panes and persists the primary pane's new position.
         assert not js("lookupArea.textContent.includes('Type a word to look it up')")
-        assert not js("lookupCells.get(0).close.hidden")
-        js("document.getElementById('lookup-split').click();const extra=lookupCells.get(2).input;extra.value='先';extra.dispatchEvent(new Event('input',{bubbles:true}))")
-        wait_until(lambda:js("lookupCells.get(2).output.querySelector('.entry h3')?.textContent==='先'"))
-        js("lookupCells.get(0).close.click()")
-        wait_until(lambda:window.settings['lookup_grid']==[[0,2]] and window.query=='先制')
-        assert js("query.value")=='先制' and js("lookupCells.get(2).input.value")=='先'
-        js("lookupCells.get(2).close.click()")
-        wait_until(lambda:window.settings['lookup_grid']==[[0]])
-        assert js("lookupCells.get(0).close.hidden")
-        assert js("document.getElementById('lookup-close-extras').hidden")
-        js("document.getElementById('lookup-split').click();document.getElementById('lookup-add-row').click()")
-        wait_until(lambda:len(window.settings['lookup_grid'])==2)
+        assert js("[lookupCells.get(0).pick, lookupCells.get(0).handle].every(button=>button.offsetWidth===14)")
+        source, target = json.loads(js("""JSON.stringify([
+            lookupCells.get(0).handle, lookupCells.get(1).root
+        ].map(node=>{const r=node.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];}))"""))
+        web_input = window.web.focusProxy()
+        QTest.mouseClick(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*source))
+        assert js("JSON.stringify(motion.lookup_grid)")=='[[0,1]]'
+        QTest.mousePress(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*source))
+        intermediate = (source[0] + 16, source[1] + 12)
+        QTest.mouseMove(web_input, QPoint(*intermediate))
+        wait_until(lambda:js("lookupCells.get(0).root.style.translate === '16px 12px'"))
+        QTest.mouseMove(web_input, QPoint(*target))
+        wait_until(lambda:js("lookupCells.get(1).root.classList.contains('lookup-swap-target')"))
+        QTest.mouseRelease(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*target))
+        wait_until(lambda:window.settings['lookup_grid']==[[1,0]])
+        assert floating.load_settings()['lookup_grid']==[[1,0]]
+        assert js("lookupCells.get(0).position==='1x2'&&query.value==='先生'&&secondaryQuery.value==='先制'")
+        assert not js("document.querySelector('.lookup-swap-target,.lookup-pane-dragging,.lookup-drag-active')")
+        js("document.getElementById('lookup-add-row').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[1,0],[1,2]])
+        assert js("""(() => {
+            const [left, top, bottom]=[1,0,2].map(id=>lookupCells.get(id).root.getBoundingClientRect());
+            return left.top===top.top&&left.bottom===bottom.bottom&&top.left===bottom.left&&top.bottom<bottom.top;
+        })()""")
         js("document.getElementById('lookup-close-extras').click()")
         wait_until(lambda:window.settings['lookup_grid']==[[0]])
+        assert floating.load_settings()['lookup_grid']==[[0]]
         assert js("query.value")=='先制'
+        assert js("lookupCells.get(0).handle.getClientRects().length") == 0
+        assert js("document.getElementById('lookup-close-extras').hidden")
         assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==1
+        js("document.getElementById('lookup-split').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0,1]])
+        assert js("document.querySelectorAll('.lookup-pane:not([hidden])').length")==2
+        assert js("secondaryQuery.value")=='先生'
+        js("lookupCells.get(1).root.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.getElementById('lookup-add-row').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0,1],[0,2]])
+        js("lookupCells.get(1).root.querySelector('.lookup-pane-close').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0,2]])
+        js("activateLookupCell(0);document.getElementById('lookup-add-row').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0,2],[3,2]])
+        js("lookupCells.get(2).root.querySelector('.lookup-pane-close').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0],[3]])
+        js("lookupCells.get(3).root.querySelector('.lookup-pane-close').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0]])
+        assert js("!document.querySelector('.lookup-empty-slot') && query.value==='先制'")
+        js("resetLookupGrid()")
         js("document.getElementById('lookup-split').click();query.value='先生';app.search(query.value);secondaryQuery.value='先制';secondaryQuery.dispatchEvent(new Event('input',{bubbles:true}))")
         wait_until(lambda:window.settings['lookup_grid']==[[0,1]] and window.secondary_query=='先制')
         wait_until(lambda:js("results.querySelector('.entry h3')?.textContent==='先生'"))
-        assert js("[...lookupArea.querySelectorAll('.dictionary-nav-toggle')].every(button=>['↓','↑'].includes(button.textContent.trim()))")
+        assert not js("lookupArea.querySelector('.dictionary-nav-wrap')")
 
         assert js("document.getElementById('secondary-lookup').getBoundingClientRect().x > document.getElementById('primary-lookup').getBoundingClientRect().x")
         QTest.qWait(200)
@@ -238,11 +295,11 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("getComputedStyle(navbar).opacity")=='1')
         assert abs(js("document.querySelector('.searchbar').getBoundingClientRect().y")-search_y)<1
         # Move down onto the projector without relying on a native hover-entry event.
-        js("(()=>{const r=document.getElementById('pane-stay-visible').getBoundingClientRect();panel.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse',bubbles:true}));})()")
+        js("(()=>{const r=document.getElementById('toolbar-tools-toggle').getBoundingClientRect();panel.dispatchEvent(new PointerEvent('pointermove',{clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse',bubbles:true}));})()")
         QTest.qWait(900)
         assert js("getComputedStyle(navbar).opacity")=='1'
         # A layout-generated leave while still over a control must not hide it.
-        js("(()=>{const r=document.getElementById('pane-stay-visible').getBoundingClientRect();navbar.dispatchEvent(new PointerEvent('pointerleave',{clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'}));})()")
+        js("(()=>{const r=document.getElementById('toolbar-tools-toggle').getBoundingClientRect();navbar.dispatchEvent(new PointerEvent('pointerleave',{clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'}));})()")
         QTest.qWait(900)
         assert js("getComputedStyle(navbar).opacity")=='1'
         js("panel.dispatchEvent(new PointerEvent('pointermove',{clientY:document.querySelector('.searchbar').getBoundingClientRect().bottom,pointerType:'mouse',bubbles:true}))")
@@ -282,6 +339,10 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("document.querySelectorAll('.history-group .history-entry').length===2"))
         js("document.querySelector('.history-group .history-entry>summary').click()")
         wait_until(lambda:js("document.querySelector('.history-saved-text')?.textContent==='明日です'"))
+        js("document.querySelector('.history-group .history-entry>summary').click()")
+        wait_until(lambda:js("!document.querySelector('.history-saved-text')"))
+        js("document.querySelector('.history-group .history-entry>summary').click()")
+        wait_until(lambda:js("document.querySelector('.history-saved-text')?.textContent==='明日です'"))
         window.web.grab().save('/tmp/ukijiten-reading-history.png')
         js("document.querySelectorAll('.history-group .history-entry>summary input').forEach(input=>input.click());window.originalConfirm=window.confirm;window.confirm=()=>false;document.getElementById('history-delete').click()")
         assert window.stats_store.db.execute("SELECT COUNT(*) FROM readings WHERE source='History fixture'").fetchone()[0]==2
@@ -290,6 +351,12 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("document.querySelector('#history-results .stats-empty')?.textContent==='No reading records.'"))
         assert not window.stats_store.record('history-ui:1','先生です','History fixture',revision=50)
         js("window.confirm=window.originalConfirm;document.getElementById('history-back').click()")
+        wait_until(lambda:js("document.querySelector('.stats-card strong')?.textContent==='6'"))
+        js("document.getElementById('stats-history').click();returnToLookup()")
+        assert js("readingStats===null && readingHistoryState===null && ankiInsightsData===null")
+        window.refresh_reading_stats()
+        assert js("readingStats===null")
+        js("document.getElementById('reading-stats-button').click()")
         wait_until(lambda:js("document.querySelector('.stats-card strong')?.textContent==='6'"))
         # Refresh is an icon-only action and completes through the actual bridge/worker path.
         assert js("!!document.querySelector('#stats-refresh svg')")
@@ -427,13 +494,45 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.getElementById('settings') !== null")
         window.open_settings()
         assert js("!!document.getElementById('inline-settings')")
-        assert js("document.querySelector('[data-background-fade]').disabled")
-        assert js("[...document.querySelectorAll('#inline-settings .settings-preview-group > .settings-section')].every(section=>!section.open)")
+        assert not js("document.querySelector('[data-background-fade]').disabled")
+        assert js("[...document.querySelectorAll('#inline-settings .settings-preview-group:not(.settings-permanent) > .settings-section')].every(section=>!section.open)")
         assert not js("!!document.getElementById('image-pane-options')")
         assert js("document.querySelectorAll('.image-picker-control').length")==4
+        assert js("!!document.querySelector('#toolbar #avatar-toggle')&&!document.querySelector('#inline-settings #avatar-toggle')")
+        assert js("document.querySelector('#avatar-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Side pane'
+        assert js("document.querySelector('#background-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Main pane'
+        assert js("[...document.querySelectorAll('.settings-permanent > .settings-preview-heading')].every(heading=>heading.tagName==='H3'&&getComputedStyle(heading,'::after').content==='none')")
+        assert js("document.querySelector('[data-section=main-entry-text-size]').parentElement.querySelector('.settings-preview-heading').textContent")=='Font size & color'
+        assert js("document.getElementById('edit-avatar-image').closest('.settings-image-tools')!==null&&document.getElementById('edit-background-image').closest('.settings-image-tools')!==null")
+        assert js("document.querySelector('.settings-font-example h3').textContent")=='浮く'
+        js("document.querySelector('.avatar-position-menu').previousElementSibling.click()")
+        assert js("document.querySelector('.avatar-position-menu').matches(':popover-open')")
+        js("const offset=document.querySelector('.avatar-position-menu input');offset.value=-12;offset.dispatchEvent(new Event('input'))")
+        wait_until(lambda:window.settings['avatar_offset_x']==-12)
+        js("document.querySelector('.avatar-position-menu button').click()")
+        wait_until(lambda:window.settings['avatar_offset_x']==0)
+        js("document.querySelector('.avatar-position-menu').hidePopover()")
+        assert js("document.querySelectorAll('.entry-color-toggle:checked').length")==0
+        assert js("document.querySelectorAll('[data-entry-color]:disabled').length")==6
+        assert js("""(()=>{const sample=document.querySelector('.settings-font-example .entry'),copy=sample.cloneNode(true);copy.style.position='fixed';copy.style.left='-10000px';panel.append(copy);
+          const properties=['fontFamily','fontSize','fontWeight','lineHeight','color','marginTop','marginBottom'];
+          const same=['h3','.reading','.definition','.frequency-row','.pitch-row'].every(selector=>{const a=getComputedStyle(sample.querySelector(selector)),b=getComputedStyle(copy.querySelector(selector));return properties.every(key=>a[key]===b[key]);});copy.remove();return same;})()""")
+        assert js("[...document.querySelectorAll('.settings-preview-group:not(.expanded) > .settings-image-actions,.settings-preview-group:not(.expanded) > .settings-image-rotation')].every(row=>getComputedStyle(row).display==='none')")
+        assert js("document.querySelector('.settings-font-example .frequency-value').textContent")=='1,234'
+        assert js("!!document.querySelector('.settings-font-example .pitch-graph')")
+        assert not js("document.querySelector('[data-section=desktop-integration]')")
+        assert js("[...document.querySelectorAll('.settings-image-mirrors')].every(group=>group.closest('.settings-preview-group')&&group.firstChild.textContent==='Mirror')")
+        assert js("""(()=>{
+          for(const group of document.querySelectorAll('.settings-image-rotation')){
+            if(!group.children[0].dataset.setting.endsWith('_seconds')||!group.children[1].dataset.setting.endsWith('_fade_ms'))return false;
+            for(const row of group.children)if(getComputedStyle(row).height!=='36px')return false;
+          }
+          return document.querySelectorAll('.settings-image-color').length===2&&
+            [...document.querySelectorAll('.settings-image-mirrors')].every(group=>group.querySelectorAll('input[type=checkbox]').length===2);
+        })()""")
         js('applyLookupLayout();applyPreferences(motion)')
         assert js("[...document.querySelectorAll('.image-picker-control')].every(group=>group.children.length===3&&group.querySelector('.image-visibility svg'))")
-        assert js("[...document.querySelectorAll('.settings-preview-group')].every(group=>group.children[1].getBoundingClientRect().height>0)")
+        assert js("[...document.querySelectorAll('.settings-preview-group')].every(group=>group.children[2].getBoundingClientRect().height>0)")
         # Image visibility follows each pane and its related settings pages.
         assert js("document.querySelectorAll('.background-pane-options input:not(.settings-preview-ghost *)').length")==5
         js("document.getElementById('background-settings').open=true;document.querySelector('input[data-background-pane=settings]').click()")
@@ -456,7 +555,7 @@ with tempfile.TemporaryDirectory() as directory:
         # Independent image blur and edge pairs for selectively rounded corners.
         js("document.getElementById('avatar-settings').open=true;document.getElementById('background-settings').open=true")
         for key in ('avatar_image_blur','dictionary_image_blur'):
-            js("(()=>{const input=document.querySelector('[data-setting="+key+"] input');input.value=8;input.dispatchEvent(new Event('input'));})()")
+            js("(()=>{const input=document.querySelector('[data-setting="+key+"] input[type=range]');input.value=8;input.dispatchEvent(new Event('input'));})()")
             wait_until(lambda key=key:window.settings[key]==8)
         assert js("getComputedStyle(document.getElementById('pane-background')).filter")=='blur(8px) opacity(1)'
         js("const imageOpacity=document.querySelector('[data-setting=dictionary_image_opacity] input');imageOpacity.value=45;imageOpacity.dispatchEvent(new Event('input'))")
@@ -465,43 +564,60 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("getComputedStyle(document.getElementById('pane-background')).filter")=='blur(8px) opacity(0.45)'
         js("const radius=document.querySelector('[aria-label=\"dictionary corner radius\"]');radius.value=0;radius.dispatchEvent(new Event('input'))")
         wait_until(lambda:js("getComputedStyle(panel).borderRadius")=='0px')
-        assert js("document.querySelector('[aria-label=\"dictionary round top\"]').getAttribute('aria-pressed')")=='true'
-        assert js("document.querySelector('[aria-label=\"dictionary round bottom\"]').getAttribute('aria-pressed')")=='true'
-        js("document.querySelector('[aria-label=\"dictionary round left\"]').click()")
-        wait_until(lambda:window.settings['dictionary_corner_mode']=='left')
-        assert js("document.querySelector('[aria-label=\"dictionary round top\"]').getAttribute('aria-pressed')")=='false'
-        js("document.querySelector('[aria-label=\"dictionary round right\"]').click()")
-        wait_until(lambda:window.settings['dictionary_corner_mode']=='sides')
-        js("document.querySelector('[aria-label=\"dictionary round bottom\"]').click()")
-        wait_until(lambda:window.settings['dictionary_corner_mode']=='bottom')
-        assert js("document.querySelector('[aria-label=\"dictionary round left\"]').getAttribute('aria-pressed')")=='false'
+        for corner in ('top left','top right','bottom right','bottom left'):
+            assert js("document.querySelector('[aria-label=\"dictionary round "+corner+"\"]').getAttribute('aria-pressed')")=='true'
+        js("document.querySelector('[aria-label=\"dictionary round top left\"]').click()")
+        wait_until(lambda:window.settings['dictionary_corner_mode']=='corners:0111')
+        js("document.querySelector('[aria-label=\"dictionary round bottom right\"]').click()")
+        wait_until(lambda:window.settings['dictionary_corner_mode']=='corners:0101')
+        assert floating.load_settings()['dictionary_corner_mode']=='corners:0101'
         assert js("[...document.querySelectorAll('.background-pane-options input,.pane-corner-controls input[type=checkbox]')].every(input=>getComputedStyle(input,'::after').content==='none')")
-        assert js("(()=>{const clear=document.querySelector('.settings-clear-color').getBoundingClientRect(),color=document.querySelector('[data-setting=avatar_background_color] input').getBoundingClientRect();return clear.right<color.left&&Math.abs((clear.top+clear.bottom)-(color.top+color.bottom))<2;})()")
-        js("document.querySelector('[aria-label=\"Make avatar background transparent\"]').click();document.querySelector('[data-setting=avatar_background_color] input').click()")
+        assert js("(()=>{const clear=document.querySelector('.settings-clear-color').getBoundingClientRect(),color=document.querySelector('[data-setting=avatar_background_color] input').getBoundingClientRect();return clear.right<=color.left&&Math.abs((clear.top+clear.bottom)-(color.top+color.bottom))<2;})()")
+        retained_color=window.settings['avatar_background_color']
+        window.update_preference('avatar_background_opacity',56)
+        js("document.querySelector('[aria-label=\"Make avatar background transparent\"]').click()")
+        wait_until(lambda:window.settings['avatar_background_opacity']==0)
+        assert window.settings['avatar_background_color']==retained_color
+        assert js("document.querySelector('[data-setting=avatar_background_opacity] input').value")=='0'
+        assert js("document.querySelector('[data-setting=avatar_background_opacity] > span:last-child').textContent")=='0%'
+        js("document.querySelector('[data-setting=avatar_background_color] input').click()")
         wait_until(lambda:window.color_dialog is not None)
         window.color_dialog.setCurrentColor(QColor('#89abcd'))
         wait_until(lambda:window.settings['avatar_background_color']=='#89abcd')
+        wait_until(lambda:js("document.querySelector('[data-setting=avatar_background_opacity] input').value")=='50')
         window.color_dialog.reject()
         wait_until(lambda:window.color_dialog is None)
-        assert window.settings['avatar_background_color']==''
+        assert window.settings['avatar_background_opacity']==0
+        js("document.querySelector('[aria-label=\"Make dictionary background transparent\"]').click()")
+        wait_until(lambda:window.settings['panel_darkness']==0)
+        js("document.querySelector('[data-setting=panel_color] input').click()")
+        wait_until(lambda:window.color_dialog is not None)
+        window.color_dialog.setCurrentColor(QColor('#567890'))
+        window.color_dialog.accept()
+        wait_until(lambda:window.color_dialog is None and floating.load_settings()['panel_darkness']==50)
+        assert js("document.querySelector('[data-setting=panel_darkness] input').value")=='50'
         for key,value in [('avatar_image_blur',0),('dictionary_image_blur',0),('dictionary_image_opacity',100),('dictionary_corner_radius',23),('dictionary_corner_mode','all')]:window.update_preference(key,value)
         js("document.getElementById('avatar-settings').open=false;document.getElementById('background-settings').open=false")
         js("document.querySelector('[data-section=main-entry-text-size] > summary').click()")
         assert js("document.querySelector('[data-section=main-entry-text-size]').open")
         wait_until(lambda:window.popup_config.values['section_states'].get('main-entry-text-size') is True)
-        assert json.loads((root/'popup-settings.json').read_text())['section_states']['main-entry-text-size'] is True
+        assert js("document.querySelector('[data-section=main-entry-text-size]').open")
 
-        assert js("getComputedStyle(document.querySelector('[data-setting=font_headword] input')).fontSize")=='13px'
-        assert js("document.querySelector('[data-setting=font_headword] input').getBoundingClientRect().height")<=32
-        assert js("getComputedStyle(document.querySelector('[data-setting=font_headword] input')).backgroundColor")=='rgba(0, 0, 0, 0)'
+        assert js("getComputedStyle(document.querySelector('[data-setting=font_headword] input[type=number]')).fontSize")=='13px'
+        assert js("document.querySelector('[data-setting=font_headword] input[type=number]').getBoundingClientRect().height")<=32
+        assert js("getComputedStyle(document.querySelector('[data-setting=font_headword] input[type=number]')).backgroundColor")=='rgba(0, 0, 0, 0)'
 
         js("document.querySelector('[data-section=main-entry-text-size] > summary').click()")
 
-        js("document.querySelector('#background-settings > summary').click();const fadeToggle=document.querySelector('[data-setting=background_crossfade] input');fadeToggle.click()")
-        wait_until(lambda:window.settings['background_crossfade'])
-        wait_until(lambda:not js("document.querySelector('[data-background-fade]').disabled"))
+        assert not js("document.querySelector('[data-setting=background_crossfade],[data-setting=avatar_crossfade],[data-setting=avatar_fill_pane]')")
+        for kind in ('avatar','background'):
+            assert js("document.querySelector('[data-setting="+kind+"_fade_ms]').closest('.settings-image-rotation').parentElement.classList.contains('settings-preview-group')")
+        js("const zeroFade=document.querySelector('[data-avatar-fade]');zeroFade.value='0';zeroFade.dispatchEvent(new Event('input'))")
+        wait_until(lambda:window.settings['avatar_fade_ms']==0 and not window.settings['avatar_crossfade'])
+        js("const avatarFade=document.querySelector('[data-avatar-fade]');avatarFade.value='600';avatarFade.dispatchEvent(new Event('input'))")
+        wait_until(lambda:window.settings['avatar_crossfade'])
         js("const fadeDuration=document.querySelector('[data-background-fade]');fadeDuration.value='800';fadeDuration.dispatchEvent(new Event('input'))")
-        wait_until(lambda:window.settings['background_fade_ms']==800)
+        wait_until(lambda:floating.load_settings()['background_fade_ms']==800 and floating.load_settings()['background_crossfade'])
         assert floating.load_settings()['background_crossfade']
         assert floating.load_settings()['background_fade_ms']==800
         js("const color=document.querySelector('[data-setting=panel_color] input');color.value='#234567';color.dispatchEvent(new Event('input'))")
@@ -510,8 +626,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("getComputedStyle(document.documentElement).getPropertyValue('--panel-color-rgb').trim()")=='35,69,103'
         # Text color modes persist, follow previews, and recalculate on Automatic.
         assert window.settings['text_color_mode']=='automatic'
-        assert js("document.querySelector('[data-setting=text_color_mode]').nextElementSibling.dataset.setting")=='panel_color'
-        assert js("[...document.querySelector('[data-setting=text_color_mode] select').options].map(option=>option.textContent).join(',')")=='Automatic,Black,White'
+        assert js("!!document.querySelector('[data-setting=text_color_mode]').closest('.settings-image-actions')")
+        assert js("[...document.querySelector('[data-setting=text_color_mode] select').options].map(option=>option.textContent).join(',')")=='Black,White,Auto'
         contrast_darkness=window.settings['panel_darkness']
         window.update_preference('panel_darkness',100)
         wait_until(lambda:js('motion.panel_darkness')==100)
@@ -523,7 +639,7 @@ with tempfile.TemporaryDirectory() as directory:
         window.color_dialog.reject()
         wait_until(lambda:window.color_dialog is None and js("document.documentElement.dataset.contrastScheme==='dark'"))
         def text_mode(mode):
-            js("(()=>{const selector=document.querySelector('[data-setting=text_color_mode] select');selector.value="+json.dumps(mode)+";selector.dispatchEvent(new Event('input'));})()")
+            window.update_preference('text_color_mode',mode)
             wait_until(lambda:window.settings['text_color_mode']==mode and floating.load_settings()['text_color_mode']==mode)
         text_mode('white')
         assert js("getComputedStyle(document.documentElement).getPropertyValue('--text').trim()")=='#ffffff'
@@ -539,6 +655,20 @@ with tempfile.TemporaryDirectory() as directory:
         window.update_preference('panel_color','#ffffff')
         wait_until(lambda:js("motion.panel_color==='#ffffff'"))
         text_mode('white')
+        assert js("document.querySelector('.settings-text-color select').value")==window.settings['text_color_mode']
+        js("const modeSelect=document.querySelector('.settings-text-color select');modeSelect.value='black';modeSelect.dispatchEvent(new Event('change'))")
+        wait_until(lambda:window.settings['text_color_mode']=='black')
+        js("const autoSelect=document.querySelector('.settings-text-color select');autoSelect.value='automatic';autoSelect.dispatchEvent(new Event('change'))")
+        wait_until(lambda:window.settings['text_color_mode']=='automatic')
+        js("const customText=document.querySelector('.settings-text-color input');customText.value='#12ab34';customText.dispatchEvent(new Event('input'))")
+        wait_until(lambda:floating.load_settings()['text_color_mode']=='custom' and floating.load_settings()['custom_text_color']=='#12ab34')
+        assert js("getComputedStyle(document.documentElement).getPropertyValue('--text').trim()")=='#12ab34'
+        js("document.querySelector('.settings-text-color input').click()")
+        wait_until(lambda:window.color_dialog is not None)
+        window.color_dialog.setCurrentColor(QColor('#654321'))
+        wait_until(lambda:js("getComputedStyle(document.documentElement).getPropertyValue('--text').trim()")=='#654321')
+        window.color_dialog.reject()
+        wait_until(lambda:window.color_dialog is None and window.settings['custom_text_color']=='#12ab34')
         text_mode('automatic')
         wait_until(lambda:js("document.documentElement.dataset.contrastScheme==='light'"))
         assert js("getComputedStyle(document.documentElement).getPropertyValue('--text').trim()")=='#17202a'
@@ -815,6 +945,16 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.panel_visible
         assert not js("panel.classList.contains('faded')")
         assert not js("!!document.getElementById('inline-settings')")
+        ordinary_dialog = QInputDialog(window)
+        js('setPanelVisible(false)')
+        ordinary_dialog.show()
+        ordinary_dialog.activateWindow()
+        wait_until(lambda:js("ownedPopupOpen && !panel.classList.contains('faded')"))
+        js('panelHovered=false; imageHovered=false; nativePanelHovered=false; setWindowActive(false)')
+        pump_for(.3)
+        assert not js("panel.classList.contains('faded')")
+        ordinary_dialog.close()
+        wait_until(lambda:js("!ownedPopupOpen"))
         # A real focus change still allows the configured fade after clicking away.
         outside=QWidget();outside.resize(100,100);outside.show();outside.raise_();outside.activateWindow()
         QTest.mouseClick(outside,Qt.MouseButton.LeftButton)
@@ -928,11 +1068,72 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("!!document.getElementById('anki-kanji-maps')") and not js("!!document.getElementById('anki-graphs')")
         js("document.getElementById('anki-kanji-toggle').click()")
         assert js("document.getElementById('anki-insights').hidden")
+        assert js("!document.getElementById('anki-insights').childElementCount")
         floating.load_insights=original_insights
         js("document.getElementById('stats-settings').click()")
-        assert js("document.querySelector('.stats-top .settings-navigation').children.length")==2
-        assert js("document.querySelector('.stats-top .settings-navigation button:nth-child(2)').classList.contains('dictionary-back-icon')")
-        js("document.querySelector('.stats-top .settings-navigation button:nth-child(2)').click()")
+        assert js("document.querySelector('.stats-top .settings-navigation').children.length")==1
+        assert js("document.querySelector('.stats-top .settings-navigation button').title")=='Back to Statistics'
+        assert js("""[...navbar.querySelectorAll('button')].filter(button=>button.getClientRects().length && !button.closest('#toolbar-tools')).every(button=>{
+          const {x,y,width,height}=button.getBoundingClientRect();
+          return document.elementFromPoint(x+width/2,y+height/2)?.closest('button')===button;
+        })""")
+        js("document.getElementById('settings').click()")
+        wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
+        assert not js("!!document.getElementById('manga-ocr-button')")
+        for tab in ('window', 'manga', 'mining', 'scanned', 'gamepad', 'games'):
+            js("document.getElementById('screen-ocr-button').click()")
+            wait_until(lambda:js("!!document.querySelector('#inline-settings .capture-page')"))
+            tab_id = 'capture-tab-games' if tab == 'games' else f'capture-configuration-tab-{tab}'
+            if tab != 'games':
+                js("document.getElementById('capture-tab-ocr').click()")
+            js(f"document.getElementById('{tab_id}').click()")
+            assert js(f"document.getElementById('{tab_id}').getAttribute('aria-selected')") == 'true'
+            if tab == 'mining':
+                assert js("document.getElementById('capture-configuration-tab-mining').textContent") == 'Mined'
+                assert js("!document.getElementById('capture-configuration-mining').querySelector('textarea')")
+            gear = json.loads(js("""(() => {
+                const {x,y,width,height}=document.getElementById('settings').getBoundingClientRect();
+                return JSON.stringify([Math.round(x+width/2),Math.round(y+height/2)]);
+            })()"""))
+            QTest.mouseClick(window.web.focusProxy(), Qt.MouseButton.LeftButton, pos=QPoint(*gear))
+            wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
+            assert not js("!!document.querySelector('#inline-settings .capture-page')")
+        js("document.getElementById('screen-ocr-button').click()")
+        wait_until(lambda:js("!!document.getElementById('capture-tab-ocr')"))
+        js("document.getElementById('capture-tab-ocr').click();document.getElementById('capture-configuration-tab-window').click()")
+        assert js("""[...document.querySelectorAll('.capture-configuration-tabs button')]
+            .slice(0,2).map(tab=>tab.textContent).join(',')==='Game,Manga'""")
+        js("document.getElementById('capture-configuration-tab-manga').click()")
+        window.screen_ocr.state = 'running'
+        window.screen_ocr.paused = True
+        window.screen_ocr.notify()
+        wait_until(lambda:js("document.querySelector('#manga-ocr [data-action=open]').disabled"))
+        with patch.object(window.manga_ocr,'share_window') as share, patch.object(window.manga_ocr,'fetch_image') as fetch:
+            window.bridge.manga_ocr_action('{"action":"open"}')
+            window.manga_ocr.scan_url('https://example.invalid/manga.png')
+            share.assert_not_called()
+            fetch.assert_not_called()
+        window.screen_ocr.state = 'idle'
+        window.screen_ocr.paused = False
+        window.screen_ocr.notify()
+        wait_until(lambda:js("!document.querySelector('#manga-ocr [data-action=open]').disabled"))
+        window.manga_ocr.enabled = True
+        window.manga_ocr.window_state = 'ready'
+        window.manga_ocr.changed.emit()
+        js("document.getElementById('capture-configuration-tab-window').click()")
+        wait_until(lambda:js("document.getElementById('capture-start').disabled"))
+        with patch.object(window.screen_ocr,'start_worker') as start_worker:
+            window.bridge.screen_ocr_action('start')
+            start_worker.assert_not_called()
+            window.manga_ocr.enabled = False
+            window.manga_ocr.window_state = 'closed'
+            window.manga_ocr.changed.emit()
+            wait_until(lambda:js("!document.getElementById('capture-start').disabled"))
+            window.bridge.screen_ocr_action('start')
+            start_worker.assert_called_once_with('start')
+        js("document.getElementById('settings').click()")
+        wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
+        js("document.getElementById('dictionary-home').click()")
         assert not js("!!document.getElementById('inline-settings')")
         window.open_reading_stats()
         wait_until(lambda:js("!!document.getElementById('stats-add')"))
@@ -975,6 +1176,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.settings['avatar']==avatar_before
         assert Path(avatar_before).exists()
         assert js("document.getElementById('remove-avatar-folder').disabled")
+        assert js("[...document.querySelectorAll('[data-folder-control=avatar]')].length===3&&[...document.querySelectorAll('[data-folder-control=avatar]')].every(input=>input.disabled)")
         assert window.settings['avatar_hidden'] and window.avatar.isVisible()
         assert window.avatar.movie is None and window.avatar.pixmap().isNull()
         assert window.avatar.image_rect().isEmpty()
@@ -1046,6 +1248,23 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.popup_config.values['disabled_paths']==popup_disabled
         js("document.querySelector('#main-dictionary-list [data-id=\"1\"] input').click()")
         wait_until(lambda:window.db.execute('SELECT enabled FROM dictionaries WHERE id=1').fetchone()[0]==before)
+        js("""document.querySelector('#dictionary-group-controls [data-new]').click();
+           document.querySelector('#dictionary-group-controls input').value='Original';
+           document.querySelector('#dictionary-group-controls form').requestSubmit()""")
+        wait_until(lambda:js("document.getElementById('dictionary-group').value")=='Original')
+        js("document.querySelector('#main-dictionary-list > div .popup-order-buttons button:nth-child(2)').click()")
+        wait_until(lambda:js("!document.querySelector('#dictionary-group-controls [data-overwrite]').disabled"))
+        js("document.querySelector('[data-metadata-key=main_frequency_paths]').click()")
+        wait_until(lambda:not window.metadata_selection()[0])
+        js("""document.querySelector('#dictionary-group-controls [data-new]').click();
+           document.querySelector('#dictionary-group-controls input').value='No frequency';
+           document.querySelector('#dictionary-group-controls form').requestSubmit()""")
+        wait_until(lambda:js("document.getElementById('dictionary-group').value")=='No frequency')
+        js("const groupSelect=document.getElementById('dictionary-group');groupSelect.value='Original';groupSelect.dispatchEvent(new Event('change'))")
+        wait_until(lambda:window.dictionary_groups.load()['selected']=='Original')
+        assert [row[0] for row in window.db.execute('SELECT id FROM dictionaries ORDER BY sort_order,id')]==original_ids
+        assert window.metadata_selection()==window.popup_metadata_selection()
+        assert window.popup_config.values['disabled_paths']==popup_disabled
         js('closeSettings()')
         ui_queries=[]
         window.db.set_trace_callback(ui_queries.append)
@@ -1057,13 +1276,12 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.querySelector('.entry .frequency-value').textContent")=='42'
         js("document.getElementById('lookup-split').click();secondaryQuery.value='先生';secondaryQuery.dispatchEvent(new Event('input',{bubbles:true}))")
         wait_until(lambda:js("!!secondaryResults.querySelector('.pitch-graph') && secondaryResults.querySelector('.frequency-value')?.textContent==='42'"))
-        js("resetLookupGrid()")
 
         assert not js("!!document.getElementById('dict-99')")
         # A heading folds its full dictionary; defaults persist and apply to both lookups.
         collapse_path=js("results.querySelector('details.dictionary').dataset.dictionaryPath")
         js("results.querySelector('details.dictionary > summary').click()")
-        assert not js("results.querySelector('details.dictionary').open")
+        wait_until(lambda:not js("results.querySelector('details.dictionary').open"))
         assert js("[...results.querySelectorAll('details.dictionary')].slice(1).every(group=>group.open)")
         window.web.setFocus()
         js("results.querySelector('details.dictionary > summary').focus()")
@@ -1071,10 +1289,10 @@ with tempfile.TemporaryDirectory() as directory:
         QTest.keyClick(window.web.focusProxy(),Qt.Key.Key_Return)
         wait_until(lambda:js("results.querySelector('details.dictionary').open"))
         assert js("results.querySelector('details.dictionary').open")
-        js("results.querySelector('.dictionary-collapse-defaults').click()")
+        window.open_collapse_settings()
         wait_until(lambda:js("document.getElementById('inline-settings').dataset.page==='collapse-defaults'"))
         assert js("document.querySelector('.settings-navigation').children[0].textContent")=='← Dictionaries'
-        assert js("document.querySelector('.settings-navigation').children[1].classList.contains('dictionary-back-icon')")
+        assert js("document.querySelector('.settings-navigation').children.length")==1
         js("document.querySelector('.settings-navigation button').click()")
         wait_until(lambda:js("document.getElementById('inline-settings').dataset.page==='dictionaries'"))
         js("document.getElementById('dictionary-collapse-settings').click()")
@@ -1110,14 +1328,15 @@ with tempfile.TemporaryDirectory() as directory:
         from popup_settings import PopupSettings
         assert collapse_path in PopupSettings(window.popup_config.path,[]).values['main_collapsed_paths']
         wait_until(lambda:not js("results.querySelector('details.dictionary').open"))
-        assert not js("secondaryResults.querySelector('details.dictionary').open")
+        wait_until(lambda:js("secondaryResults.querySelector('details.dictionary')?.open===false"))
         js('closeSettings()');window.search('先生')
         wait_until(lambda:window.lookup_worker.pending is None)
         wait_until(lambda:not js("results.querySelector('details.dictionary').open"))
-        js("results.querySelector('.dictionary-nav a').click()")
+        js("results.querySelector('details.dictionary > summary').click()")
         assert js("results.querySelector('details.dictionary').open")
-        assert not js("secondaryResults.querySelector('details.dictionary').open")
-        js("results.querySelector('.dictionary-collapse-defaults').click()")
+        assert js("secondaryResults.querySelector('details.dictionary')?.open===false")
+        js("resetLookupGrid()")
+        window.open_collapse_settings()
         wait_until(lambda:js("!!document.querySelector('[data-collapse-path] input')"))
         assert js("[...document.querySelectorAll('[data-collapse-path]')].find(row=>row.dataset.collapsePath==="+json.dumps(collapse_path)+").querySelector('input').checked")
         js("[...document.querySelectorAll('[data-collapse-path]')].find(row=>row.dataset.collapsePath==="+json.dumps(collapse_path)+").querySelector('input').click()")
@@ -1155,7 +1374,7 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.querySelector('.metadata-selector[data-kind=frequency]').open=true")
         assert js("document.querySelector('.metadata-selector[data-kind=frequency] .popup-order-buttons button').getBoundingClientRect().width")<=30
 
-        assert js("!!document.querySelector('.dictionary-back-icon svg')")
+        assert not js("!!document.querySelector('#inline-settings .dictionary-back-icon')")
         js("document.querySelector('[data-metadata-key=main_frequency_paths][data-path=\"extra.zip\"]').click();document.querySelector('[data-metadata-key=main_pitch_paths][data-path=\"extra.zip\"]').click();for(const kind of ['frequency','pitch'])document.querySelector('.metadata-selector[data-kind='+kind+'] .metadata-source-row[data-path=\"extra.zip\"] button').click()")
         wait_until(lambda:window.metadata_selection()[0][0]=='extra.zip' and window.metadata_selection()[1][0]=='extra.zip')
         js('closeSettings()');window.search('先生')
@@ -1179,7 +1398,7 @@ with tempfile.TemporaryDirectory() as directory:
         QTest.qWait(600);window.web.repaint();window.web.grab().save('/tmp/ukijiten-ordered-pitch-row.png')
         window.open_popup_settings()
         wait_until(lambda:js("!!document.querySelector('.settings-navigation')"))
-        assert js("document.querySelector('.settings-navigation').children[1].classList.contains('dictionary-back-icon')")
+        assert js("document.querySelector('.settings-navigation').children[0].textContent")=='← Dictionaries'
         assert js("document.querySelector('#inline-settings .settings-section > summary').textContent")=='Scanning'
         js("for(const input of document.querySelectorAll('[data-metadata-key]'))if(!input.checked)input.click();for(const kind of ['frequency','pitch'])document.querySelector('.metadata-selector[data-kind='+kind+'] .metadata-source-row[data-path=\"extra.zip\"] button').click()")
         wait_until(lambda:window.popup_metadata_selection()[0][0]=='extra.zip' and window.popup_metadata_selection()[1][0]=='extra.zip')
@@ -1188,14 +1407,14 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.popup_markup.index('Extra source pitch accent')<window.popup_markup.index('NHK-pitch pitch accent')
         # Main settings expose independent entry sizes, persisted and applied to both views.
         window.open_settings()
-        wait_until(lambda:js("!!document.querySelector('[data-setting=font_headword] input')"))
-        assert js("[...document.querySelectorAll('#toolbar button')].every(button=>getComputedStyle(button).visibility==='hidden')")
+        wait_until(lambda:js("!!document.querySelector('[data-setting=font_headword] input[type=number]')"))
+        assert js("getComputedStyle(document.getElementById('toolbar')).opacity") == '1'
         assert js("!!(document.querySelector('.settings-source-buttons').compareDocumentPosition(document.querySelector('[data-setting=font_headword]'))&Node.DOCUMENT_POSITION_FOLLOWING)")
         assert js("!!(document.querySelector('[data-setting=font_frequency]').compareDocumentPosition(document.querySelector('[data-setting=font_pitch]'))&Node.DOCUMENT_POSITION_FOLLOWING)")
         assert not js("document.getElementById('inline-settings').textContent.includes('Manage dictionaries')")
         js("document.querySelector('[data-section=main-entry-text-size]').open=true")
         assert js("document.querySelector('[data-section=main-entry-text-size]').parentElement.querySelector('[data-setting]').dataset.setting")=='font_family'
-        assert js("document.querySelector('[data-setting=font_headword] span').textContent")=='Headword (px)'
+        assert js("document.querySelector('[data-setting=font_headword] span').textContent.endsWith('Headword (px)')")
         assert js("[...document.querySelectorAll('[data-setting=font_family] optgroup')].some(group=>group.label==='Chinese · Simplified')")
         js("const entryFont=document.querySelector('[data-setting=font_family] select');entryFont.value='Yomogi';entryFont.dispatchEvent(new Event('change',{bubbles:true}))")
         wait_until(lambda:window.settings['font_family']=='Yomogi')
@@ -1207,8 +1426,27 @@ with tempfile.TemporaryDirectory() as directory:
 
 
         for key,value in [('font_headword',34),('font_definition',19),('font_example',17),('font_frequency',16),('font_pitch',18)]:
-            js("(()=>{const input=document.querySelector('[data-setting="+key+"] input');input.value="+str(value)+";input.dispatchEvent(new Event('input',{bubbles:true}));})()")
+            js("(()=>{const input=document.querySelector('[data-setting="+key+"] input[type=number]');input.value="+str(value)+";input.dispatchEvent(new Event('input',{bubbles:true}));})()")
             wait_until(lambda key=key,value=value:window.settings[key]==value)
+        assert js("getComputedStyle(document.querySelector('.settings-font-example h3')).fontSize")=='34px'
+        assert js("getComputedStyle(document.querySelector('.settings-font-example .frequency-row')).fontSize")=='16px'
+        assert js("getComputedStyle(document.querySelector('.settings-font-example .pitch-row')).fontSize")=='18px'
+        for part,selector in [('headword','h3'),('reading','.reading'),('definition','.definition'),('example','.example-sentence'),('frequency','.frequency-value'),('pitch','.pitch-word')]:
+            js("(()=>{const row=document.querySelector('[data-setting=font_"+part+"]');row.querySelector('input[type=checkbox]').click();const picker=row.querySelector('input[type=color]');picker.value='#34ab56';picker.dispatchEvent(new Event('input'));})()")
+            wait_until(lambda part=part:window.settings['entry_override_'+part] and floating.load_settings()['entry_color_'+part]=='#34ab56')
+            assert js("getComputedStyle(document.querySelector('.settings-font-example "+selector+"')).color")=='rgb(52, 171, 86)'
+        js("document.querySelector('[data-entry-color=headword]').click()")
+        wait_until(lambda:window.color_dialog is not None)
+        window.color_dialog.setCurrentColor(QColor('#bb3344'))
+        wait_until(lambda:js("getComputedStyle(document.querySelector('.settings-font-example h3')).color")=='rgb(187, 51, 68)')
+        window.color_dialog.reject()
+        wait_until(lambda:window.color_dialog is None)
+        assert window.settings['entry_color_headword']=='#34ab56'
+        for part in ('headword','reading','definition','example','frequency','pitch'):
+            js("document.querySelector('[data-setting=font_"+part+"] input[type=checkbox]').click()")
+            wait_until(lambda part=part:not window.settings['entry_override_'+part])
+        assert js("getComputedStyle(document.querySelector('.settings-font-example h3')).color")!='rgb(52, 171, 86)'
+        assert not js("!!document.querySelector('.font-presets')")
         js('closeSettings()');window.search('先生')
         wait_until(lambda:window.lookup_worker.pending is None)
         assert js("getComputedStyle(document.querySelector('.entry h3')).fontSize")=='34px'
@@ -1238,10 +1476,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert floating.load_settings()['font_family']=='Noto Sans CJK SC'
         window.update_preference('font_family','')
         wait_until(lambda:js("!document.documentElement.style.getPropertyValue('--entry-font-family')"))
-        # Popup stays open across leave/scroll/blur and can move without snapping back.
+        # Moving between Ukijiten's windows leaves the popup available for dragging.
         js("document.getElementById('lookup-area').dispatchEvent(new PointerEvent('pointerleave'));window.dispatchEvent(new Event('blur'))")
         QApplication.sendEvent(window.hover_popup,QEvent(QEvent.Type.Leave));window.bridge.hide_hover()
-        window.popup_application_state(Qt.ApplicationState.ApplicationInactive)
         QTest.qWait(800)
         assert window.hover_popup.isVisible()
         position=window.hover_popup.pos()
@@ -1262,6 +1499,10 @@ with tempfile.TemporaryDirectory() as directory:
         QTest.qWait(250);assert window.hover_popup.isVisible()
         QTest.qWait(80);window.global_popup_click(monotonic())
         QTest.qWait(250);assert not window.hover_popup.isVisible()
+        window.show_hover_results('',[('先生','せんせい','["Teacher"]',1,'Word fixture')],'')
+        wait_until(lambda:window.hover_popup.isVisible())
+        window.popup_application_state(Qt.ApplicationState.ApplicationInactive)
+        assert not window.hover_popup.isVisible()
         js('closeSettings()')
         # Preserve the user's chosen avatar share across orientation, images, saves and window sizes.
         window.resize(1000,800);QTest.qWait(100)
@@ -1274,14 +1515,15 @@ with tempfile.TemporaryDirectory() as directory:
             sizes=window.splitter.sizes()
             assert abs(sizes[window.splitter.indexOf(window.avatar)]/sum(sizes)-ratio)<.015
         window.flip_horizontal();QTest.qWait(100)
+        assert js("document.getElementById('avatar-toggle').dataset.side")==('right' if window.settings['avatar_right'] else 'left')
         window.avatar.set_image(str(second));QTest.qWait(100);window.save_preferences()
         assert abs(window.settings['splitter_ratio']-ratio)<.001
         assert abs(floating.load_settings()['splitter_ratio']-ratio)<.001
         window.open_settings()
         wait_until(lambda:js("!!document.getElementById('avatar-toggle')"))
         assert js("document.getElementById('remove-avatar-folder').parentElement.classList.contains('folder-picker-control')")
-        assert not js("!!document.querySelector('#toolbar #avatar-toggle')")
-        assert js("document.getElementById('avatar-toggle').textContent")=='Dict. Only'
+        assert js("document.getElementById('lookup-add-row').nextElementSibling.id==='lookup-close-extras'")
+        assert js("document.getElementById('avatar-toggle').textContent")==''
         old_sizes=window.splitter.sizes()
         js("document.getElementById('avatar-image-toggle').click()")
         wait_until(lambda:window.settings['avatar_hidden'])
@@ -1292,7 +1534,15 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:not window.settings['avatar_hidden'])
         assert not window.avatar.display_pixmap().isNull()
 
+        before_close=window.splitter.sizes()[window.splitter.indexOf(window.avatar)]
         js("document.getElementById('avatar-toggle').click()")
+        wait_until(lambda:not window.settings['avatar_enabled'])
+        animation=window.side_pane_animation
+        animation.pause()
+        animation.setCurrentTime(animation.duration()//2)
+        assert 0<window.splitter.sizes()[window.splitter.indexOf(window.avatar)]<before_close
+        assert .45<window.avatar.pane_opacity<.55
+        animation.resume()
         wait_until(lambda:not window.settings['avatar_enabled'] and not window.avatar.isVisible())
         QTest.qWait(150)
         assert window.web.width()>=window.splitter.width()-2
@@ -1322,7 +1572,23 @@ with tempfile.TemporaryDirectory() as directory:
         assert abs(window.settings['splitter_ratio']-ratio)<.001
         js("document.getElementById('avatar-toggle').click()")
         wait_until(lambda:window.settings['avatar_enabled'] and window.avatar.isVisible())
-        QTest.qWait(150)
+        animation=window.side_pane_animation
+        animation.pause()
+        animation.setCurrentTime(animation.duration()//3)
+        opacity=window.avatar.pane_opacity
+        assert 0<opacity<.5
+        pixmap_key=window.avatar.display_pixmap().cacheKey()
+        animation.setCurrentTime(animation.duration()//2)
+        assert opacity<window.avatar.pane_opacity<1
+        if window.avatar.movie is None:
+            assert window.avatar.display_pixmap().cacheKey()==pixmap_key
+        opacity=window.avatar.pane_opacity
+        window.update_preference('avatar_enabled',False)
+        assert window.avatar.pane_opacity==opacity
+        window.update_preference('avatar_enabled',True)
+        assert window.avatar.pane_opacity==opacity
+        wait_until(lambda:window.side_pane_animation.state()!=QPropertyAnimation.State.Running)
+        assert window.avatar.pane_opacity==1
         sizes=window.splitter.sizes()
         assert abs(sizes[window.splitter.indexOf(window.avatar)]/sum(sizes)-ratio)<.015
 
@@ -1457,24 +1723,116 @@ with tempfile.TemporaryDirectory() as directory:
             value=[];window.hover_popup.page().runJavaScript(code,value.append)
             wait_until(lambda:bool(value));return value[0]
         wait_until(lambda:popup_js("!!document.querySelector('h2 [data-character=先]')"))
+        assert popup_js("!!document.querySelector('h2 .word-audio') && !!document.querySelector('h2 .word-add')")
         popup_js("document.querySelector('h2 [data-character=先]').click()")
         wait_until(lambda:js("!!results.querySelector('.character-page')"))
         assert not window.hover_popup.isVisible()
+        assert not window.popup_markup and not window.popup_history
+        assert popup_js("!document.getElementById('content').childElementCount")
         js("results.querySelector('.lookup-detail-back').click()")
         window.bridge.kanji_lookup('𠮟',100,100,False)
         wait_until(lambda:js("results.textContent.includes('Supplementary hanzi')"))
         js("results.querySelector('.lookup-detail-back').click()")
         assert js("!!results.querySelector('h3 [data-character=先]')")
 
+        # Drive the entry controls through the real WebChannel without writing to Anki.
+        voices = root/'voices'
+        voices.mkdir()
+        (voices/'先生.opus').write_bytes(b'test recording')
+        word_audio.save_preferences(root, {'addon': False, 'follow': True,
+            'sources': [{'type': 'folder', 'path': str(voices), 'name': 'Sample'}]})
+        profile = {'anki': {'cardFormats': [{'name': 'Default', 'type': 'term',
+            'deck': 'Test deck', 'model': 'Test note', 'fields': {
+            'Expression': '{expression}', 'Sound': '{audio}'}}]}}
+        with patch('word_actions.overlay_profile',return_value=profile), \
+                patch('word_audio.anki_request',side_effect=[[True],321,[]]) as anki:
+            js("""results.querySelector('h3 .word-audio').dispatchEvent(
+                new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))""")
+            wait_until(lambda:js("!!document.querySelector('.recording-menu .word-pin')"))
+            js("document.querySelector('.recording-menu .word-pin').click();closeWordMenu()")
+            js("results.querySelector('h3 .word-add').click()")
+            wait_until(lambda:js("!!results.querySelector('h3 .word-browse')"))
+            note = anki.call_args.kwargs['note']
+            assert note['deckName']=='Test deck' and note['modelName']=='Test note'
+            assert note['fields']['Expression']=='先生'
+            assert base64.b64decode(note['audio'][0]['data'])==b'test recording'
+            js("results.querySelector('h3 .word-browse').click()")
+            wait_until(lambda:anki.call_count==3)
+            assert [call.args[1] for call in anki.call_args_list]==['canAddNotes','addNote','guiBrowse']
+            assert anki.call_args.kwargs['query']=='nid:321'
+
         window.open_manager()
         wait_until(lambda:js("document.querySelectorAll('[data-character-source]').length") == 2)
         assert js("!!document.getElementById('dictionary-import-status').previousElementSibling.querySelector('#dictionary-add')")
         assert not js("!!document.querySelector('#main-dictionary-list [data-id=\"'+"+str(window.db.execute('SELECT id FROM dictionaries WHERE path=?',(str(character_zip),)).fetchone()[0])+"+'\"]')")
-        js("closeSettings();document.getElementById('lookup-split').click();document.getElementById('lookup-add-row').click()")
+        js("closeSettings();resetLookupGrid()")
+        assert js("lookupCells.get(0).pick.getClientRects().length") == 0
+        js("document.getElementById('lookup-split').click();document.getElementById('lookup-add-row').click()")
         wait_until(lambda:js("!!document.querySelector('.lookup-grid-divider[data-axis=row]')"))
         assert js("(()=>{const d=document.querySelector('.lookup-grid-divider[data-axis=column]'),s=getComputedStyle(d,'::after');return Math.abs(parseFloat(s.height)/d.getBoundingClientRect().height-.75)<.01;})()")
-        assert js("(()=>{const segments=[...document.querySelector('.lookup-grid-divider[data-axis=row]').children];return segments.length===motion.lookup_grid[0].length&&segments.every((segment,column)=>{const line=segment.getBoundingClientRect(),search=lookupCells.get(motion.lookup_grid[0][column]).root.querySelector('.searchbar').getBoundingClientRect();return Math.abs(line.left-search.left)<1&&Math.abs(line.right-search.right)<1;});})()")
+        assert js("[...lookupCells.values()].filter(cell=>!cell.root.hidden).every(cell=>cell.top.parentElement===cell.root&&cell.top.getBoundingClientRect().width<=24)")
+        assert js("(()=>{const segments=[...document.querySelector('.lookup-grid-divider[data-axis=row]').children];const line=segments[0].getBoundingClientRect(),search=lookupCells.get(0).root.getBoundingClientRect();return segments.length===1&&Math.abs(line.left-search.left)<1&&Math.abs(line.right-search.right)<1;})()")
         window.web.grab().save('/tmp/ukijiten-character-dividers.png')
+
+        # Changing the top-left view must leave other searches and pane coordinates intact.
+        assert js("lookupCells.get(0).position") == '1x1'
+        assert js("!!lookupCells.get(0).pick.getClientRects().length && !lookupCells.get(0).pick.textContent && !!lookupCells.get(0).pick.querySelector('svg')")
+        js("lookupCells.get(0).pick.click();lookupCells.get(0).viewOptions.querySelector('[data-view=stats]').click()")
+        wait_until(lambda:js("!!lookupCells.get(0).frame?.contentDocument?.getElementById('reading-stats')"))
+        assert js("getComputedStyle(navbar).visibility") == 'visible'
+        assert not js("!!lookupCells.get(0).frame.contentDocument.getElementById('stats-back')")
+        assert not js("lookupCells.get(1).search.hidden")
+        js("window.savedStatsPane=lookupCells.get(0).frame.contentDocument.getElementById('reading-stats');document.getElementById('lookup-split').click()")
+        wait_until(lambda:len(window.settings['lookup_grid'][0])==3)
+        assert js("window.savedStatsPane===lookupCells.get(0).frame.contentDocument.getElementById('reading-stats')")
+        assert js("lookupCells.get(1).position") == '1x3'
+        assert floating.load_settings()['lookup_pane_views']['0'] == 'stats'
+        js("lookupCells.get(0).handle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))")
+        wait_until(lambda:window.settings['lookup_grid'][1][0]==0)
+        assert js("window.savedStatsPane===lookupCells.get(0).frame.contentDocument.getElementById('reading-stats')")
+        source, target, outside = json.loads(js("""JSON.stringify([
+            lookupCells.get(2).handle, lookupCells.get(0).frame, navbar
+        ].map(node=>{const r=node.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];}))"""))
+        QTest.mousePress(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*source))
+        QTest.mouseMove(web_input, QPoint(*target))
+        wait_until(lambda:js("lookupCells.get(0).root.classList.contains('lookup-swap-target')"))
+        QTest.mouseRelease(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*outside))
+        wait_until(lambda:js("!document.querySelector('.lookup-swap-target,.lookup-pane-dragging,.lookup-drag-active')"))
+        assert js("lookupCells.get(2).root.style.translate === ''")
+        assert window.settings['lookup_grid'][1][0]==0
+        QTest.mousePress(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*source))
+        QTest.mouseMove(web_input, QPoint(*target))
+        QTest.mouseRelease(web_input, Qt.MouseButton.LeftButton, pos=QPoint(*target))
+        wait_until(lambda:window.settings['lookup_grid'][0][0]==0)
+        js("setLookupPaneView(3,'translation');setLookupPaneView(2,'settings');document.getElementById('lookup-close-extras').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0]])
+        assert floating.load_settings()['lookup_slot_views']=={'1x1':'stats','1x2':'translation','2x1':'settings'}
+        js("document.getElementById('lookup-add-row').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0],[1]])
+        wait_until(lambda:js("!!lookupCells.get(1).frame?.contentDocument?.querySelector('.settings-section-tabs')"))
+        js("activateLookupCell(0);document.getElementById('lookup-split').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0,2],[1,1]])
+        wait_until(lambda:js("!!lookupCells.get(2).frame?.contentDocument?.querySelector('.translation-pane')"))
+        assert js("window.savedStatsPane===lookupCells.get(0).frame.contentDocument.getElementById('reading-stats')")
+        for button, content in (
+            ('settings', '#appearance-settings-tabs'), ('dictionaries', '#main-dictionary-list'),
+            ('translation-button', '.translation-pane'), ('screen-ocr-button', '.capture-page'),
+            ('reading-stats-button', '#reading-stats'),
+        ):
+            js(f"document.getElementById('{button}').click()")
+            wait_until(lambda:js(f"!!document.querySelector('#inline-settings {content}')"))
+            assert js("""(() => {
+                const page = document.getElementById('inline-settings');
+                return getComputedStyle(lookupArea).visibility === 'hidden'
+                    && getComputedStyle(navbar).visibility === 'visible'
+                    && page.offsetWidth === panel.clientWidth
+                    && window.savedStatsPane === lookupCells.get(0).frame.contentDocument.getElementById('reading-stats');
+            })()""")
+        js("document.getElementById('dictionary-home').click()")
+        wait_until(lambda:js("getComputedStyle(lookupArea).visibility==='visible'"))
+        assert js("window.savedStatsPane===lookupCells.get(0).frame.contentDocument.getElementById('reading-stats')")
+        js("lookupCells.get(0).pick.click();lookupCells.get(0).viewOptions.querySelector('[data-view=dictionary]').click()")
+        wait_until(lambda:js("!lookupCells.get(0).frame && !lookupCells.get(0).search.hidden"))
 
         window.open_settings()
         wait_until(lambda:js("!!document.querySelector('[data-section]')"))
@@ -1496,6 +1854,7 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.getElementById('remove-background-image').click()")
         wait_until(lambda:window.settings['background_image']=='')
         assert window.settings['background_folder']=='' and window.settings['panel_color']==saved_color
+        assert js("[...document.querySelectorAll('[data-folder-control=background]')].length===3&&[...document.querySelectorAll('[data-folder-control=background]')].every(input=>input.disabled)")
         window.update_preference('avatar',str(gif));window.update_preference('avatar_enabled',True)
         old_sizes=window.splitter.sizes()
         js("document.getElementById('remove-avatar-image').click()")
@@ -1503,8 +1862,239 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.settings['avatar_folder']=='' and window.settings['avatar_hidden']
         assert window.settings['avatar_enabled'] and window.avatar.isVisible()
         assert window.splitter.sizes()==old_sizes
+        window.open_manga_ocr()
+        wait_until(lambda:js("!!document.getElementById('manga-ocr')"))
+        renderer=window.web.page().renderProcessPid()
+        with patch.object(QSystemTrayIcon,'isSystemTrayAvailable',return_value=True):
+            window.renderer_idle.setInterval(25)
+            window.close()
+            wait_until(lambda:window.renderer_released)
+            assert not window.page_loaded
+            window.show_and_raise()
+            wait_until(lambda:window.page_loaded)
+            wait_until(lambda:js("!!document.getElementById('manga-ocr')"))
+            assert window.web.page().renderProcessPid()!=renderer
+        # Closing a pane can shift a live search to the left. Clearing it at
+        # its new position must also leave the old position empty on expansion.
+        js("""closeSettings();resetLookupGrid();
+            motion.lookup_slot_queries={};motion.lookup_slot_views={};motion.lookup_slot_sizes={};
+            document.getElementById('clear-query').click();
+            for(let i=0;i<6;i++)document.getElementById('lookup-split').click();
+            window.lastLookupId=motion.lookup_grid[0].at(-1);
+            lookupCells.get(lastLookupId).input.value='先制';submitLookup(lastLookupId);
+        """)
+        wait_until(lambda:window.settings['lookup_slot_queries'].get('1x7')=='先制')
+        js("closeLookupPane(lookupCells.get(motion.lookup_grid[0][1]))")
+        wait_until(lambda:len(window.settings['lookup_grid'][0])==6)
+        assert window.settings['lookup_slot_queries']=={'1x6':'先制'}
+        js("lookupCells.get(lastLookupId).clear.click();document.getElementById('lookup-close-extras').click()")
+        wait_until(lambda:window.settings['lookup_grid']==[[0]])
+        assert not floating.load_settings()['lookup_slot_queries']
+        js("for(let i=0;i<6;i++)document.getElementById('lookup-split').click()")
+        assert js("[...lookupCells.values()].filter(cell=>!cell.root.hidden).every(cell=>!cell.input.value&&!cell.output.childElementCount)")
+        window.open_settings()
+        wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
+        assert js("!!document.querySelector('.navbar-editor') && motion.lookup_split")
+        js("document.getElementById('lookup-split').click()")
+        wait_until(lambda:js("[...lookupCells.values()].some(cell=>cell.frame?.contentDocument?.body.textContent.includes('Modify navbar'))"))
+        js("""[...lookupCells.values()].map(cell=>cell.frame?.contentDocument)
+            .filter(Boolean).flatMap(doc=>[...doc.querySelectorAll('button')])
+            .find(button=>button.textContent==='Modify navbar').click()""")
+        wait_until(lambda:js("!!document.querySelector('.navbar-editor') && motion.lookup_split"))
+        js("closeSettings();closeExtraLookups();document.getElementById('settings').click()")
+        wait_until(lambda:js("!!document.querySelector('#inline-settings > .navbar-editor:first-child')"))
+        assert js("""(() => {
+            const before=JSON.stringify(motion.navbar_layout);
+            navbarEditToggle.click();
+            const wheel=new WheelEvent('wheel',{deltaY:60,bubbles:true,cancelable:true});
+            navbar.dispatchEvent(wheel);
+            if(!wheel.defaultPrevented||!navbarEditAttention||navbarEditCancel.hidden)return false;
+            moveNavbarItem('pin','left');
+            navbarEditCancel.click();
+            return !navbarEditing&&JSON.stringify(motion.navbar_layout)===before;
+        })()""")
+        assert not js("!!document.querySelector('[data-section=main-navbar],.navbar-editor-preview,#inline-settings > h2')")
+        assert js("document.getElementById('appearance-settings-tabs').firstElementChild.textContent") == "App behavior"
+        assert js("!navbarDisabled.hidden && navbarDividerTool.inert && navbarDisabled.parentElement===navbarEditor")
+        wait_until(lambda:js("Math.abs(navbar.getBoundingClientRect().bottom-navbarEditor.getBoundingClientRect().top)<2"))
+        assert js("getComputedStyle(document.getElementById('settings')).boxShadow==='none'")
+        js("document.querySelector('.navbar-edit-toggle').click()")
+        assert js("navbar.classList.contains('navbar-editing') && !toolItems.childElementCount && Object.keys(navbarGroups).join(',')==='left,right'")
+        assert js("getComputedStyle(document.getElementById('settings')).boxShadow!=='none'")
+        assert js("""(() => {
+            const move = app.start_move;
+            let windowDrags = 0;
+            app.start_move = () => windowDrags++;
+            const pointerDown = node => node.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true}));
+            try {
+                const divider = navbar.querySelector('.toolbar-divider');
+                pointerDown(divider);
+                pointerDown(navbarGroups.left);
+                if (windowDrags || divider.getBoundingClientRect().width < 22 || !divider.draggable) return false;
+                setNavbarEditing(false);
+                pointerDown(navbarGroups.left);
+                setNavbarEditing(true);
+                return windowDrags === 1;
+            } finally { app.start_move = move; }
+        })()""")
+        assert js("""(() => {
+            const top = document.getElementById('settings').getBoundingClientRect().top;
+            return [...navbarGroups.right.querySelectorAll('button')].every(button =>
+                Math.abs(button.getBoundingClientRect().top-top)<2);
+        })()""")
+        assert js("navbarDisabled.contains(navbarDividerTool)&&navbarDisabled.contains(navbarLabelTool)")
+        js("""window.navbarTestDrag = (item, zone) => {
+            item.scrollIntoView({block:'nearest',inline:'nearest'});
+            const source=item.getBoundingClientRect();
+            const x=source.left+source.width/2, y=source.top+source.height/2;
+            const pointer=(node,type,clientX,clientY)=>node.dispatchEvent(new PointerEvent(type,
+                {bubbles:true,pointerId:1,button:0,clientX,clientY}));
+            pointer(item,'pointerdown',x,y);
+            pointer(document,'pointermove',x,y+5);
+            if(!document.querySelector('.navbar-drag-preview'))throw Error('Missing drag preview');
+            zone.scrollIntoView({block:'nearest',inline:'end'});
+            const target=zone.getBoundingClientRect();
+            const toX=Math.min(innerWidth-2,zone.dataset.navbarButton ? target.left+2 : target.right-4);
+            const toY=target.top+target.height/2;
+            pointer(document,'pointermove',toX,toY);
+            pointer(document,'pointerup',toX,toY);
+        };
+        navbarTestDrag(document.getElementById('pin'),navbarGroups.left);
+        navbarTestDrag(navbarDividerTool,navbarGroups.left);
+        navbarTestDrag(navbarLabelTool,navbarGroups.left);
+        """)
+        wait_until(lambda:window.settings['navbar_layout']['left'][-3:]==['pin','navbar-divider-2','navbar-label-1'])
+        js("""window.renameNavbarForTest = text => {
+            const input=document.querySelector('.navbar-label-item input');
+            input.value=text;input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+        };
+        renameNavbarForTest('</script>日本語');
+        """)
+        wait_until(lambda:floating.load_settings()['navbar_layout']['labels']=={'navbar-label-1':'</script>日本語'})
+        assert js("!document.getElementById('dictionary-home').closest('.navbar-label-item')")
+        js("""navbarTestDrag(document.getElementById('navbar-label-1'),navbarDisabled);
+            navbarTestDrag(document.getElementById('dictionary-home'),navbarDisabled);
+            navbarTestDrag(document.getElementById('navbar-search'),navbarGroups.left);
+            navbarTestDrag(navbarLabelTool,navbarGroups.left);
+            renameNavbarForTest('Search');
+            navbarTestDrag(document.getElementById('pin'),navbarDisabled);
+        """)
+        wait_until(lambda:window.settings['navbar_layout']['labels']=={'navbar-label-1':'Search'} and
+                   'dictionary-home' in window.settings['navbar_layout']['disabled'])
+        image_path = root/'custom-icon.png'
+        icon_source = QImage(200, 100, QImage.Format.Format_ARGB32)
+        icon_source.fill(QColor('#884455'))
+        assert icon_source.save(str(image_path))
+
+        def accept_icon(editor):
+            assert editor.kind=='navbar-icon'
+            assert not editor.findChild(QPushButton,'image-vertical')
+            assert editor.auto_sides.text()=='Auto-mirror when swapping sides (⇄)'
+            action = editor.findChild(QComboBox)
+            assert not action.itemIcon(action.findData('settings')).isNull()
+            action.setCurrentIndex(action.findData('settings'))
+            editor.auto_sides.setChecked(True)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(QFileDialog,'getOpenFileName',return_value=(str(image_path),'')), patch.object(floating.ImageEditDialog,'exec',accept_icon):
+            js("navbarEditToggle.click()")
+            for count in (1,2):
+                js("navbarIconAdd.click()")
+                wait_until(lambda:len(window.settings['navbar_layout']['icons'])==count)
+                wait_until(lambda:js("!navbarIconAdd.disabled"))
+                assert not js("navbarEditing")
+            js("navbarEditToggle.click()")
+        first, second = window.settings['navbar_layout']['icon_order']
+        assert QImage(str(root/'navbar-icons'/window.settings['navbar_layout']['icons'][first]['file'])).size().toTuple()==(96,48)
+        js(f"""window.iconTile = id => navbarDisabled.querySelector('[data-navbar-button="'+id+'"]');
+            navbarTestDrag(iconTile('{first}'),navbarGroups.right);
+            navbarTestDrag(iconTile('{second}'),iconTile('{first}'));
+        """)
+        wait_until(lambda:window.settings['navbar_layout']['icon_order']==[second,first])
+        assert js(f"navbarDisabled.lastElementChild===navbarIconAdd && !!iconTile('{first}')")
+        js(f"""navbarEditToggle.click();
+            iconTile('{first}').parentElement.querySelector('.navbar-icon-options').click();
+        """)
+        assert js("!document.querySelector('.navbar-icon-actions').hidden")
+        assert js("document.querySelector('.navbar-icon-menu [data-action=settings]').getAttribute('aria-pressed')==='true'")
+        assert js("document.querySelector('.navbar-icon-menu input').checked")
+        js("document.querySelector('.navbar-icon-menu [data-action=translation-button]').click()")
+        wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='translation-button')
+        js("document.querySelector('.navbar-icon-menu [data-action=settings]').click()")
+        wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='settings')
+        js(f"iconTile('{second}').click();document.querySelector('.navbar-icon-remove').click()")
+        wait_until(lambda:second not in window.settings['navbar_layout']['icons'])
+        js("document.getElementById('navbar-search').click()")
+        assert js("!document.getElementById('inline-settings')")
+        assert js(f"""document.getElementById('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}));
+            document.querySelector('.navbar-icon-actions').hidden && !document.querySelector('.navbar-icon-remove')""")
+        previous_icon_file = window.settings['navbar_layout']['icons'][first]['file']
+        with patch.object(QFileDialog,'getOpenFileName',return_value=(str(image_path),'')), patch.object(floating.ImageEditDialog,'exec',accept_icon):
+            js(f"document.getElementById('settings').click()")
+            wait_until(lambda:js("!!document.querySelector('.navbar-editor')"))
+            js("navbarEditToggle.click()")
+            js(f"iconTile('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}))")
+            wait_until(lambda:window.settings['navbar_layout']['icons'][first]['file']!=previous_icon_file)
+        assert first in window.settings['navbar_layout']['right']
+        js('closeSettings()')
+        js(f"document.getElementById('{first}').click()")
+        wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
+        js("closeSettings();document.getElementById('lookup-split').click();document.getElementById('settings').click()")
+        wait_until(lambda:js("motion.lookup_split && !!document.getElementById('appearance-settings-tabs')"))
+        js("document.getElementById('navbar-label-1').click()")
+        assert js("motion.lookup_split && !document.getElementById('inline-settings')")
+        window.load_page()
+        wait_until(lambda:window.page_loaded)
+        wait_until(lambda:js(f"document.getElementById('{first}') && document.getElementById('navbar-label-1')?.textContent==='Search'"))
+        window.flip_horizontal()
+        wait_until(lambda:js(f"document.querySelector('#{first} img').classList.contains('mirrored')"))
+        window.open_settings()
+        wait_until(lambda:js("!!document.querySelector('.settings-reveal')"))
+        assert js("document.querySelector('.settings-reveal input').checked && document.querySelector('.settings-reveal select').value==='off'")
+        js("""document.querySelector('.settings-reveal input').click();
+            const revealSelect=document.querySelector('.settings-reveal select');
+            revealSelect.value='double';revealSelect.dispatchEvent(new Event('change'));""")
+        wait_until(lambda:window.settings['avatar_reveal_click']=='double' and not window.settings['avatar_reveal_hover'])
+        assert not js("avatarHover(true);imageHovered")
+        marker = root/'navbar-command-ran'
+        with patch.object(QInputDialog,'getMultiLineText',return_value=(f'printf ok > "{marker}"',True)):
+            js(f"navbarDisabled.querySelector('[data-navbar-button={first}]').click();document.querySelector('.navbar-icon-actions [data-action=command]').click()")
+            wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='command')
+        assert not marker.exists()
+        js(f"document.getElementById('{first}').click()")
+        wait_until(marker.exists)
+        assert marker.read_text()=='ok'
+        wait_until(lambda:js("!!document.querySelector('.theme-picker option')"))
+        js("""(() => {
+            const code=document.querySelector('.theme-code');
+            code.value=':root { --avatar-opacity: 63%; }';
+            code.dispatchEvent(new Event('input'));
+            document.querySelector('.theme-presets input').value='Fixture';
+            document.querySelector('[data-do=save]').click();
+        })()""")
+        wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
+        assert 'Fixture' in window.themes.presets
+        js("document.querySelector('.theme-reset').click()")
+        wait_until(lambda:not window.themes.current['enabled'] and not window.avatar.css_values)
+        assert 'Fixture' in window.themes.presets
+        js("document.querySelector('[data-do=load]').click()")
+        wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
+        window.open_reading_stats()
+        wait_until(lambda:js("!!document.querySelector('.stats-heatmap i')"))
+        assert js("""(() => {
+            const cells = [...document.querySelectorAll('.stats-heatmap i')];
+            document.querySelector('#reading-consistency .stats-section-toggle').click();
+            updateReadingStats(readingStats);
+            const panel = document.getElementById('reading-consistency');
+            if (!panel.classList.contains('stats-folded') || !cells.every(c=>c.isConnected)) return false;
+            document.querySelector('[data-jump=reading-consistency]').click();
+            return !panel.classList.contains('stats-folded');
+        })()""")
+        assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:
+        qInstallMessageHandler(previous_handler)
+        window.word_actions.close()
         window.anki_stats_feed.close()
         window.stats_feed.close()
         window.stats_import_pool.shutdown(wait=True)

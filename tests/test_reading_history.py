@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sqlite3
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -61,7 +62,7 @@ class ReadingHistoryTests(unittest.TestCase):
 
     def test_read_only_recovery_from_gsm_database_and_retired_local_echo(self):
         path=self.root/'gsm.db'
-        with sqlite3.connect(path) as source:source.execute('CREATE TABLE game_lines(id TEXT PRIMARY KEY,line_text TEXT)');source.execute('INSERT INTO game_lines VALUES (?,?)',('original-id','昔の記録'))
+        with closing(sqlite3.connect(path)) as source, source:source.execute('CREATE TABLE game_lines(id TEXT PRIMARY KEY,line_text TEXT)');source.execute('INSERT INTO game_lines VALUES (?,?)',('original-id','昔の記録'))
         key=gsm_line_key('original-id');self.store.record(key,'昔の記録','GSM')
         self.store.db.execute('DELETE FROM reading_texts WHERE key=?',(key,));self.store.db.commit()
         self.assertEqual(history_text(self.store,key,[path])['text'],'昔の記録')
@@ -70,7 +71,7 @@ class ReadingHistoryTests(unittest.TestCase):
         self.assertEqual(history_text(self.store,'game-ocr:legacy',[path])['text'],'昔の記録')
         result=delete_history(self.store,{'keys':['game-ocr:legacy']});self.assertTrue(result['deleted'])
         self.assertFalse(self.store.record(key,'昔の記録','GSM',revision=30))
-        with sqlite3.connect(path) as source:self.assertEqual(source.execute('SELECT COUNT(*) FROM game_lines').fetchone()[0],1)
+        with closing(sqlite3.connect(path)) as source, source:self.assertEqual(source.execute('SELECT COUNT(*) FROM game_lines').fetchone()[0],1)
 
     def test_sources_without_text_report_unavailable(self):
         self.store.add_manual_entry(10,0,5,'Manual',day='2026-11-18')
@@ -94,7 +95,7 @@ class ReadingHistoryTests(unittest.TestCase):
 
     def test_deleted_gsm_time_does_not_get_redistributed_on_refresh(self):
         path=self.root/'gsm-rollup.db'
-        with sqlite3.connect(path) as source:
+        with closing(sqlite3.connect(path)) as source, source:
             source.executescript('CREATE TABLE game_lines(id,game_id,game_name,line_text,timestamp,language);CREATE TABLE games(id,obs_scene_name,title_original,title_romaji);CREATE TABLE game_daily_rollup(date,game_id,total_reading_time_seconds);')
             from datetime import datetime
             stamp=datetime(2026,11,18,12).astimezone().timestamp()

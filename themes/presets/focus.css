@@ -1,0 +1,8 @@
+/* Keep keyboard focus visible. */
+:focus-visible {
+  outline: 2px solid #72d7e3 !important;
+  outline-offset: 3px !important;
+}
+:where(.entry, #content article):focus-within {
+  box-shadow: inset 2px 0 #72d7e3;
+}

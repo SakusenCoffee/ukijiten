@@ -20,3 +20,68 @@
 .kanji-stats>div { display:flex;gap:8px; }
 .kanji-stats dt { color:var(--muted); }
 .kanji-stats dd { margin:0; }
+.entry h3,#content article h2 { color:var(--entry-color-headword,var(--text)); }
+.entry .reading,#content article .reading { color:var(--entry-color-reading,var(--muted)); }
+.entry .definition,#content article .definition { color:var(--entry-color-definition,var(--text)); }
+.entry .definition :is(.example-sentence,blockquote),#content article .definition :is(.example-sentence,blockquote) { color:var(--entry-color-example,var(--entry-color-definition,var(--text))); }
+:is(.entry,#content article) .frequency-row :is(.metadata-source,.frequency-value) { color:var(--entry-color-frequency,var(--text)); }
+:is(.entry,#content article) .frequency-row .metadata-source { color:var(--entry-color-frequency,var(--muted)); }
+:is(.entry,#content article) .pitch-row { color:var(--entry-color-pitch,var(--text)); }
+:is(.entry,#content article) .pitch-position { color:var(--entry-color-pitch,var(--muted)); }
+
+.entry-examples { font-family:inherit;font-size:var(--font-example,15px);color:var(--entry-color-example,var(--entry-color-definition,var(--text))); }
+
+.entry > :is(.definition,.entry-examples) { min-width:0;max-width:100%;overflow-wrap:anywhere; }
+.vertical-entries .entry > :is(.definition,.entry-examples) { writing-mode:vertical-rl;text-orientation:mixed;width:100%;max-width:100%;min-height:200px;max-height:none;overflow-wrap:anywhere;box-sizing:border-box; }
+.vertical-entries .entry > :is(.definition,.entry-examples) :is(p,div,blockquote,ol,ul) { max-height:none; }
+
+/* Lay out vertical entry parts as columns, rather than stacking tall blocks. */
+.vertical-entries .entry { display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-items:flex-start;gap:12px;min-width:0; }
+.vertical-entries .entry > :is(h3,.reading,.frequency-row,.pitch-row) { writing-mode:vertical-rl;text-orientation:upright;max-width:100%;margin:0;flex:0 1 auto; }
+.vertical-entries .entry > :is(h3,.reading) { max-height:60vh;overflow-wrap:anywhere; }
+.vertical-entries .entry > :is(.frequency-row,.pitch-row) { max-width:28%; }
+.vertical-entries .entry :is(.frequency-source,.pitch-source,.pitch-variant,.pitch-word) { writing-mode:vertical-rl;text-orientation:upright; }
+.vertical-entries .entry .pitch-word { white-space:normal; }
+.vertical-entries .entry > :is(.definition,.entry-examples) { width:auto;flex:1 1 160px;min-width:0;text-orientation:upright; }
+.vertical-entries .entry .pitch-graph { width:1.72em;height:calc(1.72em * var(--vertical-pitch-ratio,2)); }
+.vertical-entries .entry .pitch-mora { border-top-color:transparent;border-right:1px solid transparent; }
+.vertical-entries .entry .pitch-high { border-right-color:currentColor; }
+.vertical-entries .entry .pitch-drop::after { top:auto;bottom:0;right:-1px;width:.5em;height:0;border-right:0;border-bottom:1px solid currentColor; }
+
+.vertical-entries .entry > .entry-headword-stack { display:flex;flex-direction:column;align-items:flex-end;gap:12px;flex:0 0 min(140px,35%);width:min(140px,35%);min-width:0;writing-mode:horizontal-tb; }
+.vertical-entries .entry-headword-stack > h3 { writing-mode:vertical-rl;text-orientation:upright;margin:0;max-width:100%;overflow-wrap:anywhere; }
+.vertical-entries .entry-headword-stack > :is(.frequency-row,.pitch-row) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;max-width:100%;margin:0;writing-mode:horizontal-tb; }
+.vertical-entries .entry-headword-stack .frequency-source { display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;min-width:0;max-width:100%;writing-mode:horizontal-tb;text-align:center; }
+.vertical-entries .entry-headword-stack :is(.metadata-source,.frequency-value,.pitch-badge,.pitch-word) { display:block;max-width:100%;min-width:0;white-space:nowrap;writing-mode:horizontal-tb;text-orientation:upright; }
+.vertical-entries .entry-headword-stack .frequency-value { align-self:center;box-sizing:border-box; }
+.vertical-entries .entry-headword-stack .pitch-source { display:flex;flex-direction:column;flex-wrap:nowrap;align-items:center;width:100%;min-width:0;gap:4px;writing-mode:horizontal-tb; }
+.vertical-entries .entry-headword-stack .pitch-variant { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px;align-items:center;justify-items:center;min-width:0;max-width:100%;writing-mode:horizontal-tb; }
+.vertical-entries .entry-headword-stack .pitch-graph { grid-column:1 / -1; }
+
+.vertical-entries .entry-headword-stack > h3 { max-height:60vh; }
+
+.vertical-entries .entry > .entry-headword-stack { align-items:center;flex:0 0 auto;width:max-content; }
+.vertical-entries .entry-headword-stack > :is(.frequency-row,.pitch-row) { grid-template-columns:minmax(0,1fr); }
+.vertical-entries .entry-headword-stack > h3,
+.vertical-entries .settings-font-example .entry-headword-stack > h3 { width:max-content;max-width:none;flex-shrink:0; }
+
+.vertical-entries .entry .pitch-graph { width:100%;max-width:100%;height:auto;max-height:20px; }
+.vertical-entries .entry .pitch-graph :is(polyline,path) { vector-effect:non-scaling-stroke; }
+
+.entry { position:relative;width:fit-content;max-width:100%;left:var(--entry-position,0%);translate:calc(-1 * var(--entry-position,0%)) 0; }
+.vertical-entries .entry-headword-stack :is(.metadata-source,.frequency-value,.pitch-badge,.pitch-word) { white-space:normal;overflow-wrap:anywhere;word-break:normal; }
+.vertical-entries .entry-headword-stack .pitch-word { display:block; }
+:is(.entry,#content article) .frequency-row :is(.metadata-source,.frequency-value) { font-size:var(--font-frequency,12px)!important; }
+:is(.entry,#content article) .pitch-row :is(.pitch-source,.pitch-variant,.pitch-word,.pitch-position,.pitch-graph) { font-size:inherit!important; }
+.vertical-entries .entry .pitch-graph { width:auto;height:calc(var(--font-pitch,14px) * 1.2);max-width:100%;max-height:none; }
+
+.vertical-entries .entry > :is(.definition,.entry-examples) { min-height:0; }
+.vertical-entries .entry { margin-block:0;padding-block:12px; }
+:root:not(.vertical-entries) .entry > .reading:has(+ h3) { margin-bottom:2px; }
+
+.vertical-entries .entry-headword-stack .pitch-variant { display:flex;flex-direction:column;align-items:center;width:100%;gap:3px; }
+.vertical-entries .entry-headword-stack .pitch-word { width:100%;text-align:center; }
+.vertical-entries .entry-headword-stack .pitch-position { writing-mode:horizontal-tb;text-orientation:upright; }
+.vertical-entries .entry { padding-inline:4px; }
+
+.vertical-entries .entry { flex-wrap:nowrap;min-width:min(100%,360px); }

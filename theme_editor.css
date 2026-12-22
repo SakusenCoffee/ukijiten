@@ -1,0 +1,36 @@
+#inline-settings .theme-quick,#inline-settings .theme-editor { font:14px/1.5 var(--font);max-width:900px; }
+#inline-settings .theme-picker {
+  padding-inline-start:10px; border-radius:6px; border:1px solid var(--line);
+}
+#inline-settings .theme-quick .theme-picker select { border-block:0; border-right:0; }
+#inline-settings .theme-quick label { margin-right:10px; }
+#inline-settings .theme-quick select,#inline-settings .theme-presets select,#inline-settings .theme-presets input {
+  color:var(--text); font:inherit; width:auto; min-width:0; max-width:100%; padding:5px 8px;
+  border:1px solid var(--line); border-radius:5px; background:#0001;
+}
+#inline-settings .theme-presets input { width:165px; }
+#inline-settings .theme-editor .controls-row { margin:12px 0; gap:7px; }
+#inline-settings .theme-scope button[data-scope] { color:var(--muted); background:none; border-color:transparent; }
+#inline-settings .theme-scope button[aria-pressed=true] {
+  color:var(--text); background:color-mix(in srgb,var(--accent) 13%,transparent); border-color:var(--accent);
+}
+#inline-settings .theme-code {
+  display:block; resize:vertical; width:100%; height:clamp(170px,30vh,360px);
+  min-height:120px; padding:14px; border-radius:9px; border:1px solid var(--line);
+  background:color-mix(in srgb,var(--text) 6%,transparent); color:var(--text); tab-size:2;
+  font:13px/1.65 "JetBrains Mono","DejaVu Sans Mono",monospace; scrollbar-width:thin;
+}
+#inline-settings .theme-code:focus-visible { outline:1px solid var(--accent); }
+#inline-settings .theme-feedback,.theme-help p { color:var(--muted);font-size:13px; }
+#inline-settings .theme-help pre { overflow:auto; }
+#inline-settings .theme-help summary { cursor:pointer;padding:5px 0; }
+#inline-settings .theme-editor button[data-do=apply] { border-color:var(--accent); }
+#inline-settings .theme-help code { color:var(--text); }
+@media (prefers-reduced-motion:no-preference) {
+  #toolbar button:not([draggable=true]), #inline-settings .controls-row button, #inline-settings .settings-section-tabs button {
+    transition:color 125ms ease, background-color 125ms ease, border-color 125ms ease, box-shadow 125ms ease;
+  }
+}
+
+#inline-settings .settings-preview-group > .settings-preview-heading { line-height:1.5; }
+#inline-settings .stats-surface .stats-section-head h3, #inline-settings .stats-card > span { line-height:1.5; }

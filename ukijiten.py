@@ -3,9 +3,10 @@
 import html
 from entry_metadata import sources as metadata_sources, MetadataCache
 from concurrent.futures import ThreadPoolExecutor
-from reading_stats import ReadingStats
+from reading_stats import ReadingStats, japanese_characters
 from search_history import SearchHistory
 from dictionary_detail import lookup_detail
+from dictionary_groups import DictionaryGroups, METADATA_KEYS, dictionary_snapshot
 from dictionary_render import render_definition
 from mokuro_browser_feed import MokuroBrowserFeed
 from reading_history import query_history,delete_history,history_text
@@ -22,6 +23,7 @@ from mokuro_cloud import connection_summary, disconnect_account, reset_interrupt
 import json
 import os
 import ctypes
+import base64
 from pathlib import Path
 import re
 import random
@@ -32,26 +34,43 @@ from character_lookup import CharacterLookup, headword_markup, is_character
 from translation import Translator, detect_language, load_models, connect_codex, translate
 from image_editor import ImageEditDialog, export_edit, source_and_edit
 from image_panes import AvatarPane, PaneBackground
+from image_ocr import ImageOcr
+from manga_ocr import MangaOcr
+from manga_overlay import MangaOverlay
+from manga_reading import MangaReadingHistory
+from screen_ocr import ScreenOcr
+from capture_games import CaptureGames, profile_source
 from image_edit_library import ImageEditLibrary
 from popup_settings import PopupSettings
-from entry_fonts import font_choices, normalize_font
-from lookup_layout import layout_settings, valid_grid, weights
+from word_actions import WordActions
+from word_audio import save_preferences as save_audio_preferences
+from theme_library import ThemeLibrary, avatar_style
+from PySide6.QtGui import QShortcut, QKeySequence
+from entry_fonts import font_choices, normalize_font, normalize_entry_order
+from lookup_layout import layout_settings, pane_views, slot_queries, slot_sizes, slot_views, valid_grid, weights
 import subprocess
 import sqlite3
 import sys
+from uuid import uuid4
 from time import monotonic
+from font_presets import load_presets,edit_presets
 from popup_clicks import PopupClicks
+from desktop_support import detect_desktop, blur_available
+from dataclasses import replace
 
 import shiboken6
-from PySide6.QtCore import QEvent, QObject, QPoint, QPropertyAnimation, QRect, Qt, QTimer, Slot, QUrl
-from PySide6.QtGui import QColor, QIcon, QImageReader, QPixmap, QRegion, QDesktopServices
+from PySide6.QtCore import QByteArray, QBuffer, QEvent, QIODevice, QObject, QPoint, QProcess, QPropertyAnimation, QVariantAnimation, QEasingCurve, QRect, QSaveFile, QSize, Qt, QTimer, Signal, Slot, QUrl
+from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QKeyEvent, QPainter, QPixmap, QRegion, QDesktopServices
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QColorDialog, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QMenu, QPushButton, QSizeGrip, QGraphicsOpacityEffect, QSplitter, QSystemTrayIcon, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QMenu, QPushButton, QSizeGrip, QGraphicsOpacityEffect, QSplitter, QSystemTrayIcon, QVBoxLayout, QWidget
 from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from yomitan_goldendict import Window as DictionaryManager, connect, render, search_entries, DB_PATH
 
+ENTRY_COLOR_PARTS = ('headword','reading','definition','example','frequency','pitch')
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = Path.home() / '.config/yomitan-floating'
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
@@ -75,10 +94,25 @@ def read_keep_above_rule():
 
 
 def write_keep_above_rule(enabled):
-    contents = KWIN_RULES_FILE.read_text(encoding='utf-8')
+    try:
+        contents = KWIN_RULES_FILE.read_text(encoding='utf-8')
+    except FileNotFoundError:
+        contents = ''
     section = re.search(r'(?ms)^\[yomitan-floating-tray\]\s*\n(.*?)(?=^\[|\Z)', contents)
     if not section:
-        raise RuntimeError('The Yomitan KWin window rule is missing.')
+        import configparser
+        rules = configparser.ConfigParser(interpolation=None, strict=False)
+        rules.optionxform = str
+        try: rules.read_string(contents)
+        except configparser.Error as error: raise RuntimeError('Unable to read KWin window rules.') from error
+        if not rules.has_section('General'): rules.add_section('General')
+        ids = [item for item in rules.get('General','rules',fallback='').split(',') if item]
+        if 'yomitan-floating-tray' not in ids: ids.append('yomitan-floating-tray')
+        rules.set('General','rules',','.join(ids));rules.set('General','count',str(len(ids)))
+        rules['yomitan-floating-tray'] = {'Description':'Ukijiten','title':'Ukijiten','titlematch':'1'}
+        import io
+        stream=io.StringIO();rules.write(stream,space_around_delimiters=False);contents=stream.getvalue()
+        section = re.search(r'(?ms)^\[yomitan-floating-tray\]\s*\n(.*?)(?=^\[|\Z)', contents)
     body = section.group(1)
     above = f'above={str(enabled).lower()}'
     if re.search(r'(?m)^above=.*$', body):
@@ -89,11 +123,12 @@ def write_keep_above_rule(enabled):
         body = body.rstrip('\n') + '\naboverule=2\n'
     updated = contents[:section.start(1)] + body + contents[section.end(1):]
     KWIN_RULES_FILE.write_text(updated, encoding='utf-8')
-    result = subprocess.run(
-        ['busctl', '--user', 'call', 'org.kde.KWin', '/KWin', 'org.kde.KWin', 'reconfigure'],
-        capture_output=True, text=True, timeout=5)
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or 'KWin did not reload its window rules.')
+    from PySide6.QtDBus import QDBusConnection,QDBusInterface,QDBusMessage
+    interface=QDBusInterface('org.kde.KWin','/KWin','org.kde.KWin',QDBusConnection.sessionBus())
+    interface.setTimeout(1000)
+    reply=interface.call('reconfigure')
+    if reply.type()==QDBusMessage.MessageType.ErrorMessage:
+        raise RuntimeError(reply.errorMessage() or 'KWin did not reload its window rules.')
 
 
 def css_rule_defaults():
@@ -152,6 +187,106 @@ def kde_blur_function():
 KDE_BLUR = kde_blur_function()
 
 
+NAVBAR_DIVIDERS = tuple(f'navbar-divider-{number}' for number in range(1, 6))
+NAVBAR_TITLE = 'dictionary-home'
+NAVBAR_SEARCH = 'navbar-search'
+DEFAULT_NAVBAR_LAYOUT = {
+    'left': (NAVBAR_TITLE, 'reading-stats-button', 'translation-button', 'screen-ocr-button'),
+    'right': ('pin', 'pane-stay-visible', 'navbar-hide', 'avatar-toggle', 'rotate-panes', 'swap',
+              'avatar-position', 'toolbar-tools-toggle', 'lookup-split', 'lookup-add-row',
+              'lookup-close-extras', NAVBAR_DIVIDERS[0], 'dictionaries', 'settings'),
+    'disabled': (*NAVBAR_DIVIDERS[1:], NAVBAR_SEARCH),
+}
+NAVBAR_ACTIONS = {
+    NAVBAR_TITLE: 'Dictionary search',
+    'reading-stats-button': 'Reading statistics',
+    'translation-button': 'Translation',
+    'screen-ocr-button': 'Screen OCR',
+    'manga-ocr-button': 'Manga tab',
+    'pin': 'Toggle keep above',
+    'pane-stay-visible': 'Toggle dictionary fade',
+    'navbar-hide': 'Toggle navbar fade',
+    'avatar-toggle': 'Toggle side pane',
+    'rotate-panes': 'Rotate pane layout',
+    'swap': 'Swap sides',
+    'avatar-position': 'Toggle avatar position',
+    'toolbar-tools-toggle': 'More tools',
+    'lookup-split': 'Split pane right',
+    'lookup-add-row': 'Split pane down',
+    'lookup-close-extras': 'Close extra panes',
+    'dictionaries': 'Dictionaries',
+    'settings': 'Settings',
+}
+
+
+def navbar_layout(value):
+    value = value if isinstance(value, dict) else {}
+    available = {button for buttons in DEFAULT_NAVBAR_LAYOUT.values() for button in buttons}
+    saved_labels = value.get('labels')
+    labels = {}
+    if isinstance(saved_labels, dict):
+        for key, label in saved_labels.items():
+            if (key == NAVBAR_TITLE or re.fullmatch(r'navbar-label-[1-9][0-9]*', key)) and isinstance(label, str):
+                if label := label.strip():
+                    labels[key] = label
+    available.update(labels)
+    icons = {}
+    saved_icons = value.get('icons')
+    if isinstance(saved_icons, dict):
+        for key, icon in saved_icons.items():
+            if not re.fullmatch(r'navbar-icon-[0-9a-f]{32}', key) or not isinstance(icon, dict):
+                continue
+            filename = icon.get('file')
+            if not isinstance(filename, str) or not re.fullmatch(r'[0-9a-f]{32}\.png', filename):
+                continue
+            action = icon.get('action')
+            mirrored = bool(icon.get('mirror'))
+            right = value.get('right')
+            was_flipped = mirrored and isinstance(right, list) and key in right
+            icons[key] = {'file': filename, 'action': action if isinstance(action, str) and (action in NAVBAR_ACTIONS or action == 'command') else '',
+                          'mirror': mirrored, 'flipped': bool(icon.get('flipped', was_flipped))}
+    available.update(icons)
+    layout = {side: [] for side in DEFAULT_NAVBAR_LAYOUT}
+    for side, buttons in layout.items():
+        saved = value.get(side)
+        saved = saved if isinstance(saved, list) else []
+        if side == 'left' and isinstance(value.get('middle'), list):
+            saved = [*saved, *value['middle']]
+        for button in saved:
+            if side == 'disabled' and isinstance(button, str) and (button.startswith('navbar-label-') or button in icons):
+                continue
+            if isinstance(button, str) and button in available:
+                buttons.append(button)
+                available.remove(button)
+    layout['labels'] = {key: label for key, label in labels.items() if key == NAVBAR_TITLE or key not in available}
+    layout['icons'] = icons
+    icon_order = value.get('icon_order')
+    icon_order = icon_order if isinstance(icon_order, list) else []
+    layout['icon_order'] = list(dict.fromkeys([key for key in icon_order if isinstance(key, str) and key in icons] + list(icons)))
+    for side, defaults in DEFAULT_NAVBAR_LAYOUT.items():
+        layout[side].extend(button for button in defaults if button in available)
+    if NAVBAR_TITLE in available:
+        layout['left'].remove(NAVBAR_TITLE)
+        layout['left'].insert(0, NAVBAR_TITLE)
+    coordinates = value.get('positions')
+    if isinstance(coordinates, dict):
+        mounted = set(layout['left'] + layout['right'])
+        layout['positions'] = {key: round(x, 6) for key, x in coordinates.items()
+                               if key in mounted and type(x) in (int, float) and 0 <= x <= 1}
+    if NAVBAR_DIVIDERS[0] in available:
+        # Preserve the old separator's placement when upgrading a saved toolbar.
+        right = layout['right']
+        right.remove(NAVBAR_DIVIDERS[0])
+        if 'dictionaries' in right:
+            index = right.index('dictionaries')
+            if (index and right[index - 1] in ('lookup-add-row', 'lookup-close-extras')
+                    and 'toolbar-tools-toggle' not in right[index + 1:]):
+                right.insert(index, NAVBAR_DIVIDERS[0])
+                return layout
+        layout['disabled'].append(NAVBAR_DIVIDERS[0])
+    return layout
+
+
 def load_settings():
     try:
         data = json.loads(CONFIG_FILE.read_text(encoding='utf-8'))
@@ -181,11 +316,11 @@ def load_settings():
     return {'avatar': data.get('avatar', str(DEFAULT_AVATAR)),
             'background_image': data.get('background_image', ''),
             'background_folder': data.get('background_folder', ''),
-            'background_crossfade': bool(data.get('background_crossfade', False)),
-            'background_fade_ms': max(50, min(10000, int(data.get('background_fade_ms', 600)))),
+            'background_crossfade': bool(data.get('background_crossfade', False)) and int(data.get('background_fade_ms',600)) > 0,
+            'background_fade_ms': max(0, min(10000, int(data.get('background_fade_ms', 600)))) if data.get('background_crossfade', False) else 0,
             'background_order': data.get('background_order', 'default') if data.get('background_order') in ('default', 'reverse', 'random') else 'default',
-            'avatar_crossfade': bool(data.get('avatar_crossfade', True)),
-            'avatar_fade_ms': max(50, min(10000, int(data.get('avatar_fade_ms', 600)))),
+            'avatar_crossfade': bool(data.get('avatar_crossfade', True)) and int(data.get('avatar_fade_ms',600)) > 0,
+            'avatar_fade_ms': max(0, min(10000, int(data.get('avatar_fade_ms', 600)))) if data.get('avatar_crossfade', True) else 0,
             'avatar_folder': data.get('avatar_folder', ''),
             'avatar_seconds': max(1, min(86400, int(data.get('avatar_seconds', int(data.get('avatar_seconds', 5)) * 60)))),
             'background_seconds': max(1, min(86400, int(data.get('background_seconds', 300)))),
@@ -193,6 +328,7 @@ def load_settings():
             'avatar_right': avatar_right,
             'avatar_enabled':bool(data.get('avatar_enabled',True)),
             'avatar_hidden':bool(data.get('avatar_hidden',False)),
+            **{key:max(-100,min(100,int(data.get(key,0)))) for key in ('avatar_offset_x','avatar_offset_y')},
             'background_hidden':bool(data.get('background_hidden',False)),
             **{key:bool(data.get(key,False)) for key in ('avatar_fill_pane','avatar_mirror_x','avatar_mirror_y','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','background_mirror_x','background_mirror_y','background_auto_mirror_sides','background_auto_mirror_vertical')},
             'avatar_top': avatar_top,
@@ -201,23 +337,36 @@ def load_settings():
             if data.get('avatar_vertical_position', 'bottom') in ('top', 'bottom') else 'bottom',
             'panel_opacity': max(0, min(100, int(data.get('panel_opacity', 0)))),
             'panel_darkness': max(0, min(100, int(data.get('panel_darkness', 0)))),
-            'text_color_mode': data.get('text_color_mode') if data.get('text_color_mode') in ('automatic','black','white') else ('automatic' if data.get('auto_text_contrast',True) else 'white'),
+            'custom_text_color':data.get('custom_text_color','#ffffff') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(data.get('custom_text_color','#ffffff'))) else '#ffffff',
+            'text_color_mode': data.get('text_color_mode') if data.get('text_color_mode') in ('automatic','black','white','custom') else ('automatic' if data.get('auto_text_contrast',True) else 'white'),
             'panel_color': data.get('panel_color','#000000') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(data.get('panel_color','#000000'))) else '#000000',
-            'blur_px': int(data.get('blur_px', 0) > 0 and not Path(data.get('background_image','')).is_file()),
+            'blur_px': max(0,min(40,int(data.get('blur_px',0)))),
+            'keep_above':bool(data.get('keep_above',False)),
             'avatar_blur': bool(data.get('avatar_blur', False)),
             'avatar_background_opacity': max(0, min(100, int(data.get(
                 'avatar_background_opacity', data.get('avatar_opacity', 0))))),
             'avatar_background_color':data.get('avatar_background_color','#000000') if re.fullmatch(r'(?:#[0-9a-fA-F]{6})?',str(data.get('avatar_background_color','#000000'))) else '#000000',
             **{key:max(0,min(40,int(data.get(key,0)))) for key in ('dictionary_image_blur','avatar_image_blur')},
             'dictionary_image_opacity':max(0,min(100,int(data.get('dictionary_image_opacity',100)))),
+            'avatar_image_opacity':max(0,min(100,int(data.get('avatar_image_opacity',100)))),
             **{key:max(0,min(120,int(data.get(key,23)))) for key in ('avatar_corner_radius','dictionary_corner_radius')},
-            **{key:data.get(key,'all') if data.get(key,'all') in ('all','top','bottom','left','right','sides','none') else 'all' for key in ('avatar_corner_mode','dictionary_corner_mode')},
+            **{key:data.get(key,'all') if data.get(key,'all') in ('all','top','bottom','left','right','sides','none') or re.fullmatch(r'corners:[01]{4}',str(data.get(key,''))) else 'all' for key in ('avatar_corner_mode','dictionary_corner_mode')},
             **{'background_show_'+pane:bool(data.get('background_show_'+pane,True)) for pane in ('dictionary','popup','stats','translation','settings')},
             'search_as_you_type': True,
             'navbar_auto_hide': bool(data.get('navbar_auto_hide',False)),
+            'navbar_layout': navbar_layout(data.get('navbar_layout')),
             **layout_settings(data),
             'lookup_ratio': max(.15,min(.85,float(data.get('lookup_ratio',.5)))),
+            **{'entry_override_'+part:bool(data.get('entry_override_'+part,False)) for part in ENTRY_COLOR_PARTS},
+            **{'entry_color_'+part:data.get('entry_color_'+part,'#ffffff') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(data.get('entry_color_'+part,'#ffffff'))) else '#ffffff' for part in ENTRY_COLOR_PARTS},
+            'vertical_entries':bool(data.get('vertical_entries',False)),
+            'entry_column_characters':max(4,min(80,int(data.get('entry_column_characters',24)))),
+            **{key:max(0,min(100,float(data.get(key,default)))) for key,default in (('entry_position_horizontal',0),('entry_position_vertical',100))},
             'font_family': normalize_font(data.get('font_family', '')),
+            'font_presets':load_presets(data.get('font_presets',[])),
+            'entry_order':normalize_entry_order(data.get('entry_order_vertical' if data.get('vertical_entries',False) else 'entry_order_horizontal',data.get('entry_order'))),
+            'entry_order_horizontal':normalize_entry_order(data.get('entry_order_horizontal',data.get('entry_order') if not data.get('vertical_entries',False) else None)),
+            'entry_order_vertical':normalize_entry_order(data.get('entry_order_vertical',data.get('entry_order') if data.get('vertical_entries',False) else None)),
             **{key:max(8,min(72,int(data.get(key,default)))) for key,default in {'font_headword':28,'font_reading':14,'font_definition':15,'font_example':15,'font_frequency':12,'font_pitch':14}.items()},
             'window_geometry': geometry,
             'splitter_ratio': splitter_ratio,
@@ -226,7 +375,9 @@ def load_settings():
             'fade_avatar': bool(data.get('fade_avatar', False)),
             'fade_only_when_inactive': True,
             'fade_delay_ms': max(100, min(30000, int(data.get('fade_delay_ms', 1000)))),
-            'fade_in_ms': max(0, min(10000, int(data.get('fade_in_ms', 280)))),
+            'avatar_reveal_hover': bool(data.get('avatar_reveal_hover', True)),
+            'avatar_reveal_click': data['avatar_reveal_click'] if data.get('avatar_reveal_click') in ('off', 'click', 'double') else 'off',
+            'fade_in_ms': max(0, min(10000, int(data.get('fade_in_ms', 400)))),
             'fade_out_ms': max(0, min(10000, int(data.get('fade_out_ms', 420))))}
 
 
@@ -266,6 +417,82 @@ class ResizeEdge(QWidget):
 
 
 class Bridge(QObject):
+    lookup_results = Signal(int, str, str)
+    lookup_detail_ready = Signal(int, int, str)
+    stats_opened = Signal(str, str)
+    stats_updated = Signal(str)
+    stats_insights = Signal(str, str)
+    manga_area_preview = Signal(str)
+    capture_opened = Signal(str)
+    capture_updated = Signal(str, str)
+    word_reply = Signal(str, str)
+    theme_changed = Signal(str)
+    popup_content = Signal(str, str, bool, str)
+    popup_appearance = Signal(str)
+
+    @Slot()
+    def popup_connected(self):
+        if self.owner.hover_popup is not None:
+            self.owner.popup_ready = True
+            self.owner.update_popup_content()
+
+    @Slot(str, str, result=str)
+    def theme_command(self, action, raw):
+        library = self.owner.themes
+        try:
+            if action == 'state':
+                return json.dumps(library.state())
+            if action == 'styles':
+                return json.dumps(library.styles())
+            result = library.change(action, json.loads(raw))
+            if action in ('apply', 'save', 'load', 'reset'):
+                self.theme_changed.emit(json.dumps(library.styles()))
+            return json.dumps(result)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            return json.dumps({'error': str(error)})
+
+    @Slot(str)
+    def avatar_css(self, raw):
+        try:
+            properties = json.loads(raw)
+            if isinstance(properties, dict):
+                self.owner.avatar.set_css_values(avatar_style(properties))
+        except (OSError, TypeError, ValueError):
+            return
+
+    @Slot(result=str)
+    def choose_css_image(self):
+        path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose a CSS image', '',
+                                              'Images (*.png *.gif *.webp *.jpg *.jpeg *.bmp)')
+        return Path(path).as_uri() if path else ''
+
+    @Slot(str, str, str)
+    def word_action(self, token, action, payload):
+        self.owner.word_actions.request(token, action, payload)
+
+    @Slot(str, result=str)
+    def save_word_preferences(self, raw):
+        try:
+            save_audio_preferences(CONFIG_DIR, json.loads(raw))
+        except (ValueError, TypeError, OSError) as error:
+            return str(error)
+        return ''
+
+    @Slot(result=str)
+    def choose_audio_directory(self):
+        return QFileDialog.getExistingDirectory(self.owner, 'Choose a recording folder or user_files collection')
+
+    @Slot(result=str)
+    def import_yomitan_format(self):
+        from yomitan_profile import parse_profile, term_formats
+        path, _ = QFileDialog.getOpenFileName(self.owner, 'Load Yomitan settings', '', 'Yomitan settings (*.json)')
+        if not path:
+            return ''
+        try:
+            return json.dumps(term_formats(parse_profile(Path(path).read_bytes())))
+        except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+            return '[]'
+
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
@@ -274,6 +501,10 @@ class Bridge(QObject):
     def search(self, query):
         self.owner.history_requests[0]=query.strip()
         self.owner.search(query)
+
+    @Slot(str)
+    def ocr_image(self, image_data):
+        self.owner.handle_ocr_data_url(image_data)
 
     @Slot(str)
     def search_secondary(self,query):
@@ -286,13 +517,20 @@ class Bridge(QObject):
         self.owner.history_requests[pane_id]=query.strip()
         self.owner.search_extra_pane(pane_id, query)
 
-    @Slot(bool,result=str)
-    def search_history(self, oldest):
-        return json.dumps(self.owner.search_history.entries(oldest),ensure_ascii=False)
+    @Slot(bool, int, result=str)
+    def search_history(self, oldest, offset):
+        return json.dumps(self.owner.search_history.page(oldest, offset), ensure_ascii=False)
 
     @Slot()
     def settings(self):
         self.owner.open_settings()
+
+    @Slot(str, str, result=str)
+    def lookup_view(self, view, identifier):
+        try:
+            return json.dumps({'args': self.owner.lookup_view_arguments(view, identifier)}, ensure_ascii=False)
+        except ValueError as error:
+            return json.dumps({'error': str(error)})
 
     @Slot(str)
     def choose_color(self, scope):
@@ -306,6 +544,84 @@ class Bridge(QObject):
     def translation(self):
         self.owner.open_translation()
 
+    @Slot()
+    def screen_ocr_open(self):
+        self.owner.open_screen_ocr()
+
+    @Slot(str)
+    def screen_ocr_action(self, action):
+        if action == 'yomitan' and self.owner.screen_ocr.local_overlay:
+            self.owner.open_popup_settings()
+            return
+        self.owner.screen_ocr.next_action(action)
+
+    @Slot(str)
+    def screen_ocr_save(self, settings):
+        self.owner.screen_ocr.save(settings)
+
+    @Slot()
+    def manga_ocr_open(self):
+        self.owner.open_manga_ocr()
+
+    @Slot(str, result=str)
+    def manga_ocr_result(self, identifier):
+        result = self.owner.manga_ocr.result
+        return json.dumps(result if result and result['id'] == identifier else None)
+
+    @Slot(str)
+    def manga_ocr_action(self, payload):
+        try:
+            request = json.loads(payload)
+        except ValueError:
+            return
+        if isinstance(request, dict):
+            if request.get('action') == 'scan_clipboard':
+                self.owner.scan_manga_clipboard()
+                return
+            self.owner.manga_ocr.command(request)
+
+    @Slot(str)
+    def capture_game_action(self, payload):
+        request = {}
+        try:
+            request = json.loads(payload)
+            if request['action'] in ('library', 'profile_catalog', 'delete_library'):
+                request['gsm_path'] = self.owner.source_settings.values['gsm_history']['path']
+            elif request['action'] == 'browse_mined_word':
+                request['anki_config'] = dict(self.owner.source_settings.values['anki'])
+            elif request['action'] == 'metadata_link':
+                url = QUrl(request.get('url', ''))
+                if url.scheme() == 'https' and url.host() in ('vndb.org', 'jiten.moe', 'store.steampowered.com') and not url.userInfo():
+                    QDesktopServices.openUrl(url)
+                return
+            elif request['action'] == 'cover':
+                path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose game cover', '', 'Images (*.png *.jpg *.jpeg *.webp *.bmp)')
+                if not path:
+                    self.owner.capture_games.respond(request.get('token'))
+                    return
+                request['path'] = path
+            elif request['action'] == 'preview_cover_file':
+                self.capture_cover_picker = True
+                try:
+                    path, _ = QFileDialog.getOpenFileName(self, 'Choose a game cover', '',
+                        'Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.avif *.tif *.tiff);;All files (*)',
+                        options=QFileDialog.Option.DontUseNativeDialog)
+                finally:
+                    self.capture_cover_picker = False
+                if not path:
+                    self.capture_games.respond(request.get('token'))
+                    return
+                request['path'] = path
+            self.owner.capture_games.command(request)
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+            self.owner.capture_games.respond(request.get('token'), error=str(error))
+
+    @Slot(str)
+    def capture_game_history(self, identifier):
+        if not identifier or identifier not in self.owner.capture_games.profiles:
+            return
+        self.owner.open_reading_stats(profile_source(identifier))
+
     @Slot(str, result=str)
     def translation_save(self, payload):
         try:return json.dumps(self.owner.translator.settings.save(json.loads(payload)))
@@ -313,20 +629,30 @@ class Bridge(QObject):
 
     @Slot(str,str)
     def translation_detect(self, identifier, text):
-        self.owner.translator.submit('detect',identifier,detect_language,text[:6000])
+        self.owner.translator.submit(self.translation_job('detect', identifier),identifier,detect_language,text[:6000])
 
     @Slot(str)
     def translation_models(self, identifier):
         provider,profile=self.owner.translator.settings.profile()
-        self.owner.translator.submit('models',identifier,lambda:{'models':load_models(provider,profile)})
+        self.owner.translator.submit(self.translation_job('models', identifier),identifier,lambda:{'models':load_models(provider,profile)})
 
     @Slot(str,str,str)
     def translation_run(self, identifier, text, target):
-        self.owner.translator.submit('translate',identifier,translate,self.owner.translator.settings,text,target,cancellable=True)
+        self.owner.translator.submit(self.translation_job('translate', identifier),identifier,translate,self.owner.translator.settings,text,target,cancellable=True)
+
+    @staticmethod
+    def translation_job(kind, identifier):
+        match = re.fullmatch(r'(\d+)-\d+-\d+', identifier)
+        return f'{kind}:{match[1]}' if match else kind
 
     @Slot()
     def translation_cancel(self):
         self.owner.translator.cancel()
+
+    @Slot(str)
+    def translation_cancel_pane(self, pane):
+        if pane.isdecimal():
+            self.owner.translator.cancel('translate:' + pane)
 
     @Slot(str)
     def translation_codex_connect(self, identifier):
@@ -504,6 +830,21 @@ class Bridge(QObject):
     def stats_pick_folder(self):
         return QFileDialog.getExistingDirectory(self.owner,'Choose Mokuro folder')
 
+    @Slot(str,str,result=str)
+    @Slot(str,str,str,result=str)
+    def font_preset(self,action,identifier,groups_payload='["color"]'):
+        try:
+            groups=json.loads(groups_payload)
+            if not isinstance(groups,list):raise ValueError('Invalid preset selection.')
+            presets,values=edit_presets(self.owner.settings.get('font_presets',[]),self.owner.settings,action,identifier,groups)
+            self.owner.settings['font_presets']=presets
+            if values:self.owner.apply_preset_values(values)
+            self.owner.save_preferences()
+            if values:self.owner.update_popup_appearance()
+            return json.dumps({'presets':presets,'values':self.owner.settings if values else None})
+        except ValueError as error:
+            return json.dumps({'error':str(error)})
+
     @Slot(str, str)
     def preference(self, key, value):
         self.owner.update_preference(key, json.loads(value))
@@ -520,6 +861,18 @@ class Bridge(QObject):
         if kind not in ('avatar','background'):return
         path=self.owner.settings['avatar' if kind=='avatar' else 'background_image']
         if path and Path(path).is_file():self.owner.edit_image(path,kind,keep_folder=True)
+
+    @Slot(str, str, bool, result=str)
+    def edit_navbar_icon(self, identifier, icons, replace_image):
+        return json.dumps(self.owner.edit_navbar_icon(identifier, json.loads(icons), replace_image))
+
+    @Slot(str, result=bool)
+    def configure_navbar_command(self, identifier):
+        return self.owner.configure_navbar_command(identifier)
+
+    @Slot(str)
+    def run_navbar_command(self, identifier):
+        self.owner.run_navbar_command(identifier)
 
     @Slot()
     def choose_folder(self):
@@ -588,20 +941,22 @@ class Bridge(QObject):
     def popup_preference(self, key, value):
         self.owner.popup_config.update(key, json.loads(value))
         self.owner.update_popup_appearance()
-        self.owner.web.page().runJavaScript('setPopupPreferences(' + json.dumps(self.owner.popup_config.values) + ')')
+        self.owner.web.page().runJavaScript('updateLookupViews("setPopupPreferences",' + json.dumps(self.owner.popup_config.values) + ')')
         if key == 'main_collapsed_paths':
             self.owner.web.page().runJavaScript('applyDictionaryCollapseDefaults(' + json.dumps(self.owner.popup_config.values[key]) + ')')
         if key in ('main_frequency_paths','main_pitch_paths','main_frequency_order','main_pitch_order') and self.owner.query:
             self.owner.lookup_worker.submit(self.owner.query)
         if key in ('main_frequency_paths','main_pitch_paths','main_frequency_order','main_pitch_order') and self.owner.secondary_query and self.owner.settings['lookup_split']:
             self.owner.secondary_worker.submit(self.owner.secondary_query)
-        if key in ('main_frequency_paths','main_pitch_paths','main_frequency_order','main_pitch_order'):
+        if key in METADATA_KEYS:
             self.owner.refresh_extra_lookups()
+            self.owner.publish_dictionary_group_state()
 
     @Slot(str, int, int)
     def hover_lookup(self, payload, x, y):
         if len(payload)>100000 or not self.owner.popup_config.values['enabled']:
             return
+        self.owner.detach_overlay_popup()
         self.owner.hover_position=self.owner.web.mapToGlobal(QPoint(x,y))
         self.owner.hover_close_timer.stop()
         self.owner.popup_requested=True
@@ -674,6 +1029,10 @@ class Bridge(QObject):
         self.owner.hide_hover_popup()
 
     @Slot()
+    def quit_application(self):
+        self.owner.quit_app()
+
+    @Slot()
     def dictionaries(self):
         self.owner.open_manager()
 
@@ -732,6 +1091,7 @@ class FloatingDictionary(QWidget):
     def __init__(self, query=''):
         super().__init__()
         self.db = connect()
+        self.dictionary_groups = DictionaryGroups(self.db)
         self.secondary_query = ''
         self.grid_lookup_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='lookup-grid')
         self.extra_queries = {}
@@ -745,18 +1105,48 @@ class FloatingDictionary(QWidget):
         QApplication.instance().aboutToQuit.connect(self.lookup_worker.shutdown)
         self.query = query
         self.settings = load_settings()
+        self.themes = ThemeLibrary(CONFIG_DIR, STYLE_FILE)
+        self.image_ocr = ImageOcr(self)
+        self.ocr_busy = False
+        self.image_ocr.finished.connect(self.finish_image_ocr)
+        QApplication.instance().aboutToQuit.connect(self.image_ocr.close)
+        self.screen_ocr = ScreenOcr(CONFIG_DIR, self)
+        self.screen_ocr_preview_hidden = False
+        self.screen_ocr.changed.connect(self.update_screen_ocr)
+        self.screen_ocr.gamepad.changed.connect(self.update_ocr_gamepad)
+        self.screen_ocr.preview.connect(self.show_screen_ocr_preview)
+        self.screen_ocr.preview_waiting.connect(self.prepare_screen_ocr_preview)
+        QApplication.instance().aboutToQuit.connect(self.screen_ocr.close)
+        manga_overlay = MangaOverlay(self.screen_ocr, self)
+        self.screen_ocr.yield_manga_overlay = manga_overlay.release
+        self.screen_ocr.manga_overlay_needed = manga_overlay.needed
+        self.manga_ocr = MangaOcr(CONFIG_DIR, self.screen_ocr.python_path, self.manga_shortcut_available, self,
+                                  observe_keyboard=self.screen_ocr.gamepad.observe_keyboard, overlay=manga_overlay)
+        self.screen_ocr.can_start = lambda: not self.manga_ocr.in_use
+        self.manga_ocr.can_start = lambda: not self.screen_ocr.in_use
+        self._capture_locks = None
+        self.manga_ocr.preview.connect(self.show_manga_preview)
+        self.manga_ocr.changed.connect(self.update_manga_ocr)
+        self.manga_ocr.recognized.connect(self.record_manga_ocr)
+        self.manga_reading_scope = None
+        self.manga_reading_history = None
+        QApplication.instance().aboutToQuit.connect(self.manga_ocr.close)
         self.image_edits=ImageEditLibrary(CONFIG_DIR)
         for kind,key in [('avatar','avatar'),('background','background_image')]:
             self.image_edits.adopt(self.settings[key],kind)
             self.settings[key]=self.image_edits.resolve(self.settings[key],kind)
         self.translator=Translator(CONFIG_DIR,self)
-        self.translator.ready.connect(lambda kind,identifier,result:self.web.page().runJavaScript('translationResult('+json.dumps(kind)+','+json.dumps(identifier)+','+result+')'))
+        self.translator.ready.connect(lambda kind,identifier,result:self.web.page().runJavaScript('updateLookupViews("translationResult",'+json.dumps(kind.split(':', 1)[0])+','+json.dumps(identifier)+','+result+')'))
         QApplication.instance().aboutToQuit.connect(self.translator.close)
         self.color_dialog = None
         self.image_editor = None
         self.color_dialog_scope = None
         self.media_catalog = MediaCatalog()
         self.hover_worker = HoverLookup(self)
+        self.overlay_context = ''
+        if self.screen_ocr.local_overlay:
+            self.screen_ocr.local_overlay.lookup.connect(self.scan_overlay_text)
+            self.screen_ocr.local_overlay.dismiss.connect(self.hide_hover_popup)
         self.hover_worker.ready.connect(self.show_hover_results)
         QApplication.instance().aboutToQuit.connect(self.hover_worker.shutdown)
         self.popup_config = PopupSettings(CONFIG_DIR / 'popup-settings.json', self.scanner_dictionaries(),
@@ -788,20 +1178,27 @@ class FloatingDictionary(QWidget):
         self.hover_close_timer.setInterval(500)
         self.hover_close_timer.timeout.connect(self.close_hover_if_outside)
 
-        self.keep_above_enabled = read_keep_above_rule()
+        self.desktop_support = detect_desktop()
+        QTimer.singleShot(700,self.refresh_desktop_support)
+        QTimer.singleShot(2500,self.refresh_desktop_support)
+        self.keep_above_enabled = read_keep_above_rule() if self.desktop_support.kwin else bool(self.settings.get('keep_above',False))
         self.panel_visible = True
         self.lookup_prompt = None
         self.lookup_prompt_requested = False
         self.manager = None
         self.quitting = False
         self.setWindowTitle('Ukijiten')
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool)
+        window_type = Qt.WindowType.Tool if self.desktop_support.tray else Qt.WindowType.Window
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | window_type)
+        if self.desktop_support.pin == 'qt':
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint,self.keep_above_enabled)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._panel_input_masked = False
         self.setMinimumSize(510, 360)
         self.resize(990, 670)
 
         self.avatar = AvatarPane(self)
+        self.avatar.setAcceptDrops(True)
         self.avatar.image_geometry_changed.connect(self.refresh_avatar_mask)
         if self.settings['avatar_hidden']:self.avatar.clear_image()
         else:self.avatar.set_image(self.settings['avatar'])
@@ -810,6 +1207,7 @@ class FloatingDictionary(QWidget):
         self.avatar_files = []
         self.configure_avatar_rotation()
         self.web = QWebEngineView()
+        self.web.setAcceptDrops(True)
         self.web.installEventFilter(self)
         self.installEventFilter(self)
         self.avatar.installEventFilter(self)
@@ -820,11 +1218,15 @@ class FloatingDictionary(QWidget):
         self.web.setMinimumWidth(300)
         self.web.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.web.setStyleSheet('background: transparent;')
-        self.web.page().setBackgroundColor(QColor(0, 0, 0, 0))
-        self.channel = QWebChannel(self.web.page())
         self.bridge = Bridge(self)
-        self.channel.registerObject('app', self.bridge)
-        self.web.page().setWebChannel(self.channel)
+        self.reset_style_shortcut = QShortcut(QKeySequence('Ctrl+Alt+0'), self)
+        self.reset_style_shortcut.activated.connect(lambda: self.bridge.theme_command('reset', '{}'))
+        self.connect_web_page()
+        self.renderer_released = False
+        self.closed_view = {}
+        self.pending_frontend_query = ''
+        self.renderer_idle = QTimer(self, singleShot=True, interval=10000)
+        self.renderer_idle.timeout.connect(self.release_closed_renderer)
         self.background_files = []
         self.background_index = -1
         self.background_timer = QTimer(self)
@@ -891,13 +1293,27 @@ class FloatingDictionary(QWidget):
                             if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
         self.source_settings = StatsSettings(CONFIG_DIR)
+        self.word_actions = WordActions(self, CONFIG_DIR)
+        QApplication.instance().aboutToQuit.connect(self.word_actions.close)
         reset_interrupted_connections(CONFIG_DIR)
         self.search_history = SearchHistory(CONFIG_DIR/'search-history.sqlite3')
         self.history_requests = {}
         QApplication.instance().aboutToQuit.connect(self.search_history.close)
         self.stats_store = ReadingStats(CONFIG_DIR / 'reading-stats.sqlite3')
+        self.screen_ocr.daily_seconds = self.stats_store.ocr_reading_seconds
+        self.screen_ocr.reading.connect(self.record_screen_ocr_reading)
+        self.screen_ocr.word_mined.connect(self.record_mined_word)
+        self.capture_games = CaptureGames(CONFIG_DIR, self.stats_store, self.screen_ocr, self)
+        self.screen_ocr.game_detected.connect(lambda title: self.capture_games.detected_title(
+            title, self.source_settings.values['gsm_history']['path']))
+        self.screen_ocr.transcript_changed.connect(self.update_ocr_transcript)
+        self.capture_games.changed.connect(self.update_capture_games)
+        self.capture_games.stats_deleted.connect(self.refresh_reading_stats)
+        self.capture_games.reply.connect(self.capture_game_reply)
+        QApplication.instance().aboutToQuit.connect(self.capture_games.close)
         source_values = self.source_settings.values
         self.stats_store.set_preference('day_cutoff_hour',source_values['day']['cutoff_hour'])
+        self.screen_ocr.set_study_cutoff(source_values['day']['cutoff_hour'])
         self.stats_store.set_preference('source_metrics',{name:{key:value for key,value in fields.items() if key.startswith('include_')} for name,fields in source_values.items()})
         self.stats_store.set_preference('anki_config_version', config_version(source_values['anki']))
         self.stats_store.set_preference('capture', source_values['gsm']['enabled'])
@@ -948,10 +1364,14 @@ class FloatingDictionary(QWidget):
         self.focus_timer.timeout.connect(self.sync_focus)
         self.focus_timer.start()
         self.last_active = None
+        self.last_owned_popup_open = False
+        QApplication.instance().focusWindowChanged.connect(self.schedule_focus_sync)
         self._geometry_save_timer = QTimer(self)
         self._geometry_save_timer.setSingleShot(True)
         self._geometry_save_timer.setInterval(500)
         self._geometry_save_timer.timeout.connect(self.save_window_state)
+        if self.screen_ocr.settings['source'] == 'obs' and self.screen_ocr.settings['obs_source']:
+            QTimer.singleShot(0, self.screen_ocr.probe_game)
 
     def update_resize_edges(self):
         if not hasattr(self, 'resize_edges'):
@@ -1022,12 +1442,80 @@ class FloatingDictionary(QWidget):
         self._restoring_window_state = False
         return True
 
+    def avatar_target_size(self,available,ratio=None):
+        vertical=self.splitter.orientation()==Qt.Orientation.Vertical
+        minimum=getattr(self,'_side_pane_minimum',self.avatar.minimumSize())
+        avatar_min=minimum.height() if vertical else minimum.width()
+        other_min=self.web.minimumHeight() if vertical else self.web.minimumWidth()
+        requested=round(max(1,available)*(self.settings['splitter_ratio'] if ratio is None else ratio))
+        return max(avatar_min,min(requested,max(avatar_min,available-other_min)))
+
+    def animate_side_pane(self,enabled):
+        self.web.page().runJavaScript('setEntryLayoutResizing(true)')
+        previous=getattr(self,'side_pane_animation',None)
+        if previous:
+            previous.stop();previous.deleteLater()
+        if not hasattr(self,'_side_pane_minimum'):
+            self._side_pane_minimum=self.avatar.minimumSize()
+            self._side_pane_handle_width=self.splitter.handleWidth()
+            self._side_pane_collapsible=self.splitter.isCollapsible(self.splitter.indexOf(self.avatar))
+        index=self.splitter.indexOf(self.avatar)
+        was_visible = self.avatar.isVisible()
+        start = self.splitter.sizes()[index] if was_visible else 0
+        start_handle = self.splitter.handleWidth() if was_visible else 0
+        start_opacity = self.avatar.pane_opacity if was_visible else 0.0
+        end_opacity = float(enabled)
+        full_size = self.splitter.contentsRect().size()
+        vertical = self.splitter.orientation() == Qt.Orientation.Vertical
+        extent = full_size.height() if vertical else full_size.width()
+        full_extent = self.avatar_target_size(extent - self._side_pane_handle_width)
+        if vertical:
+            full_size.setHeight(full_extent)
+        else:
+            full_size.setWidth(full_extent)
+        self.avatar.set_pane_opacity(start_opacity)
+        self.avatar.begin_pane_resize(full_size)
+        self.avatar.setMinimumSize(0,0);self.splitter.setCollapsible(index,True)
+        self.avatar.show()
+        def resize(value):
+            self.avatar.set_pane_opacity(start_opacity + (end_opacity - start_opacity) * value)
+            if enabled and value>=1:self.avatar.setMinimumSize(self._side_pane_minimum)
+            handle=self._side_pane_handle_width if enabled else 0
+            handle_width=round(start_handle+(handle-start_handle)*value)
+            if self.splitter.handleWidth()!=handle_width:self.splitter.setHandleWidth(handle_width)
+            vertical=self.splitter.orientation()==Qt.Orientation.Vertical
+            available=max(1,(self.splitter.height() if vertical else self.splitter.width())-self.splitter.handleWidth())
+            target=self.avatar_target_size(available) if enabled else 0
+            size=round(start+(target-start)*value)
+            current_index=self.splitter.indexOf(self.avatar)
+            self._applying_splitter=True
+            sizes=[size,max(1,available-size)] if current_index==0 else [max(1,available-size),size]
+            try:
+                if self.splitter.sizes()!=sizes:self.splitter.setSizes(sizes)
+            finally:self._applying_splitter=False
+        resize(0)
+        animation=QVariantAnimation(self);self.side_pane_animation=animation
+        animation.setStartValue(0.0);animation.setEndValue(1.0);animation.setDuration(300)
+        animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        animation.valueChanged.connect(resize)
+        def finish():
+            self.avatar.setVisible(enabled)
+            self.splitter.setHandleWidth(self._side_pane_handle_width)
+            self.avatar.setMinimumSize(self._side_pane_minimum)
+            self.splitter.setCollapsible(self.splitter.indexOf(self.avatar),self._side_pane_collapsible)
+            del self._side_pane_minimum
+            self.restore_splitter_ratio()
+            self.avatar.end_pane_resize()
+            self.apply_background_blur()
+            self.web.page().runJavaScript('setEntryLayoutResizing(false)')
+        animation.finished.connect(finish);animation.start()
+
     def restore_splitter_ratio(self, ratio=None):
-        if not self.settings.get('avatar_enabled',True):return
+        if hasattr(self, '_side_pane_minimum') or not self.settings.get('avatar_enabled',True):return
         ratio = self.settings['splitter_ratio'] if ratio is None else ratio
         is_vertical = self.settings['split_orientation'] == 'vertical'
         available = (self.splitter.height() if is_vertical else self.splitter.width()) - self.splitter.handleWidth()
-        avatar_size = round(max(1, available) * ratio)
+        avatar_size = self.avatar_target_size(available,ratio)
         other_size = max(1, available - avatar_size)
         avatar_index = self.splitter.indexOf(self.avatar)
         self._applying_splitter=True
@@ -1092,8 +1580,14 @@ class FloatingDictionary(QWidget):
                 f'QSplitter::handle {{ background: transparent; border: 0px; image: none; margin: {margin}; }}'
                 'QSplitter::handle:hover { background: transparent; }')
 
+    def refresh_desktop_support(self):
+        self.desktop_support=replace(self.desktop_support,blur=blur_available())
+        if getattr(self,'page_loaded',False):
+            self.web.page().runJavaScript('applyDesktopSupport('+json.dumps(self.desktop_support.public())+')')
+        self.apply_background_blur()
+
     def apply_background_blur(self):
-        if not KDE_BLUR or not self.windowHandle():
+        if not KDE_BLUR or not self.windowHandle() or not self.desktop_support.blur:
             return
         region = QRegion()
         panes = ((self.web, self.settings['blur_px'] > 0 and self.panel_visible),
@@ -1117,19 +1611,44 @@ class FloatingDictionary(QWidget):
                 self.web.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
             self.sync_focus()
 
+    def schedule_focus_sync(self, _window):
+        QTimer.singleShot(0, self, self.sync_focus)
+
+    def has_owned_popup(self):
+        for widget in QApplication.topLevelWidgets():
+            if not widget.isVisible() or not (
+                isinstance(widget, QDialog) or widget.windowType() == Qt.WindowType.Popup
+            ):
+                continue
+            parent = widget.parentWidget()
+            while parent is not None:
+                if parent is self:
+                    return True
+                parent = parent.parentWidget()
+        return False
+
     def sync_focus(self):
-        prompt_active = (self.lookup_prompt is not None and self.lookup_prompt.isActiveWindow()) or (self.image_editor is not None and self.image_editor.isVisible())
-        active = (self.isVisible() and (((self.isActiveWindow() or prompt_active) and
+        owned_popup_open = self.isVisible() and (
+            getattr(self, 'capture_cover_picker', False) or self.has_owned_popup()
+        )
+        active = (self.isVisible() and (((self.isActiveWindow() or owned_popup_open) and
                   QApplication.applicationState() == Qt.ApplicationState.ApplicationActive) or (self.hover_popup is not None and self.hover_popup.isVisible() and self.hover_popup.isActiveWindow())))
-        if active != self.last_active:
+        if active != self.last_active or owned_popup_open != self.last_owned_popup_open:
             self.last_active = active
+            self.last_owned_popup_open = owned_popup_open
             self.update_resize_edges()
             if self.page_loaded:
-                self.web.page().runJavaScript(f'setWindowActive({str(active).lower()})')
+                self.web.page().runJavaScript(
+                    f'setWindowActive({json.dumps(active)}, {json.dumps(owned_popup_open)})'
+                )
 
     def page_ready(self, loaded):
         if loaded:
             self.page_loaded = True
+            if self.pending_frontend_query:
+                query, self.pending_frontend_query = self.pending_frontend_query, ''
+                self.web.page().runJavaScript('setQuery(' + json.dumps(query, ensure_ascii=False) + ')')
+                self.search(query)
             self.last_active = None
             self.sync_focus()
             if self.lookup_prompt_requested:
@@ -1155,6 +1674,11 @@ class FloatingDictionary(QWidget):
             return
         if query:
             self.query = query
+            if not self.page_loaded:
+                self.closed_view = {}
+                self.pending_frontend_query = query
+                self.show_and_raise()
+                return
             self.web.page().runJavaScript('setQuery(' + json.dumps(query, ensure_ascii=False) + ')')
             self.search(query)
         self.show_and_raise()
@@ -1192,7 +1716,8 @@ class FloatingDictionary(QWidget):
         QTimer.singleShot(0, self.show_and_raise)
 
     def show_and_raise(self):
-        self.show()
+        if self.isMinimized(): self.showNormal()
+        else: self.show()
         self.raise_()
         self.activateWindow()
         if not (getattr(self, 'dictionary_overlay', None) and self.dictionary_overlay.isVisible()):
@@ -1203,9 +1728,55 @@ class FloatingDictionary(QWidget):
         self.last_active = None
         QTimer.singleShot(350, self.sync_focus)
 
+    def connect_web_page(self):
+        page = self.web.page()
+        page.setBackgroundColor(QColor(0, 0, 0, 0))
+        self.channel = QWebChannel(page)
+        self.channel.registerObject('app', self.bridge)
+        page.setWebChannel(self.channel)
+
+    def release_closed_renderer(self):
+        if self.isVisible() or self.quitting or self.renderer_released:
+            return
+        if self.ocr_busy:
+            self.renderer_idle.start()
+            return
+        self.hide_hover_popup()
+        if self.hover_popup is not None:
+            self.hover_popup.deleteLater()
+            self.hover_popup = self.popup_channel = None
+            self.popup_ready = False
+        self.lookup_worker.cancel()
+        self.cancel_additional_lookups()
+        self.page_loaded = False
+        self.renderer_released = True
+        if isinstance(self.closed_view.get('query'), str):
+            self.query = self.closed_view['query']
+        previous = self.web.page()
+        self.web.setPage(QWebEnginePage(self.web))
+        if shiboken6.isValid(previous):
+            previous.deleteLater()
+        self.connect_web_page()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.renderer_idle.stop()
+        if self.renderer_released:
+            self.renderer_released = False
+            self.load_page()
+
     def toggle_keep_above(self):
         enabled = not self.keep_above_enabled
         previous = self.keep_above_enabled
+        if self.desktop_support.pin == 'manual':
+            return previous
+        if self.desktop_support.pin == 'qt':
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
+            self.keep_above_enabled = enabled
+            self.settings['keep_above'] = enabled
+            self.save_preferences()
+            self.show_and_raise()
+            return enabled
         try:
             write_keep_above_rule(enabled)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -1290,6 +1861,10 @@ class FloatingDictionary(QWidget):
         return self.settings['split_orientation'] == 'vertical'
 
     def mirror_for_layout(self,action):
+        if action == 'sides':
+            for icon in self.settings['navbar_layout']['icons'].values():
+                if icon['mirror']:
+                    icon['flipped'] = not icon['flipped']
         for kind in ('avatar','background'):
             if self.settings.get(kind+'_auto_mirror_'+action,False):
                 key=kind+'_mirror_x';self.settings[key]=not self.settings.get(key,False)
@@ -1304,30 +1879,51 @@ class FloatingDictionary(QWidget):
 
     def load_page(self):
         self.page_loaded = False
-        custom = load_css().replace('</style', '<\\/style')
+        custom = (ROOT / 'theme_editor.css').read_text(encoding='utf8')
         markup = (ROOT / 'floating_page.html').read_text(encoding='utf-8')
+        markup = markup.replace('/* DISCLOSURE_JS */',(ROOT/'disclosures.js').read_text())
         markup = markup.replace('/* CONTRAST_JS */', (ROOT / 'appearance_contrast.js').read_text())
-        markup = markup.replace('/* ENTRY_FONT_JS */', (ROOT / 'entry_fonts.js').read_text())
+        markup = markup.replace('/* ENTRY_FONT_JS */', entry_scripts())
         markup = markup.replace('/* LOOKUP_GRID_JS */', (ROOT/'search_history.js').read_text()+'\n'+(ROOT / 'lookup_grid.js').read_text())
-        markup = markup.replace('/* BASE_CSS */', DEFAULT_CSS + (ROOT / 'reading_stats.css').read_text() + (ROOT / 'pitch_accent.css').read_text()+(ROOT/'entry_style.css').read_text()+(ROOT/'translation.css').read_text()).replace('/* CUSTOM_CSS */', custom)
+        markup = markup.replace('/* NAVBAR_LAYOUT_JS */', (ROOT / 'navbar_layout.js').read_text())
+        markup = markup.replace('/* BASE_CSS */', DEFAULT_CSS + (ROOT / 'reading_stats.css').read_text() + (ROOT / 'pitch_accent.css').read_text()+(ROOT/'entry_style.css').read_text()+(ROOT/'translation.css').read_text()+(ROOT/'screen_ocr.css').read_text()+(ROOT/'manga_ocr.css').read_text()).replace('/* CUSTOM_CSS */', custom)
         markup = markup.replace('INITIAL_QUERY', html.escape(self.query, quote=True))
         page_settings = {
-            key: self.settings[key] for key in ('panel_opacity', 'panel_darkness', 'panel_color', 'text_color_mode', 'blur_px', 'auto_fade',
+            key: self.settings[key] for key in ('panel_opacity', 'panel_darkness', 'panel_color', 'text_color_mode', 'custom_text_color', 'blur_px', 'auto_fade',
                 'fade_only_when_inactive',
-                'fade_delay_ms', 'fade_in_ms', 'fade_out_ms', 'search_as_you_type', 'navbar_auto_hide', 'lookup_split', 'lookup_ratio', 'avatar_enabled', 'avatar_hidden', 'background_hidden', 'font_headword', 'font_reading', 'font_definition', 'font_example', 'font_frequency', 'font_pitch', 'background_crossfade', 'background_fade_ms', 'background_seconds')}
+                'fade_delay_ms', 'fade_in_ms', 'fade_out_ms', 'avatar_reveal_hover', 'avatar_reveal_click',
+                'search_as_you_type', 'navbar_auto_hide', 'lookup_split', 'lookup_ratio', 'avatar_enabled', 'avatar_hidden', 'background_hidden', 'font_headword', 'font_reading', 'font_definition', 'font_example', 'font_frequency', 'font_pitch', 'background_crossfade', 'background_fade_ms', 'background_seconds')}
         page_settings['background_url'] = self.background_url()
+        page_settings['resume_view'] = self.closed_view.get('view', '')
+        self.closed_view = {}
+        page_settings['navbar_layout'] = self.settings['navbar_layout']
+        page_settings['navbar_icon_directory'] = QUrl.fromLocalFile(str(CONFIG_DIR / 'navbar-icons') + '/').toString()
         page_settings.update({key:value for key,value in self.settings.items() if key.startswith(('avatar_auto_mirror_','background_auto_mirror_','background_mirror_')) or key=='avatar_fill_pane'})
-        page_settings.update({key:self.settings[key] for key in ('dictionary_image_blur','dictionary_image_opacity','avatar_image_blur','avatar_background_color','avatar_corner_radius','avatar_corner_mode','dictionary_corner_radius','dictionary_corner_mode')})
+        page_settings.update({key:self.settings[key] for key in ('dictionary_image_blur','dictionary_image_opacity','avatar_image_opacity','avatar_image_blur','avatar_background_color','avatar_corner_radius','avatar_corner_mode','dictionary_corner_radius','dictionary_corner_mode')})
         page_settings.update({key:value for key,value in self.settings.items() if key.startswith('background_show_')})
-        page_settings.update({key:self.settings[key] for key in ('lookup_grid','lookup_column_weights','lookup_row_weights')})
+        page_settings.update({key:self.settings[key] for key in ('lookup_grid','lookup_pane_views','lookup_slot_views','lookup_slot_sizes','lookup_slot_queries','lookup_column_weights','lookup_row_weights')})
+        page_settings.update({key:value for key,value in self.settings.items() if key.startswith(('entry_color_','entry_override_'))})
         page_settings['font_family'] = self.settings['font_family']
+        page_settings['entry_order'] = self.settings['entry_order']
+        page_settings['entry_order_horizontal'] = self.settings['entry_order_horizontal']
+        page_settings['entry_order_vertical'] = self.settings['entry_order_vertical']
+        page_settings['vertical_entries'] = self.settings['vertical_entries']
+        page_settings['entry_column_characters'] = self.settings['entry_column_characters']
+        page_settings.update({key:self.settings[key] for key in ('entry_position_horizontal','entry_position_vertical')})
         page_settings['font_choices'] = font_choices()
         page_settings['keep_above'] = self.keep_above_enabled
+        page_settings['desktop_support'] = self.desktop_support.public()
         page_settings['avatar_vertical_position'] = self.settings['avatar_vertical_position']
         page_settings['avatar_top'] = self.settings['avatar_top']
+        page_settings['avatar_right'] = self.settings['avatar_right']
         page_settings['split_orientation'] = self.settings['split_orientation']
-        markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings))
+        markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
         scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
+        scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
+        scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
+        scripts += '\n' + (ROOT / 'word_actions.js').read_text()
+        scripts += '\n' + (ROOT / 'theme_editor.js').read_text()
+        markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() + '</style>', 1)
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
 
@@ -1341,32 +1937,219 @@ class FloatingDictionary(QWidget):
         data['refreshing'] = bool(self.stats_refresh_future)
         data['refresh_notice'] = self.stats_refresh_notice
         data['anki_status'] = self.anki_stats_feed.status
-        data['status'] = 'Importing…' if self.stats_import_future else self.stats_feed.status
-        if self.mokuro_browser_feed.is_live and not self.stats_import_future:
-            data['status'] = data['status']+' · Mokuro Browser' if data['status'].startswith('Live') else 'Live · Mokuro Browser'
+        active_sources = []
+        if self.screen_ocr.collecting_stats:
+            active_sources.append('Screen OCR (OBS)' if self.screen_ocr.settings['source'] == 'obs' else 'Screen OCR')
+        if self.stats_feed.status.startswith('Live'):
+            active_sources.append('GSM texthooker')
+        if self.mokuro_browser_feed.is_live:
+            active_sources.append('Mokuro Browser')
+        data['active_reading_sources'] = active_sources
+        data['status'] = ' · '.join(active_sources) if active_sources else 'No active reading source'
+        if self.stats_import_future:
+            data['status'] += ' · Importing…'
         return json.dumps(data, ensure_ascii=False)
 
     def refresh_reading_stats(self):
         if self.page_loaded:
-            self.web.page().runJavaScript("!!document.getElementById('reading-stats')", self.refresh_visible_reading_stats)
+            self.web.page().runJavaScript('hasStatsPane()', self.refresh_visible_reading_stats)
+
+    def record_screen_ocr_reading(self, session, text, seconds, characters, source, captured):
+        self.stats_store.record_game_ocr(session, text, seconds, characters, source, captured)
+        self.refresh_reading_stats()
 
     def refresh_visible_reading_stats(self, visible):
         if visible and self.page_loaded:
-            self.web.page().runJavaScript("if(document.getElementById('reading-stats'))updateReadingStats(" + self.reading_stats_payload() + ")")
+            self.bridge.stats_updated.emit(self.reading_stats_payload())
 
-    def open_reading_stats(self):
-        self.web.page().runJavaScript('readingHistoryState=null')
-        self.hover_worker.cancel()
+    def lookup_view_arguments(self, view, identifier=''):
+        if view == 'settings':
+            return [self.settings]
+        if view == 'stats':
+            return [json.loads(self.reading_stats_payload())]
+        if view == 'translation':
+            return [self.translator.settings.public()]
+        if view == 'capture':
+            self.screen_ocr.probe_game()
+            return self.capture_view_arguments()
+        if view == 'capture-history' and identifier in self.capture_games.profiles:
+            return [json.loads(self.reading_stats_payload()), {'source': profile_source(identifier)}]
+        if view == 'popup':
+            return [self.popup_config.values, metadata_sources(self.db)]
+        if view in ('dictionaries', 'collapse-defaults'):
+            self.ensure_dictionary_manager()
+            if view == 'dictionaries':
+                return self.dictionary_settings_view()
+            return [self.popup_config.values, json.loads(self.dictionary_payload())]
+        raise ValueError('This pane view is unavailable.')
+
+    def open_reading_stats(self, history_source=''):
+        self.hide_hover_popup()
         self.lookup_worker.cancel()
         self.cancel_additional_lookups()
         if getattr(self, 'dictionary_overlay', None):
             self.close_dictionary_manager()
-        self.web.page().runJavaScript('showReadingStats(' + self.reading_stats_payload() + ')')
+        self.bridge.stats_opened.emit(self.reading_stats_payload(), history_source)
 
     def open_translation(self):
         self.hover_worker.cancel();self.lookup_worker.cancel();self.cancel_additional_lookups()
         self.hide_hover_popup()
         self.web.page().runJavaScript('openTranslation('+json.dumps(self.translator.settings.public())+')')
+
+    def capture_view_arguments(self):
+        return [json.loads(self.screen_ocr.payload()), self.capture_games.snapshot(),
+                json.loads(self.screen_ocr.transcript_payload()), self.manga_ocr.payload(),
+                {'game': self.screen_ocr.in_use, 'manga': self.manga_ocr.in_use}]
+
+    def open_screen_ocr(self, initial=None):
+        self.hover_worker.cancel()
+        self.lookup_worker.cancel()
+        self.cancel_additional_lookups()
+        self.hide_hover_popup()
+        if getattr(self, 'dictionary_manager_open', False):
+            self.close_dictionary_manager()
+        args = [*self.capture_view_arguments(), initial]
+        self.bridge.capture_opened.emit(json.dumps(args, ensure_ascii=False))
+        self.screen_ocr.probe_game()
+
+    def open_manga_ocr(self):
+        self.open_screen_ocr({'tab': 'ocr', 'section': 'manga'})
+
+    def update_capture_locks(self):
+        locks = {'game': self.screen_ocr.in_use, 'manga': self.manga_ocr.in_use}
+        if locks != self._capture_locks:
+            self._capture_locks = locks
+            self.bridge.capture_updated.emit('updateCaptureLocks', json.dumps(locks))
+
+    def manga_shortcut_available(self, shortcut):
+        pad = self.screen_ocr.gamepad
+        if not self.screen_ocr.gamepad_overlay_running or pad.kind != 'keyboard':
+            return True
+        aliases = {'Ctrl': 'CTRL', 'Alt': 'ALT', 'Shift': 'SHIFT', 'Meta': 'META',
+                   'ArrowLeft': 'LEFT', 'ArrowRight': 'RIGHT', 'ArrowUp': 'UP', 'ArrowDown': 'DOWN',
+                   'Backquote': 'GRAVE', 'Backslash': 'BACKSLASH', 'BracketLeft': 'LEFTBRACE',
+                   'BracketRight': 'RIGHTBRACE', 'Equal': 'EQUAL', 'Quote': 'APOSTROPHE', 'Period': 'DOT'}
+        keys = {aliases.get(key, key.removeprefix('Key').removeprefix('Digit').upper())
+                for key in shortcut.split('+')}
+        bindings = pad.bindings['keyboard']
+        reserved = bindings.values() if pad.active else (bindings['activate'],)
+        modifiers = {'LEFTCTRL': 'CTRL', 'RIGHTCTRL': 'CTRL', 'LEFTALT': 'ALT', 'RIGHTALT': 'ALT',
+                     'LEFTSHIFT': 'SHIFT', 'RIGHTSHIFT': 'SHIFT', 'LEFTMETA': 'META', 'RIGHTMETA': 'META'}
+        return not any({modifiers.get(key, key) for code in binding if (key := code.removeprefix('KEY_'))} <= keys
+                       for binding in reserved)
+
+    @Slot()
+    def update_manga_ocr(self):
+        if not self.page_loaded:
+            return
+        state = self.manga_ocr.payload()
+        self.bridge.capture_updated.emit('updateMangaOcr', json.dumps(state, ensure_ascii=False))
+        self.update_capture_locks()
+
+    @Slot(str, str)
+    def record_manga_ocr(self, digest, text):
+        if digest.startswith('image:'):
+            key = 'manga-ocr:' + digest
+            if self.stats_store.db.execute('SELECT 1 FROM readings WHERE key=?', (key,)).fetchone() is None:
+                if self.stats_store.record(key, text, source='Manga OCR'):
+                    self.refresh_reading_stats()
+            return
+        settings = self.manga_ocr.settings
+        scope = (settings['source'], self.manga_ocr.window_id if settings['source'] == 'window' else self.manga_ocr.tab)
+        if self.manga_reading_scope != scope:
+            history = MangaReadingHistory()
+            if self.manga_reading_scope is None:
+                # Continue an interrupted share using recent Manga OCR history.
+                recent = self.stats_store.db.execute("""
+                    SELECT reading_texts.text FROM readings JOIN reading_texts USING (key)
+                    WHERE readings.source = 'Manga OCR' AND readings.key GLOB 'manga-ocr:*'
+                        AND readings.captured >= unixepoch() - 2700
+                    ORDER BY readings.captured DESC LIMIT 160
+                """).fetchall()
+                for (sample,) in reversed(recent):
+                    history.remember([key for line in sample.splitlines() if (key := japanese_characters(line))])
+            self.manga_reading_scope = scope
+            self.manga_reading_history = history
+        fresh = self.manga_reading_history.new_text(text)
+        key = 'manga-ocr:' + digest
+        if fresh and self.stats_store.db.execute('SELECT 1 FROM readings WHERE key=?', (key,)).fetchone() is None:
+            if self.stats_store.record(key, fresh, source='Manga OCR'):
+                self.refresh_reading_stats()
+
+    def scan_manga_clipboard(self):
+        manga = self.manga_ocr
+        if manga.settings['source'] != 'url':
+            return
+        image = self.clipboard_image_bytes()
+        if image:
+            manga.scan_clipboard_image(image)
+            return
+        address = QApplication.clipboard().text().strip()
+        if address:
+            manga.scan_url(address)
+        else:
+            manga.set_status('Copy an image or its address from the browser first.')
+
+    @Slot(str)
+    def show_manga_preview(self, image):
+        if self.page_loaded:
+            self.bridge.manga_area_preview.emit(image)
+
+    @Slot(str)
+    def update_capture_games(self, payload):
+        if self.page_loaded:
+            self.bridge.capture_updated.emit('updateCaptureGames', payload)
+
+    def record_mined_word(self, note, source, term, reading, sentence):
+        self.stats_store.record_ocr_word(note, source, term, reading, sentence)
+        if self.page_loaded:
+            self.web.page().runJavaScript('updateLookupViews("refreshGameWords",' + json.dumps(source) + ')')
+
+    @Slot(str)
+    def capture_game_reply(self, payload):
+        if self.page_loaded:
+            self.bridge.capture_updated.emit('captureGameReply', payload)
+
+    @Slot(str)
+    def update_ocr_transcript(self, payload):
+        if self.page_loaded:
+            self.bridge.capture_updated.emit('updateOcrTranscript', payload)
+
+    @Slot()
+    def update_ocr_gamepad(self):
+        if self.page_loaded:
+            payload = json.dumps(self.screen_ocr.gamepad.payload())
+            self.bridge.capture_updated.emit('updateOcrGamepad', payload)
+
+    @Slot(str)
+    def update_screen_ocr(self, payload):
+        if self.screen_ocr_preview_hidden and not self.screen_ocr.selecting:
+            self.restore_screen_ocr_preview_window()
+        if self.page_loaded:
+            self.bridge.capture_updated.emit('updateScreenOcr', payload)
+            self.update_capture_locks()
+            source = self.screen_ocr.settings['source'] if self.screen_ocr.collecting_stats else None
+            if getattr(self, '_active_ocr_stats_source', None) != source:
+                self._active_ocr_stats_source = source
+                self.refresh_reading_stats()
+
+    def prepare_screen_ocr_preview(self):
+        self.screen_ocr_preview_hidden = self.isVisible()
+        if self.screen_ocr_preview_hidden:
+            self.hide()
+        QTimer.singleShot(250, self.screen_ocr.request_preview_frame)
+        QTimer.singleShot(1200, self.restore_screen_ocr_preview_window)
+
+    def restore_screen_ocr_preview_window(self):
+        if self.screen_ocr_preview_hidden:
+            self.screen_ocr_preview_hidden = False
+            self.show_and_raise()
+
+    @Slot(str)
+    def show_screen_ocr_preview(self, image):
+        self.restore_screen_ocr_preview_window()
+        if self.page_loaded:
+            self.web.page().runJavaScript('showLookupOcrPreview(' + json.dumps(image) + ')')
 
     def close_cloud_connections(self):
         for connection in self.cloud_connections.values():connection.close()
@@ -1426,7 +2209,7 @@ class FloatingDictionary(QWidget):
             self.stats_refresh_notice = future.result()
         except Exception:
             self.stats_refresh_notice = 'Refresh failed; existing stats were kept.'
-        if self.page_loaded:self.web.page().runJavaScript('resetAnkiInsights()')
+        if self.page_loaded:self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
         self.stats_notice_timer.start()
         self.refresh_reading_stats()
         # This completion is only reached from an explicit Refresh action, never
@@ -1464,7 +2247,8 @@ class FloatingDictionary(QWidget):
             try:payload={'data':future.result()}
             except Exception as error:
                 payload={'error':str(error) if isinstance(error,ValueError) else 'Cannot load Anki graphs. Check the connection and selected decks.'}
-            if self.page_loaded:self.web.page().runJavaScript('ankiInsightsLoaded('+json.dumps(request_id)+','+json.dumps(payload,ensure_ascii=False)+')')
+            if self.page_loaded:
+                self.bridge.stats_insights.emit(request_id, json.dumps(payload, ensure_ascii=False))
         if not self.anki_insights_jobs:self.anki_insights_poll.stop()
 
     def clear_stats_refresh_notice(self):
@@ -1473,8 +2257,9 @@ class FloatingDictionary(QWidget):
 
     def configure_stats_sources(self):
         self.stats_refresh_notice = ''
-        if self.page_loaded:self.web.page().runJavaScript('resetAnkiInsights()')
+        if self.page_loaded:self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
         values = self.source_settings.values
+        self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
         self.stats_store.set_preference('day_cutoff_hour',values['day']['cutoff_hour'])
         self.stats_store.set_preference('source_metrics',{name:{key:value for key,value in fields.items() if key.startswith('include_')} for name,fields in values.items()})
         self.stats_store.set_preference('anki_config_version', config_version(values['anki']))
@@ -1495,7 +2280,7 @@ class FloatingDictionary(QWidget):
             self.stats_decks_future = self.stats_import_pool.submit(available_decks, config)
             self.stats_decks_poll.start()
         except (ValueError, TypeError):
-            self.web.page().runJavaScript('statsDecksLoaded({error:"Invalid Anki settings."})')
+            self.web.page().runJavaScript('updateLookupViews("statsDecksLoaded",{error:"Invalid Anki settings."})')
 
     def finish_stats_decks(self):
         if not self.stats_decks_future or not self.stats_decks_future.done():
@@ -1506,7 +2291,7 @@ class FloatingDictionary(QWidget):
             payload = {'decks': future.result()}
         except Exception as error:
             payload = {'error': str(error) if isinstance(error, ValueError) else 'Cannot read Anki decks. Check the connection.'}
-        self.web.page().runJavaScript('statsDecksLoaded(' + json.dumps(payload) + ')')
+        self.web.page().runJavaScript('updateLookupViews("statsDecksLoaded",' + json.dumps(payload) + ')')
 
     def import_reading_stats(self):
         if not self.source_settings.values['files']['enabled']:
@@ -1537,7 +2322,7 @@ class FloatingDictionary(QWidget):
         future, self.stats_import_future = self.stats_import_future, None
         try:
             imported = future.result()
-            self.web.page().runJavaScript('window.statsImportNotice?.(' + json.dumps(f'Imported {imported} record' + ('' if imported == 1 else 's')) + ')')
+            self.web.page().runJavaScript('updateLookupViews("statsImportNotice",' + json.dumps(f'Imported {imported} record' + ('' if imported == 1 else 's')) + ')')
         except (OSError, ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, 'Import reading history', str(error))
         self.refresh_reading_stats()
@@ -1560,8 +2345,11 @@ class FloatingDictionary(QWidget):
 
     def popup_application_state(self, state):
         if state != Qt.ApplicationState.ApplicationActive:
-            if getattr(self,'page_loaded',False):self.web.page().runJavaScript('window.clearPopupScanKeys?.()')
-            self.hover_worker.cancel()
+            if getattr(self,'page_loaded',False):
+                self.web.page().runJavaScript('window.clearPopupScanKeys?.();updateLookupViews("dismissTransientPopups")')
+                self.hide_hover_popup()
+            if getattr(self,'color_dialog',None):
+                self.color_dialog.reject()
 
     def close_hover_if_outside(self):
         from PySide6.QtGui import QCursor
@@ -1569,15 +2357,39 @@ class FloatingDictionary(QWidget):
             self.hover_worker.cancel()
             self.hover_close_timer.stop()
 
+    @Slot(str, QPoint, str)
+    def scan_overlay_text(self, text, position, context):
+        if context not in self.screen_ocr.overlay_contexts:
+            return
+        self.overlay_context = context
+        self.hover_position = position
+        self.hover_close_timer.stop()
+        self.popup_requested = True
+        self.popup_user_position = False
+        candidates = [{'text': text[:size], 'length': size} for size in range(len(text), 0, -1)]
+        self.hover_worker.submit(json.dumps(candidates, ensure_ascii=False))
+
+    def detach_overlay_popup(self):
+        if self.overlay_context:
+            self.overlay_context = ''
+            self.screen_ocr.local_overlay.popup_closed()
+            if self.screen_ocr.overlay_started:
+                self.screen_ocr.set_popup_open(False)
+
     def hide_hover_popup(self, reset_scan=True):
+        self.detach_overlay_popup()
         if reset_scan and getattr(self,'page_loaded',False):self.web.page().runJavaScript('window.resetPopupScan?.()')
         self.popup_requested=False
         self.popup_user_position=False
         self.hover_close_timer.stop()
         self.hover_worker.cancel()
         self.character_worker.cancel()
+        self.popup_history.clear()
+        self.popup_markup = ''
         if self.hover_popup:
             self.hover_popup.hide()
+            if self.popup_ready:
+                self.bridge.popup_content.emit('', '', False, '')
 
     def global_popup_click(self,when):
         if not self.hover_popup or not self.hover_popup.isVisible():return
@@ -1603,7 +2415,8 @@ class FloatingDictionary(QWidget):
             if not future.done():pending.append((pane,token,future));continue
             try:markup=future.result()
             except Exception:markup='<p class="empty">Unable to load this entry.</p>'
-            self.web.page().runJavaScript('renderLookupDetail('+str(pane)+','+str(token)+','+json.dumps(markup)+')')
+            if self.page_loaded:
+                self.bridge.lookup_detail_ready.emit(pane, token, markup)
         self.detail_jobs=pending
         if not pending:self.detail_timer.stop()
 
@@ -1619,8 +2432,13 @@ class FloatingDictionary(QWidget):
 
     def show_hover_results(self, payload, entries, error):
         if error or not entries:
+            if self.overlay_context:
+                self.hide_hover_popup()
+                return
             self.hover_worker.cancel()
             return
+        if self.overlay_context and self.screen_ocr.overlay_started:
+            self.screen_ocr.set_popup_open(True)
         self.popup_history=[]
         pitches=self.selected_entry_metadata(entries)
         chunks=[]
@@ -1647,27 +2465,29 @@ class FloatingDictionary(QWidget):
             self.popup_channel=QWebChannel(self.hover_popup.page());self.popup_channel.registerObject('app',self.bridge)
             self.hover_popup.page().setWebChannel(self.popup_channel)
             self.popup_ready=False
-            self.hover_popup.loadFinished.connect(self.popup_page_ready)
-            self.hover_popup.setHtml((ROOT/'popup_page.html').read_text().replace('/* ENTRY_FONT_JS */',(ROOT/'entry_fonts.js').read_text()).replace('/* CHARACTER_LINKS_JS */',(ROOT/'character_links.js').read_text()).replace('</style>',(ROOT/'pitch_accent.css').read_text()+(ROOT/'entry_style.css').read_text()+'</style>',1),QUrl.fromLocalFile(str(ROOT)+'/'))
+            self._popup_style = None
+            markup = (ROOT/'popup_page.html').read_text().replace('/* ENTRY_FONT_JS */', entry_scripts())
+            scripts = '\n'.join((ROOT/file).read_text() for file in ('character_links.js', 'word_actions.js', 'theme_editor.js'))
+            styles = '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css'))
+            markup = markup.replace('/* CHARACTER_LINKS_JS */', scripts).replace('</style>', styles + '</style>', 1)
+            self.hover_popup.setHtml(markup, QUrl.fromLocalFile(str(ROOT)+'/'))
         else:
             self.update_popup_content()
 
-    def popup_page_ready(self, loaded):
-        self.popup_ready=loaded
-        if loaded:self.update_popup_content()
-
     def update_popup_appearance(self):
         if not self.hover_popup or not getattr(self,'popup_ready',False):return
-        values={key:value for key,value in self.settings.items() if key.startswith('font_')}
+        values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
         values['background_color']=self.popup_config.values['background_color']
         values['opacity']=self.popup_config.values['opacity']
         values.update(background_url=self.background_url(),background_show_popup=self.settings.get('background_show_popup',True),dictionary_image_blur=self.settings.get('dictionary_image_blur',0),dictionary_image_opacity=self.settings.get('dictionary_image_opacity',100),background_mirror_x=self.settings.get('background_mirror_x',False),background_mirror_y=self.settings.get('background_mirror_y',False))
-        self.hover_popup.page().runJavaScript('applyPopupAppearance('+json.dumps(values)+')')
+        if self._popup_style != values:
+            self._popup_style = values
+            self.bridge.popup_appearance.emit(json.dumps(values))
 
     def update_popup_content(self):
         if not self.popup_ready or not self.popup_requested:return
         self.update_popup_appearance()
-        self.hover_popup.page().runJavaScript('renderPopup('+json.dumps(self.popup_markup)+','+json.dumps(self.popup_title)+','+json.dumps(bool(self.popup_history))+')')
+        self.bridge.popup_content.emit(self.popup_markup, self.popup_title, bool(self.popup_history), self.overlay_context)
         screen=QApplication.screenAt(self.hover_position) or QApplication.primaryScreen();bounds=screen.availableGeometry()
         width=min(self.popup_config.values['popup_width'],bounds.width());height=min(self.popup_config.values['popup_height'],bounds.height())
         self.hover_popup.resize(width,height)
@@ -1717,14 +2537,13 @@ class FloatingDictionary(QWidget):
         self.grid_lookup_pool.shutdown(wait=False, cancel_futures=True)
 
     def display_search_results(self, query, entries, error, secondary=False, pane_id=None):
+        if not self.page_loaded:
+            return
         if pane_id is not None:
             if pane_id not in {cell for row in self.settings['lookup_grid'] for cell in row}:return
             expected = self.extra_queries.get(pane_id, '')
-            renderer = '(markup, expected)=>renderPaneResults('+str(pane_id)+',markup,expected)'
-            renderer = '('+renderer+')'
         else:
             expected=self.secondary_query if secondary else self.query
-            renderer='renderSecondaryResults' if secondary else 'renderResults'
         if query != expected:
             return
         history_pane=pane_id if pane_id is not None else 1 if secondary else 0
@@ -1732,7 +2551,7 @@ class FloatingDictionary(QWidget):
             self.history_requests.pop(history_pane,None)
             if entries and not error:self.search_history.add(query,entries[0][0])
         if error:
-            self.web.page().runJavaScript(renderer+'(' + json.dumps('<div class="empty">' + html.escape(error) + '</div>') + ',' + json.dumps(query) + ')')
+            self.bridge.lookup_results.emit(history_pane, '<div class="empty">' + html.escape(error) + '</div>', query)
             return
         if not entries:
             output = '<div class="empty">No matches in the enabled dictionaries.</div>' if query else ''
@@ -1740,13 +2559,7 @@ class FloatingDictionary(QWidget):
             pitches = self.selected_entry_metadata(entries)
             paths = dict(self.db.execute('SELECT id,path FROM dictionaries'))
             collapsed = set(self.popup_config.values['main_collapsed_paths'])
-            chunks = ['<div class="dictionary-nav-wrap"><nav class="dictionary-nav"><button class="dictionary-collapse-defaults" type="button">Collapse defaults…</button>']
-            seen = set()
-            for _, _, _, did, title in entries:
-                if did not in seen:
-                    chunks.append(f'<a href="#dict-{did}">{html.escape(title)}</a>')
-                    seen.add(did)
-            chunks.append('</nav><button class="dictionary-nav-toggle" type="button" aria-expanded="false" aria-label="Show all dictionaries" title="Show all dictionaries">↓</button></div>')
+            chunks = []
             current = None
             for term, reading, glossary, did, title in entries:
                 if did != current:
@@ -1755,7 +2568,7 @@ class FloatingDictionary(QWidget):
                     current = did
                     path = paths.get(did, '')
                     expanded = '' if path in collapsed else ' open'
-                    chunks.append(f'<details id="dict-{did}" class="dictionary" data-dictionary-path="{html.escape(path,quote=True)}"{expanded}><summary><h2>{html.escape(title)}</h2></summary>')
+                    chunks.append(f'<details id="dict-{did}" class="dictionary" data-dictionary-path="{html.escape(path,quote=True)}"{expanded}><summary><h2>{html.escape(title)}</h2></summary><button type="button" class="dictionary-collapse-rail" title="Collapse dictionary" aria-label="Collapse dictionary"></button>')
                 chunks.append('<article class="entry">')
                 chunks.append(f'<h3 data-headword="{html.escape(term,quote=True)}">{headword_markup(term)}</h3>')
                 if reading:
@@ -1769,7 +2582,7 @@ class FloatingDictionary(QWidget):
                 chunks.append('</article>')
             chunks.append('</details>')
             output = ''.join(chunks)
-        self.web.page().runJavaScript(renderer+'(' + json.dumps(output, ensure_ascii=False) + ',' + json.dumps(query, ensure_ascii=False) + ')')
+        self.bridge.lookup_results.emit(history_pane, output, query)
 
     def css_preview_markup(self):
         entries = search_entries(self.db, '読む')
@@ -1847,34 +2660,46 @@ class FloatingDictionary(QWidget):
             self.dictionary_overlay.hide()
             self.web.show()
             self.web.page().runJavaScript("document.querySelector('.panel').classList.remove('dictionary-manager-open')")
-        self.web.page().runJavaScript('showSettings(' + json.dumps(self.settings) + ')')
+        self.web.page().runJavaScript('openAppearanceSettings(' + json.dumps(self.settings) + ')')
 
-    def preview_color(self, scope, value):
-        if scope=='avatar':
+    def preview_color(self, scope, value, opacity=None):
+        if scope.startswith('entry:') and scope[6:] in ENTRY_COLOR_PARTS:
+            if not re.fullmatch(r'#[0-9a-fA-F]{6}',value):return
+            self.settings['entry_color_'+scope[6:]]=value
+            self.update_popup_appearance()
+        elif scope=='avatar':
             self.settings['avatar_background_color']=value
-            if value and not self.settings['avatar_background_opacity']:self.settings['avatar_background_opacity']=100
+            opacity = (self.settings['avatar_background_opacity'] or 50) if opacity is None else opacity
+            self.settings['avatar_background_opacity'] = opacity
             self.avatar.update()
         elif not re.fullmatch(r'#[0-9a-fA-F]{6}', value):return
+        elif scope == 'text':
+            self.settings['custom_text_color']=value
+            self.settings['text_color_mode']='custom'
         elif scope == 'dictionary':
             self.settings['panel_color'] = value
+            opacity = (self.settings['panel_darkness'] or 50) if opacity is None else opacity
+            self.settings['panel_darkness'] = opacity
             if getattr(self, 'manager_background', None):self.update_manager_background_color()
         else:
             self.popup_config.values['background_color'] = value
             self.update_popup_appearance()
-        self.web.page().runJavaScript('applyColorPreview('+json.dumps(scope)+','+json.dumps(value)+')')
+        self.web.page().runJavaScript('updateLookupViews("applyColorPreview",'+json.dumps(scope)+','+json.dumps(value)+','+json.dumps(opacity)+')')
 
     def choose_color(self, scope):
-        if scope not in ('dictionary', 'popup','avatar'):return
+        if scope not in ('dictionary', 'popup','avatar','text') and scope not in {'entry:'+part for part in ENTRY_COLOR_PARTS}:return
         if self.color_dialog:
             if self.color_dialog_scope == scope:
                 self.color_dialog.raise_();self.color_dialog.activateWindow();return
             self.color_dialog.reject()
-        original = self.settings['avatar_background_color'] if scope=='avatar' else self.settings['panel_color'] if scope == 'dictionary' else self.popup_config.values['background_color']
-        original_opacity=self.settings['avatar_background_opacity']
+        original_mode=self.settings['text_color_mode']
+        original = self.settings['entry_color_'+scope[6:]] if scope.startswith('entry:') else self.settings['custom_text_color'] if scope=='text' else self.settings['avatar_background_color'] if scope=='avatar' else self.settings['panel_color'] if scope == 'dictionary' else self.popup_config.values['background_color']
+        opacity_key = {'avatar': 'avatar_background_opacity', 'dictionary': 'panel_darkness'}.get(scope)
+        original_opacity = self.settings.get(opacity_key)
         dialog = QColorDialog(QColor(original or '#000000'), self)
         dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
         dialog.setWindowModality(Qt.WindowModality.NonModal)
-        dialog.setWindowTitle('Avatar background color' if scope=='avatar' else 'Dictionary background color' if scope == 'dictionary' else 'Popup background color')
+        dialog.setWindowTitle(scope[6:].capitalize()+' color' if scope.startswith('entry:') else 'Text color' if scope=='text' else 'Avatar background color' if scope=='avatar' else 'Dictionary background color' if scope == 'dictionary' else 'Popup background color')
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.color_dialog, self.color_dialog_scope = dialog, scope
         preview = QTimer(dialog);preview.setSingleShot(True);preview.setInterval(16)
@@ -1883,19 +2708,23 @@ class FloatingDictionary(QWidget):
         def finished(result):
             preview.stop()
             value = dialog.currentColor().name() if result == QDialog.DialogCode.Accepted else original
-            self.preview_color(scope, value)
-            if scope == 'dictionary':self.update_preference('panel_color', value)
+            self.preview_color(scope, value, original_opacity if result != QDialog.DialogCode.Accepted else None)
+            if scope.startswith('entry:'):
+                self.update_preference('entry_color_'+scope[6:],value)
+            elif scope=='text':
+                self.settings['text_color_mode']=original_mode if result!=QDialog.DialogCode.Accepted else 'custom'
+                self.update_preference('custom_text_color',value)
+            elif scope == 'dictionary':self.update_preference('panel_color', value)
             elif scope=='avatar':
-                if result!=QDialog.DialogCode.Accepted:self.settings['avatar_background_opacity']=original_opacity
                 self.update_preference('avatar_background_color',value)
             else:
                 self.popup_config.update('background_color', value)
-                self.web.page().runJavaScript('setPopupPreferences('+json.dumps(self.popup_config.values)+')')
+                self.web.page().runJavaScript('updateLookupViews("setPopupPreferences",'+json.dumps(self.popup_config.values)+')')
             self.color_dialog = None;self.color_dialog_scope = None
-            self.web.page().runJavaScript('endColorPreview()')
+            self.web.page().runJavaScript('updateLookupViews("endColorPreview")')
             self.last_active = None;self.sync_focus()
         dialog.finished.connect(finished)
-        self.web.page().runJavaScript('beginColorPreview()')
+        self.web.page().runJavaScript('updateLookupViews("beginColorPreview")')
         dialog.show()
 
     def edit_image(self,path,kind,keep_folder=False):
@@ -1935,6 +2764,126 @@ class FloatingDictionary(QWidget):
             if folder and (was_cycling or keep_folder) and not self.settings.get('avatar_hidden' if kind=='avatar' else 'background_hidden',False):
                 timer.start(self.settings['avatar_seconds' if kind=='avatar' else 'background_seconds']*1000)
             self.image_editor=None;editor.deleteLater();self.last_active=None;QTimer.singleShot(0,self.sync_focus)
+
+    def edit_navbar_icon(self, identifier, action_icons, replace_image=False):
+        if self.image_editor:
+            self.image_editor.raise_()
+            return {}
+        directory = CONFIG_DIR / 'navbar-icons'
+        previous = self.settings['navbar_layout']
+        if identifier:
+            icon = previous['icons'].get(identifier)
+            if not icon:
+                return {}
+            path = str(directory / icon['file'])
+        else:
+            identifier = 'navbar-icon-' + uuid4().hex
+            icon = {}
+        if replace_image or not icon:
+            path, _ = QFileDialog.getOpenFileName(self, 'Choose navbar icon', '',
+                'Images (*.png *.webp *.jpg *.jpeg *.gif *.bmp *.avif *.svg)')
+            if not path:
+                return {}
+        try:
+            editor = ImageEditDialog(path, {**self.settings, 'navbar-icon_auto_mirror_sides': icon.get('mirror', False)},
+                                     'navbar-icon', self)
+        except ValueError as error:
+            QMessageBox.information(self, 'Edit navbar icon', str(error))
+            return {}
+        action = QComboBox(editor)
+        action.addItem('Image only', '')
+        if icon.get('action') == 'command':
+            action.addItem('Run command', 'command')
+        for key, title in NAVBAR_ACTIONS.items():
+            symbol = action_icons.get(key) if isinstance(action_icons, dict) else None
+            if not isinstance(symbol, str) or len(symbol) > 4096:
+                action.addItem(title, key)
+                continue
+            pixmap = QPixmap(20, 20)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pixmap)
+            if symbol.startswith('<svg'):
+                renderer = QSvgRenderer(QByteArray(symbol.replace('currentColor', '#aeb8c6').encode()))
+                renderer.render(painter)
+            else:
+                painter.setPen(QColor('#aeb8c6'))
+                painter.drawText(pixmap.rect(), Qt.AlignmentFlag.AlignCenter, symbol)
+            painter.end()
+            action.addItem(QIcon(pixmap), title, key)
+        action.setCurrentIndex(max(0, action.findData(icon.get('action', ''))))
+        action.setAccessibleName('Navbar action')
+        row = QHBoxLayout()
+        row.addWidget(QLabel('Action', editor))
+        row.addWidget(action, 1)
+        editor.layout().insertLayout(editor.layout().count() - 2, row)
+        self.image_editor = editor
+        try:
+            while editor.exec() == QDialog.DialogCode.Accepted:
+                try:
+                    directory.mkdir(parents=True, exist_ok=True)
+                except OSError:
+                    editor.notice.setText('Could not open the navbar icon folder.')
+                    continue
+                filename = uuid4().hex + '.png'
+                target = directory / filename
+                image = editor.canvas.image.copy(editor.crop_rect())
+                size = QSize(editor.output_width.value(), editor.output_height.value())
+                if max(size.width(), size.height()) > 96:
+                    size.scale(QSize(96, 96), Qt.AspectRatioMode.KeepAspectRatio)
+                size = size.expandedTo(QSize(1, 1))
+                image = image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+                output = QSaveFile(str(target))
+                if not output.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(output, 'PNG') or not output.commit():
+                    editor.notice.setText('Could not save the navbar icon.')
+                    continue
+                layout = copy.deepcopy(previous)
+                layout['icons'][identifier] = {'file': filename, 'action': action.currentData(),
+                                               'mirror': editor.auto_sides.isChecked(), 'flipped': icon.get('flipped', False)}
+                self.settings['navbar_layout'] = navbar_layout(layout)
+                try:
+                    self.save_preferences()
+                except OSError:
+                    self.settings['navbar_layout'] = previous
+                    target.unlink(missing_ok=True)
+                    editor.notice.setText('Could not save the navbar layout.')
+                    continue
+                if icon:
+                    (directory / icon['file']).unlink(missing_ok=True)
+                return self.settings['navbar_layout']
+        finally:
+            self.image_editor = None
+            editor.deleteLater()
+            self.last_active = None
+            QTimer.singleShot(0, self.sync_focus)
+        return {}
+
+    def apply_preset_values(self,values):
+        values=dict(values)
+        for key in ('avatar','background_image'):
+            if values.get(key) and not Path(values[key]).is_file():values.pop(key)
+        for key in ('avatar_folder','background_folder'):
+            if values.get(key) and not Path(values[key]).is_dir():values.pop(key)
+        self.settings.update(values)
+        order_key='entry_order_vertical' if self.settings['vertical_entries'] else 'entry_order_horizontal'
+        if 'entry_order' in values and not any(key in values for key in ('entry_order_horizontal','entry_order_vertical')):
+            self.settings[order_key]=normalize_entry_order(values['entry_order'])
+        self.settings['entry_order']=list(self.settings[order_key])
+        if any(key.startswith('avatar') for key in values):
+            self.avatar_timer.stop()
+            if not self.settings['avatar_hidden'] and self.settings['avatar'] and Path(self.settings['avatar']).is_file():self.avatar.set_image(self.settings['avatar'])
+            else:self.avatar.clear_image()
+            self.avatar.setVisible(self.settings['avatar_enabled']);self.avatar.scale_image();self.configure_avatar_rotation()
+            self.apply_side();self.restore_splitter_ratio()
+        if any(key.startswith(('background','dictionary_','panel_')) for key in values):
+            self.background_timer.stop()
+            self.background_files=self.media_catalog.files(self.settings['background_folder']) if self.settings['background_folder'] else []
+            self.order_background_files();self.background_index=-1
+            if self.background_files and not self.settings['background_hidden']:self.background_timer.start(self.settings['background_seconds']*1000)
+            self.web.page().runJavaScript('setPaneBackground('+json.dumps(self.background_url())+')')
+            if getattr(self,'manager_background',None):
+                self.manager_background.set_image(self.settings['background_image'],self.settings['background_crossfade'],min(self.settings['background_fade_ms'],self.settings['background_seconds']*1000))
+                self.update_manager_background_color()
+        self.apply_background_blur();self.update_avatar_fade()
 
     def configure_avatar_rotation(self):
         self.avatar_timer.stop()
@@ -1976,30 +2925,118 @@ class FloatingDictionary(QWidget):
         self.avatar.set_image(self.settings['avatar'])
         self.avatar.update()
 
+    def navbar_commands(self):
+        try:
+            commands = json.loads((CONFIG_DIR / 'navbar-commands.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+        return commands if isinstance(commands, dict) else {}
+
+    def configure_navbar_command(self, identifier):
+        if identifier not in self.settings['navbar_layout']['icons']:
+            return False
+        commands = self.navbar_commands()
+        previous = commands.get(identifier, '')
+        command, accepted = QInputDialog.getMultiLineText(self, 'Navbar command', 'Shell command',
+                                                          previous if isinstance(previous, str) else '')
+        if not accepted or not command.strip():
+            return False
+        commands[identifier] = command.strip()
+        output = QSaveFile(str(CONFIG_DIR / 'navbar-commands.json'))
+        data = json.dumps(commands, ensure_ascii=False).encode()
+        if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+            QMessageBox.warning(self, 'Navbar command', 'Could not save the command.')
+            return False
+        return True
+
+    def run_navbar_command(self, identifier):
+        icon = self.settings['navbar_layout']['icons'].get(identifier)
+        if not icon or icon['action'] != 'command':
+            return
+        command = self.navbar_commands().get(identifier)
+        if not isinstance(command, str) or not command.strip():
+            return
+        shell = os.environ.get('COMSPEC', 'cmd.exe') if os.name == 'nt' else '/bin/sh'
+        arguments = ['/d', '/c', command] if os.name == 'nt' else ['-c', command]
+        started, _ = QProcess.startDetached(shell, arguments, str(Path.home()))
+        if not started:
+            QMessageBox.warning(self, 'Navbar command', 'Could not start the shell.')
+
     def update_preference(self, key, value,keep_folder=False):
+        if key == 'navbar_layout':
+            previous = self.settings[key]['icons']
+            self.settings[key] = navbar_layout(value)
+            self.save_preferences()
+            for identifier in previous.keys() - self.settings[key]['icons'].keys():
+                (CONFIG_DIR / 'navbar-icons' / previous[identifier]['file']).unlink(missing_ok=True)
+            return
         allowed = {'avatar_crossfade', 'avatar_fade_ms', 'background_crossfade', 'background_fade_ms', 'background_order', 'background_seconds', 'avatar_folder', 'avatar_seconds', 'avatar_order', 'avatar', 'avatar_vertical_position', 'avatar_right', 'search_as_you_type', 'navbar_auto_hide', 'lookup_split', 'lookup_ratio', 'avatar_enabled', 'avatar_hidden', 'background_hidden', 'font_headword', 'font_reading', 'font_definition', 'font_example', 'font_frequency', 'font_pitch',
             'blur_px', 'avatar_blur', 'panel_darkness', 'panel_color', 'text_color_mode', 'avatar_background_opacity',
             'auto_fade', 'fade_avatar', 'fade_delay_ms',
-            'fade_in_ms', 'fade_out_ms'}
-        allowed.update(('font_family','lookup_grid','lookup_column_weights','lookup_row_weights'))
+            'fade_in_ms', 'fade_out_ms','avatar_reveal_hover','avatar_reveal_click'}
+        if key == 'avatar_reveal_click' and value not in ('off','click','double'):return
+        if key == 'avatar_reveal_hover':value=bool(value)
+        allowed.update(('font_family','lookup_grid','lookup_pane_views','lookup_slot_views','lookup_column_weights','lookup_row_weights'))
         allowed.update(('avatar_fill_pane','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','background_auto_mirror_sides','background_auto_mirror_vertical'))
-        allowed.update(('dictionary_image_blur','dictionary_image_opacity','avatar_image_blur','avatar_background_color','avatar_corner_radius','dictionary_corner_radius','avatar_corner_mode','dictionary_corner_mode'))
+        allowed.update('entry_'+kind+'_'+part for kind in ('color','override') for part in ENTRY_COLOR_PARTS)
+        if key.startswith('entry_color_') and not re.fullmatch(r'#[0-9a-fA-F]{6}',str(value)):return
+        if key.startswith('entry_override_'):value=bool(value)
+        allowed.update(('avatar_offset_x','avatar_offset_y'))
+        if key in ('avatar_offset_x','avatar_offset_y'):value=max(-100,min(100,int(value)));self.avatar.scale_image()
+        allowed.update(('entry_position_horizontal','entry_position_vertical'))
+        if key in ('entry_position_horizontal','entry_position_vertical'):value=max(0,min(100,float(value)))
+        allowed.add('entry_column_characters')
+        if key=='entry_column_characters':value=max(4,min(80,int(value)))
+        allowed.add('vertical_entries')
+        if key=='vertical_entries':
+            value=bool(value);self.settings['entry_order']=list(self.settings['entry_order_vertical' if value else 'entry_order_horizontal'])
+        allowed.add('entry_order')
+        if key=='entry_order' and (not isinstance(value,list) or len(value)!=6 or not all(isinstance(part,str) for part in value) or set(value)!={'headword','reading','frequency','pitch','definition','example'}):return
+        if key=='entry_order':self.settings['entry_order_vertical' if self.settings['vertical_entries'] else 'entry_order_horizontal']=list(value)
+        allowed.add('custom_text_color')
+        if key=='custom_text_color' and not re.fullmatch(r'#[0-9a-fA-F]{6}',str(value)):return
+        allowed.update(('dictionary_image_blur','dictionary_image_opacity','avatar_image_opacity','avatar_image_blur','avatar_background_color','avatar_corner_radius','dictionary_corner_radius','avatar_corner_mode','dictionary_corner_mode'))
         allowed.add('background_hidden')
         allowed.update('background_show_'+pane for pane in ('dictionary','popup','stats','translation','settings'))
         if key not in allowed:
             return
         if key in ('dictionary_image_blur','avatar_image_blur'):value=max(0,min(40,int(value)))
-        if key=='dictionary_image_opacity':value=max(0,min(100,int(value)))
+        if key in ('dictionary_image_opacity','avatar_image_opacity'):value=max(0,min(100,int(value)))
         if key in ('avatar_corner_radius','dictionary_corner_radius'):value=max(0,min(120,int(value)))
-        if key in ('avatar_corner_mode','dictionary_corner_mode') and value not in ('all','top','bottom','left','right','sides','none'):return
+        if key in ('avatar_corner_mode','dictionary_corner_mode') and value not in ('all','top','bottom','left','right','sides','none') and not re.fullmatch(r'corners:[01]{4}',str(value)):return
         if key=='avatar_background_color' and not re.fullmatch(r'(?:#[0-9a-fA-F]{6})?',str(value)):return
-        if key == 'text_color_mode' and value not in ('automatic','black','white'):return
-        if key == 'lookup_grid' and not valid_grid(value):return
+        if key == 'text_color_mode' and value not in ('automatic','black','white','custom'):return
+        if key == 'lookup_grid':
+            grid = value.get('grid') if isinstance(value, dict) else value
+            if not valid_grid(grid):
+                return
+            if isinstance(value, dict):
+                self.settings['lookup_pane_views'] = pane_views(value.get('views'), grid)
+                if 'columns' in value:
+                    self.settings['lookup_column_weights'] = weights(value['columns'], len(grid[0]))
+                if 'rows' in value:
+                    self.settings['lookup_row_weights'] = weights(value['rows'], len(grid))
+            value = grid
+        if key == 'lookup_pane_views':
+            value = pane_views(value, self.settings['lookup_grid'])
+            self.settings[key] = value
+            self.save_preferences()
+            return
+        if key == 'lookup_slot_views':
+            views = slot_views(value.get('views')) if isinstance(value, dict) and 'views' in value else slot_views(value)
+            sizes = value.get('sizes') if isinstance(value, dict) and 'views' in value else self.settings['lookup_slot_sizes']
+            self.settings[key] = views
+            self.settings['lookup_slot_sizes'] = slot_sizes(sizes, views)
+            if isinstance(value, dict) and 'queries' in value:
+                self.settings['lookup_slot_queries'] = slot_queries(value['queries'])
+            self.save_preferences()
+            return
         if key == 'font_family' and (not isinstance(value, str) or value not in {
                 '', *(family for group in font_choices() for family in group['families'])}):
             return
         if key in ('avatar_fade_ms', 'background_fade_ms'):
-            value = max(50, min(10000, int(value)))
+            value = max(0, min(10000, int(value)))
+            self.settings[key.replace('_fade_ms','_crossfade')] = value > 0
         if key in {'avatar_seconds', 'background_seconds'}:
             value = max(1, min(86400, int(value)))
         if key in {'avatar_order', 'background_order'} and value not in ('default', 'reverse', 'random'):
@@ -2022,7 +3059,7 @@ class FloatingDictionary(QWidget):
                 self.avatar_timer.stop()
         if key=='avatar_folder' and value:self.settings['avatar_hidden']=False
         self.settings[key] = value
-        if key in ('avatar_fill_pane','avatar_image_blur'):self.avatar.scale_image()
+        if key in ('avatar_fill_pane','avatar_image_blur','avatar_image_opacity'):self.avatar.scale_image()
         if key in ('dictionary_image_blur','dictionary_image_opacity','dictionary_corner_radius','dictionary_corner_mode') and getattr(self,'manager_background',None):self.update_manager_background_color()
         if key == 'lookup_grid':
             self.settings.update(layout_settings(self.settings))
@@ -2033,11 +3070,16 @@ class FloatingDictionary(QWidget):
             if 1 not in active:self.secondary_worker.cancel()
         if key == 'lookup_split':
             self.settings['lookup_grid'] = [[0,1]] if value else [[0]]
-            self.settings.update(layout_settings(self.settings))
+            layout = layout_settings(self.settings)
+            self.settings.update(layout)
             if not value:self.cancel_additional_lookups()
+            self.web.page().runJavaScript('Object.assign(motion,' + json.dumps(layout) + ');applyLookupLayout()')
         if key in ('lookup_column_weights','lookup_row_weights'):
             count=len(self.settings['lookup_grid'][0]) if key=='lookup_column_weights' else len(self.settings['lookup_grid'])
             self.settings[key]=weights(value,count)
+        if key in ('lookup_grid','lookup_column_weights','lookup_row_weights'):
+            self.save_preferences()
+            return
         if key=='avatar_hidden' or (key=='avatar_folder' and not value):
             hidden=bool(value) if key=='avatar_hidden' else True
             self.settings['avatar_hidden']=hidden
@@ -2051,15 +3093,18 @@ class FloatingDictionary(QWidget):
 
         if key=='auto_fade' and not value:self.update_panel_input_mask(True)
         if key=='avatar_enabled':
-            self.avatar.setVisible(bool(value))
+            self.animate_side_pane(bool(value))
             if not value:self._panel_input_masked=False;self.windowHandle().setMask(QRegion()) if self.windowHandle() else None
-            QTimer.singleShot(0,self.restore_splitter_ratio)
+            self.update_avatar_fade()
+            self.save_preferences()
+            self.web.page().runJavaScript(f'motion.avatar_enabled={json.dumps(bool(value))};updateSidePaneButton()')
+            return
         if key.startswith('font_') and key != 'font_family':value=max(8,min(72,int(value)));self.settings[key]=value
         if key == 'lookup_ratio':value=max(.15,min(.85,float(value)));self.settings[key]=value
         if key == 'lookup_split' and not value:self.cancel_additional_lookups()
-        if key == 'avatar_crossfade' and not value:
+        if key in ('avatar_crossfade', 'avatar_fade_ms') and not value:
             self.avatar.finish_avatar_transition()
-        if key == 'background_crossfade' and not value and getattr(self, 'manager_background', None):
+        if key in ('background_crossfade', 'background_fade_ms') and not value and getattr(self, 'manager_background', None):
             self.manager_background.finish_transition()
         if key in ('panel_darkness','panel_color') and getattr(self,'manager_background',None):
             self.update_manager_background_color()
@@ -2121,6 +3166,28 @@ class FloatingDictionary(QWidget):
             self.update_resize_edges()
 
     def eventFilter(self, watched, event):
+        if watched in (getattr(self, 'avatar', None), getattr(self, 'web', None)) and isinstance(event, QKeyEvent) and event.type() == QEvent.Type.KeyPress:
+            modifiers = event.modifiers()
+            paste_modifier = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
+            blocked_modifiers = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.AltModifier
+            if (event.key() == Qt.Key.Key_V and modifiers & paste_modifier
+                    and not modifiers & blocked_modifiers):
+                image_bytes = self.clipboard_image_bytes()
+                if image_bytes:
+                    self.start_image_ocr(image_bytes)
+                    event.accept()
+                    return True
+        if watched in (getattr(self, 'avatar', None), getattr(self, 'web', None)):
+            if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove):
+                if self.mime_may_contain_image(event.mimeData()):
+                    event.acceptProposedAction()
+                    return True
+            elif event.type() == QEvent.Type.Drop:
+                image_bytes = self.image_bytes_from_mime(event.mimeData())
+                if image_bytes:
+                    event.acceptProposedAction()
+                    self.start_image_ocr(image_bytes)
+                    return True
         popup=getattr(self,'hover_popup',None)
         if event.type()==QEvent.Type.MouseButtonPress and popup and popup.isVisible():
             if not popup.geometry().contains(event.globalPosition().toPoint()):
@@ -2170,31 +3237,63 @@ class FloatingDictionary(QWidget):
         self.dictionary_overlay.setStyleSheet(css+f'\nQWidget#dictionaryOverlay {{ background-color: rgba({color.red()},{color.green()},{color.blue()},{alpha}); border-radius: 23px; }}')
 
     def dictionary_payload(self):
+        return json.dumps(self.dictionary_catalog(),ensure_ascii=False)
+
+    def dictionary_catalog(self):
         dictionaries=metadata_sources(self.db)
         states={did:(bool(enabled),count) for did,enabled,count in self.db.execute('SELECT id,enabled,count FROM dictionaries')}
         for row in dictionaries:row.update(enabled=states[row['id']][0],count=states[row['id']][1])
-        return json.dumps(dictionaries,ensure_ascii=False)
+        return dictionaries
+
+    def dictionary_settings_view(self):
+        catalog = self.dictionary_catalog()
+        group_state = self.dictionary_groups.summary(dictionary_snapshot(catalog, self.popup_config.values))
+        return [self.popup_config.values, catalog, self.manager.statusBar().currentMessage(), group_state]
+
+    def publish_dictionary_group_state(self, error=''):
+        snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
+        state = self.dictionary_groups.summary(snapshot)
+        self.web.page().runJavaScript('updateLookupViews("updateDictionaryGroupControls",'
+                                      +json.dumps(state)+','+json.dumps(error)+')')
 
     def refresh_dictionary_settings(self,*_):
         if self.page_loaded:
-            self.web.page().runJavaScript('updateDictionarySettings('+json.dumps(self.popup_config.values)+','+self.dictionary_payload()+','+json.dumps(self.manager.statusBar().currentMessage())+')')
+            args = ','.join(json.dumps(value) for value in self.dictionary_settings_view())
+            self.web.page().runJavaScript('updateLookupViews("updateDictionarySettings",'+args+')')
 
-    def open_manager(self):
-        self.hover_worker.cancel();self.lookup_worker.cancel()
+    def ensure_dictionary_manager(self):
         if self.manager is None:
             self.manager=DictionaryManager()
         if not getattr(self,'manager_web_connected',False):
             self.manager.statusBar().messageChanged.connect(self.refresh_dictionary_settings)
             self.manager_web_connected=True
+
+    def open_manager(self):
+        self.hover_worker.cancel();self.lookup_worker.cancel()
+        self.ensure_dictionary_manager()
         if getattr(self,'dictionary_overlay',None):self.close_dictionary_manager()
-        self.web.page().runJavaScript('showDictionarySettings('+json.dumps(self.popup_config.values)+','+self.dictionary_payload()+')')
+        args = ','.join(json.dumps(value) for value in self.dictionary_settings_view())
+        self.web.page().runJavaScript('showDictionarySettings('+args+')')
 
     def dictionary_action(self,action,data):
         if action=='add':
             paths,_=QFileDialog.getOpenFileNames(self,'Add dictionaries','','ZIP archives (*.zip)')
             self.manager.import_paths([Path(path) for path in paths]);return
         if self.manager.import_thread is not None and self.manager.import_thread.isRunning():return
-        if action=='toggle':
+        if action in ('group_select', 'group_save', 'group_overwrite'):
+            snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
+            try:
+                if action == 'group_select':
+                    self.dictionary_groups.apply(data, snapshot, self.popup_config)
+                else:
+                    self.dictionary_groups.save(data, snapshot, overwrite=action == 'group_overwrite')
+                    self.publish_dictionary_group_state()
+                    return
+            except (OSError, ValueError, sqlite3.Error) as error:
+                self.publish_dictionary_group_state(str(error))
+                return
+            self.web.page().runJavaScript('updateLookupViews("setPopupPreferences",'+json.dumps(self.popup_config.values)+')')
+        elif action=='toggle':
             with self.db:self.db.execute('UPDATE dictionaries SET enabled=? WHERE id=?',(int(bool(data['enabled'])),int(data['id'])))
         elif action=='all':
             with self.db:self.db.execute('UPDATE dictionaries SET enabled=? WHERE has_frequency=0 AND has_pitch=0 AND has_kanji=0 AND has_kanji_frequency=0',(int(bool(data)),))
@@ -2295,13 +3394,141 @@ class FloatingDictionary(QWidget):
         self.dictionary_fade.setEndValue(1.0)
         self.dictionary_fade.start()
 
+    @staticmethod
+    def qimage_png_bytes(image):
+        if isinstance(image, QPixmap):
+            image = image.toImage()
+        if not isinstance(image, QImage) or image.isNull():
+            return None
+        data = QByteArray()
+        buffer = QBuffer(data)
+        if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+            return None
+        saved = image.save(buffer, 'PNG')
+        buffer.close()
+        return bytes(data) if saved else None
+
+    @staticmethod
+    def mime_may_contain_image(mime):
+        if mime.hasImage():
+            return True
+        image_extensions = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
+        return any(url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in image_extensions
+                   for url in mime.urls())
+
+    @classmethod
+    def image_bytes_from_mime(cls, mime):
+        if mime.hasImage():
+            payload = cls.qimage_png_bytes(mime.imageData())
+            if payload:
+                return payload
+        image_extensions = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
+        for url in mime.urls():
+            if not url.isLocalFile():
+                continue
+            path = Path(url.toLocalFile())
+            if path.suffix.lower() not in image_extensions:
+                continue
+            try:
+                if path.stat().st_size <= 32 * 1024 * 1024:
+                    return path.read_bytes()
+            except OSError:
+                continue
+        return None
+
+    def clipboard_image_bytes(self):
+        clipboard = QApplication.clipboard()
+        mime = clipboard.mimeData()
+        if mime and mime.hasImage():
+            payload = self.image_bytes_from_mime(mime)
+            if payload:
+                return payload
+        return self.qimage_png_bytes(clipboard.image())
+
+    def handle_ocr_data_url(self, image_data):
+        try:
+            header, separator, encoded = image_data.partition(',')
+            if not separator or not header.startswith('data:image/') or ';base64' not in header:
+                raise ValueError('The dropped item is not an image.')
+            payload = base64.b64decode(encoded, validate=True)
+        except (ValueError, base64.binascii.Error):
+            self.show_ocr_status('Could not read the dropped image.')
+            return
+        self.start_image_ocr(payload)
+
+    def start_image_ocr(self, image_bytes):
+        if self.ocr_busy:
+            self.show_ocr_status('OCR is already processing an image.')
+            return
+        if not image_bytes:
+            self.show_ocr_status('Could not read the image.')
+            return
+        self.ocr_busy = True
+        self.show_ocr_status('Reading image…')
+        self.image_ocr.run(image_bytes)
+
+    @Slot(str)
+    def show_ocr_status(self, message):
+        if getattr(self, 'page_loaded', False):
+            self.web.page().runJavaScript('setOcrStatus(' + json.dumps(message, ensure_ascii=False) + ')')
+
+    @Slot(object, str)
+    def finish_image_ocr(self, result, error):
+        self.ocr_busy = False
+        if not getattr(self, 'page_loaded', False):
+            return
+        text = ' '.join(line['text'] for line in result['data']) if not error else ''
+        if error:
+            self.web.page().runJavaScript('setOcrStatus(' + json.dumps('OCR failed: ' + error, ensure_ascii=False) + ', 8000)')
+        elif text.strip():
+            self.web.page().runJavaScript('applyOcrSearchText(' + json.dumps(text, ensure_ascii=False) + ')')
+        else:
+            self.web.page().runJavaScript('setOcrStatus("No text was recognized.", 5000)')
+
     def closeEvent(self, event):
-        if self.quitting:
+        if self.quitting or not QSystemTrayIcon.isSystemTrayAvailable():
+            self.save_window_state()
             super().closeEvent(event)
+            QApplication.instance().quit()
         else:
             self.save_window_state()
+            self.closed_view = {}
+            if self.page_loaded:
+                self.web.page().runJavaScript(
+                    "(() => { const area = document.getElementById('inline-settings');"
+                    "const manga=area?.dataset.page==='screen-ocr'&&screenOcrTab==='ocr'&&captureSection==='manga';"
+                    "return JSON.stringify({query:query.value, view:(manga?'manga-ocr':area?.dataset.page) ||"
+                    "(document.getElementById('reading-stats') ? 'stats' : area ? 'settings' : '')}); })()",
+                    self.remember_closed_view,
+                )
             self.hide()
+            self.renderer_idle.start()
             event.ignore()
+
+    def remember_closed_view(self, encoded):
+        if not self.isVisible() and isinstance(encoded, str):
+            self.closed_view = json.loads(encoded)
+
+
+def entry_scripts():
+    return '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
+                     ('renderer_memory.js', 'entry_fonts.js'))
+
+
+def initialize_webengine():
+    """Enable optional idle collection for our local WebEngine views only."""
+    key = 'QTWEBENGINE_CHROMIUM_FLAGS'
+    original = os.environ.get(key)
+    if '--js-flags' in (original or '') or os.environ.get('UKIJITEN_IDLE_GC') == '0':
+        return
+    try:
+        os.environ[key] = ((original or '') + ' --js-flags=--expose-gc-as=ukijitenCollect').strip()
+        QWebEngineProfile.defaultProfile()
+    finally:
+        if original is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = original
 
 
 def main(argv=None):
@@ -2313,6 +3540,7 @@ def main(argv=None):
     prompt = '--popup' in args
     if send_to_instance('', prompt=prompt):
         return 0
+    initialize_webengine()
     window = FloatingDictionary('')
     window.lookup_prompt_requested = prompt
     window.show()

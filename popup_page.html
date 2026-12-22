@@ -15,8 +15,24 @@ function applyPopupAppearance(values){
   background.style.transform='scale('+(values.background_mirror_x?-1:1)+','+(values.background_mirror_y?-1:1)+')';
   applyEntryFonts(values);
 }
-let app=null;new QWebChannel(qt.webChannelTransport,c=>app=c.objects.app);
-function renderPopup(markup,title='Dictionary lookup',canBack=false){document.getElementById('content').innerHTML=markup;document.getElementById('content').scrollTop=0;document.getElementById('popup-title').textContent=title;document.getElementById('popup-back').hidden=!canBack;}
+let app = null;
+new QWebChannel(qt.webChannelTransport, channel => {
+  app = channel.objects.app;
+  app.popup_content.connect(renderPopup);
+  app.popup_appearance.connect(raw => applyPopupAppearance(JSON.parse(raw)));
+  connectThemes(true);
+  app.popup_connected();
+});
+function renderPopup(markup,title='Dictionary lookup',canBack=false,context=''){
+  const content=document.getElementById('content');
+  content.dataset.miningContext = context;
+  if (content.childElementCount) retireView();
+  content.innerHTML=markup;
+  content.querySelectorAll('article h2[data-headword]').forEach(addWordButtons);
+  content.scrollTop=0;
+  document.getElementById('popup-title').textContent=title;
+  document.getElementById('popup-back').hidden=!canBack;
+}
 /* CHARACTER_LINKS_JS */
 bindCharacterLinks(document.getElementById('content'),true);
 document.getElementById('popup-back').onclick=()=>app&&app.popup_back();

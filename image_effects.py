@@ -19,8 +19,12 @@ def corner_path(rect,radius,mode='all'):
     radius=max(0,min(radius,bounds.width()/2,bounds.height()/2))
     if not radius or mode=='none':path.addRect(bounds);return path
     path.addRoundedRect(bounds,radius,radius)
-    if mode=='top':path.addRect(QRectF(bounds.left(),bounds.center().y(),bounds.width(),bounds.height()/2))
-    elif mode=='bottom':path.addRect(QRectF(bounds.left(),bounds.top(),bounds.width(),bounds.height()/2))
-    elif mode=='left':path.addRect(QRectF(bounds.center().x(),bounds.top(),bounds.width()/2,bounds.height()))
-    elif mode=='right':path.addRect(QRectF(bounds.left(),bounds.top(),bounds.width()/2,bounds.height()))
+    legacy={'all':'1111','sides':'1111','top':'1100','bottom':'0011','left':'1001','right':'0110','none':'0000'}
+    flags=mode[8:] if mode.startswith('corners:') and len(mode)==12 else legacy.get(mode,'1111')
+    quadrants=[QRectF(bounds.left(),bounds.top(),bounds.width()/2,bounds.height()/2),
+               QRectF(bounds.center().x(),bounds.top(),bounds.width()/2,bounds.height()/2),
+               QRectF(bounds.center().x(),bounds.center().y(),bounds.width()/2,bounds.height()/2),
+               QRectF(bounds.left(),bounds.center().y(),bounds.width()/2,bounds.height()/2)]
+    for flag,quadrant in zip(flags,quadrants):
+        if flag=='0':path.addRect(quadrant)
     return path

@@ -25,7 +25,7 @@ def qt_app():
 
 def database(path=':memory:'):
     db = sqlite3.connect(path)
-    db.executescript('''CREATE TABLE dictionaries(id INTEGER PRIMARY KEY,title TEXT,enabled INTEGER,sort_order INTEGER);
+    db.executescript('''CREATE TABLE dictionaries(id INTEGER PRIMARY KEY,title TEXT,enabled INTEGER NOT NULL DEFAULT 1,sort_order INTEGER);
     CREATE TABLE entries(dictionary_id INTEGER,term TEXT,reading TEXT,glossary TEXT);
     CREATE INDEX entries_term ON entries(term);
     CREATE INDEX entries_reading ON entries(reading);''')

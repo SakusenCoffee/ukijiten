@@ -7,20 +7,24 @@ function mountAnkiInsights(previous){
   if(previous)slot.replaceWith(previous);
   document.getElementById('anki-graphs-toggle').onclick=()=>{ankiGraphsOpen=!ankiGraphsOpen;ankiKanjiOpen=false;renderAnkiInsights();ensureAnkiInsights();};
   document.getElementById('anki-kanji-toggle').onclick=()=>{ankiKanjiOpen=!ankiKanjiOpen;ankiGraphsOpen=false;renderAnkiInsights();ensureAnkiInsights();};
-  renderAnkiInsights();
+  renderAnkiInsights();ensureAnkiInsights();
 }
 function ensureAnkiInsights(){
   if((!ankiGraphsOpen&&!ankiKanjiOpen)||ankiInsightsData||ankiInsightsLoading)return;
-  ankiInsightsLoading=true;ankiInsightsError='';const request=String(++ankiInsightsRequest);
+  ankiInsightsLoading=true;ankiInsightsError='';const request=lookupViewRequestKey+String(++ankiInsightsRequest);
   renderAnkiInsights();app.stats_anki_insights(request);
 }
 function ankiInsightsLoaded(request,payload){
-  if(String(ankiInsightsRequest)!==request)return;
+  if(lookupViewRequestKey+String(ankiInsightsRequest)!==request)return;
   ankiInsightsLoading=false;ankiInsightsError=payload.error||'';ankiInsightsData=payload.data||null;
   renderAnkiInsights();
 }
-function resetAnkiInsights(){
+function releaseAnkiInsights(){
   ++ankiInsightsRequest;ankiInsightsData=null;ankiInsightsError='';ankiInsightsLoading=false;
+}
+function resetAnkiInsights(){
+  releaseAnkiInsights();
+  if(!document.getElementById('anki-insights'))return;
   renderAnkiInsights();ensureAnkiInsights();
 }
 function ankiBars(title,labels,values,unit='',color='#88a8d7',percent=false){
@@ -59,7 +63,12 @@ function ankiGraphMarkup(){
 function renderAnkiInsights(){
   const area=document.getElementById('anki-insights');if(!area)return;
   for(const [id,open] of [['anki-graphs-toggle',ankiGraphsOpen],['anki-kanji-toggle',ankiKanjiOpen]])document.getElementById(id)?.setAttribute('aria-expanded',String(open));
-  area.hidden=!ankiGraphsOpen&&!ankiKanjiOpen;if(area.hidden)return;
+  area.hidden=!ankiGraphsOpen&&!ankiKanjiOpen;
+  if(area.hidden){
+    delete area.dataset.version;
+    area.replaceChildren();
+    return;
+  }
   const version=[ankiInsightsRequest,ankiInsightsLoading,ankiInsightsError,ankiGraphsOpen,ankiKanjiOpen,ankiGraphDeck,ankiGraphRange,kanjiGridRevision,!!ankiInsightsData].join('|');
   if(area.dataset.version===version)return;area.dataset.version=version;
   if(ankiInsightsLoading){area.innerHTML='<p class="anki-insight-note" role="status">Loading Anki…</p>';return;}

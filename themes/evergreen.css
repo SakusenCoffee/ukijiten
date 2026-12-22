@@ -1,0 +1,12 @@
+/* Evergreen. Forest green, sage and mint. */
+:root {
+  --ui-panel:#102521; --ui-fg:#e7fff4; --ui-quiet:#a2cbbf;
+  --ui-stroke:#558678; --ui-corner:15px; --ui-card-corner:18px;
+  --ui-active:#98e7c5; --ui-focus:#b1f8d8; --ui-on:#12332a; --ui-mark:#94dbc0;
+  --ui-control:linear-gradient(125deg,#274c44,#1c3a34);
+  --ui-slot:#122f28;
+  --ui-selected:linear-gradient(145deg,#bcf8d8,#7cceb4);
+  --ui-paper:linear-gradient(128deg,#203e35f5,#0e2824f5);
+  --ui-relief:inset 0 0 0 1px #91e6cc40;
+  --ui-binding:inset 0 1px #caffed0d,0 3px 9px #04161024;
+}

@@ -1,0 +1,8 @@
+/* A thin underline that follows the current accent color. */
+.dictionary > summary h2,
+#inline-settings .settings-preview-heading {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}

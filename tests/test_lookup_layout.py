@@ -17,20 +17,55 @@ class LookupLayoutTests(unittest.TestCase):
         self.assertTrue(valid_grid(grid))
         self.assertEqual(layout_settings({'lookup_grid': grid})['lookup_grid'], grid)
 
+    def test_spanning_panes_and_empty_slots(self):
+        grid = [[0, 1], [0, 2]]
+        self.assertTrue(valid_grid(grid))
+        self.assertTrue(valid_grid([[-1, 1], [-1, 2]]))
+        self.assertFalse(valid_grid([[0, 0], [0, 1]]))
+        value = layout_settings({'lookup_grid': grid, 'lookup_pane_views': {'0': 'capture'}})
+        self.assertEqual(value['lookup_grid'], grid)
+        self.assertEqual(value['lookup_pane_views'], {'0': 'capture'})
+
+    def test_duplicate_views_prefer_nearer_rows_and_keep_dictionary_queries(self):
+        value = layout_settings({'lookup_grid': [[0, 1, 2], [3, 4, 5]],
+                                 'lookup_pane_views': {'1': 'capture', '3': 'capture', '5': 'capture'},
+                                 'lookup_slot_views': {'1x2': 'capture', '2x1': 'capture', '2x3': 'capture'},
+                                 'lookup_slot_queries': {'1x2': '先生', '2x3': '先制'}})
+        self.assertEqual(value['lookup_pane_views'], {'3': 'capture'})
+        self.assertEqual(value['lookup_slot_views'], {'2x1': 'capture'})
+        self.assertEqual(value['lookup_slot_queries'], {'1x2': '先生', '2x3': '先制'})
+
+    def test_primary_pane_can_move_with_its_saved_view(self):
+        grid = [[3, 1], [2, 0]]
+        value = layout_settings({'lookup_grid': grid, 'lookup_pane_views': {'0': 'stats'}})
+        self.assertEqual(value['lookup_grid'], grid)
+        self.assertEqual(value['lookup_pane_views'], {'0': 'stats'})
+
     def test_large_grid_is_not_artificially_capped(self):
         grid = [list(range(row * 11, (row + 1) * 11)) for row in range(11)]
         self.assertTrue(valid_grid(grid))
         self.assertEqual(len(layout_settings({'lookup_grid': grid})['lookup_grid']), 11)
 
-    def test_closing_cells_preserves_remaining_identifiers(self):
-        grid = [[0, 4, None], [7, 8, 9]]
+    def test_closing_panes_preserves_empty_slots(self):
+        grid = [[None, 4, None], [None, None, None]]
         self.assertTrue(valid_grid(grid))
         self.assertEqual(layout_settings({'lookup_grid': grid})['lookup_grid'], grid)
-        self.assertTrue(valid_grid([[0, 8]]))
-        self.assertFalse(valid_grid([[0, None], [None, None]]))
+        self.assertTrue(layout_settings({'lookup_grid': grid})['lookup_split'])
+        self.assertTrue(valid_grid([[None, None]]))
+
+    def test_old_collapsed_grid_migrates_to_remembered_views(self):
+        grid = [[2, None], [0, 1]]
+        value = layout_settings({'lookup_grid': grid, 'lookup_pane_views': {'2': 'capture', '0': 'stats'},
+                                 'lookup_slot_views': {'3x1': 'settings', '1x0': 'stats', '2x2': 'translation'},
+                                 'lookup_column_weights': [.25, .75], 'lookup_collapsed': True})
+        self.assertFalse(value['lookup_split'])
+        self.assertEqual(value['lookup_grid'], [[0]])
+        self.assertEqual(value['lookup_column_weights'], [1])
+        self.assertEqual(value['lookup_pane_views'], {'0': 'capture'})
+        self.assertEqual(value['lookup_slot_views'], {'1x1': 'capture', '2x1': 'stats', '3x1': 'settings'})
 
     def test_invalid_or_duplicate_cells_are_rejected(self):
-        for value in ([], [[1]], [[0, 0]], [[0, 1], [2]], [[0, '1']], [[False]]):
+        for value in ([], [[-1]], [[0, 0]], [[0, 1], [2]], [[0, '1']], [[False]]):
             self.assertFalse(valid_grid(value), value)
 
     def test_invalid_weights_fall_back_without_nan(self):

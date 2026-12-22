@@ -1,0 +1,39 @@
+/* Classic Library. Oxblood leather, brass edging, and dark green cloth. */
+:root {
+  --ui-panel:#261c18;
+  --ui-fg:#ffeac6;
+  --ui-quiet:#d1b392;
+  --ui-active:#f7cf80;
+  --ui-focus:#ffda93;
+  --ui-stroke:#af824e;
+  --ui-corner:5px;
+  --ui-card-corner:9px;
+  --ui-on:#281910;
+  --ui-mark:#d9ac68;
+  --ui-control:
+    radial-gradient(ellipse at 45% -45%,#da8d6644,transparent 78%),
+    repeating-linear-gradient(105deg,#ffc88804 0px 1px,transparent 1px 3px),
+    linear-gradient(#62302a,#42201d 72%,#321917);
+  --ui-slot:linear-gradient(#1c1312,#32241e);
+  --ui-selected:linear-gradient(168deg,#e6b66b,#f7d393 48%,#c49752 93%);
+  --ui-paper:
+    linear-gradient(90deg,#996b4155 0,#92613b22 4px,transparent 8px),
+    repeating-linear-gradient(112deg,#fff1 0,transparent .35px 4px),
+    linear-gradient(115deg,#30201ef7,#211a15fa);
+  --ui-relief:inset 0 0 0 1px #eed09680,inset 0 0 0 3px #311b16a0,
+              inset 0 0 0 4px #ffdfa82b,0 2px 3px #13080355;
+  --ui-selected-relief:inset 0 0 0 1px #43271470,inset 0 0 0 3px #ffe7ad88;
+  --ui-binding:inset 0 0 0 3px #2c211d,inset 0 0 0 4px #c291505c,0 3px 9px #0e06053b;
+}
+html #toolbar button:nth-child(3n+2):not(:hover,:focus,.active) {
+  --ui-control:linear-gradient(160deg,#37564a,#233731 70%,#162a25);
+}
+html #toolbar button:nth-child(3n):not(:hover,:focus,.active) {
+  --ui-control:linear-gradient(160deg,#384758,#243041 70%,#202634);
+}
+html #inline-settings .settings-preview-group > h3.settings-preview-heading,
+html #inline-settings .settings-preview-group > button.settings-preview-heading:not(:hover) {
+  color:#ffd598; text-shadow:0 1px 3px #1b0c05; font-family:Georgia, "Noto Serif", serif;
+}
+html #inline-settings .stats-card strong { color:#fbd596; }
+html .toolbar-divider { background:linear-gradient(transparent,#d9ae73,transparent); }
