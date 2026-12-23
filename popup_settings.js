@@ -156,7 +156,7 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
 let scannerConfig = {};
 let scanHotkeyListening=false;
 let cancelScanHotkeyCapture=()=>{};
-function setPopupPreferences(values) { Object.assign(settingsSectionState,values.section_states||{});scannerConfig = values; window.dispatchEvent(new Event('popup-preferences')); }
+function setPopupPreferences(values) { Object.assign(settingsSectionState,values.section_states||{});scannerConfig = values; configureEntryContent(values); window.dispatchEvent(new Event('popup-preferences')); }
 function setupPopupAppearance(area, values, save) {
   const section = area.querySelector('[data-section=popup-popup]');
   section.querySelector('summary').textContent = 'Appearance';
@@ -415,6 +415,20 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
   const termGroup = makeSettingsSection('Dictionaries','dictionary-main-terms');
   termGroup.className='metadata-selector';terms.append(termGroup);
   const sources = document.createElement('section');sources.className='stats-surface dictionary-source-settings';columns.append(sources);
+  const content = makeSettingsSection('Entry content','dictionary-entry-content');
+  content.className = 'metadata-selector';
+  for (const [key,title] of [['entry_images','Images'],['entry_links','Links to entries'],['web_links','Web links']]) {
+    const row=document.createElement('label');
+    row.className='settings-row';
+    const input=document.createElement('input');
+    input.type='checkbox';
+    input.id='dictionary-'+key;
+    input.checked=values[key]!==false;
+    input.onchange=()=>app.popup_preference(key,JSON.stringify(input.checked));
+    row.append(title,input);
+    content.append(row);
+  }
+  sources.append(content);
   appendMetadataSelectors(sources,values,dictionaries,'main_', (key,value)=>app.popup_preference(key,JSON.stringify(value)));
   appendCharacterSelectors(sources,values,dictionaries,true);
   const actions=document.createElement('div');actions.className='dictionary-group-actions';

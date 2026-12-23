@@ -271,6 +271,18 @@ function dismissLookupViewMenus() {
 window.addEventListener('blur',dismissLookupViewMenus);
 window.addEventListener('ukijiten-dismiss-menus',dismissLookupViewMenus);
 
+function followEntryLink(word, id=activeLookup) {
+  const cell=lookupCells.get(id);
+  if (!cell || cell.root.hidden || lookupPaneView(cell)!=='dictionary') {
+    setQuery(word);
+    if (!lookupCells.get(0).root.hidden) submitLookup(0);
+    return;
+  }
+  cell.input.value=word;
+  cell.clear.hidden=false;
+  submitLookup(cell.id);
+}
+
 function submitLookup(id){
   const cell=lookupCells.get(id);if(!cell||!app)return;
   rememberLookupQuery(cell);
@@ -633,10 +645,7 @@ function registerLookupCell(id,root){
   input.addEventListener('compositionend',()=>{cell.composing=false;changed();});
   input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&!cell.composing&&event.keyCode!==229)submitLookup(id);});
   clear.onclick=()=>{input.value='';clear.hidden=true;submitLookup(id);input.focus();};
-  output.addEventListener('click',event=>{
-    const link=event.target.closest('a[href^="?query="]');if(!link)return;
-    event.preventDefault();input.value=new URLSearchParams(link.getAttribute('href').slice(1)).get('query')||'';clear.hidden=!input.value;submitLookup(id);
-  });
+
   output.addEventListener('mouseup',event=>{if(!event.target.closest('summary,.dictionary-collapse-defaults')&&!window.getSelection().toString())input.focus({preventScroll:true});});
   return cell;
 }

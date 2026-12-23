@@ -1051,6 +1051,7 @@ function sendImageToOcr(file) {
 }
 if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
   app = channel.objects.app;
+  connectEntryImages();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => connectThemes(), {once:true});
   else connectThemes();
   app.lookup_results.connect((pane, markup, expected) => {
@@ -1264,13 +1265,7 @@ document.getElementById('results').addEventListener('pointermove', () => {
 document.getElementById('results').addEventListener('wheel', () => {
   if (!document.querySelector('.panel').classList.contains('faded')) scheduleFade();
 }, {passive: true});
-document.getElementById('results').addEventListener('click', event => {
-  const link = event.target.closest('a[href^="?query="]');
-  if (!link || !app) return;
-  event.preventDefault();
-  const word = new URLSearchParams(link.getAttribute('href').slice(1)).get('query');
-  if (word) { query.value = word; updateClearButton(); app.search(word); }
-});
+
 function renderResults(markup, expectedQuery) {
   if (expectedQuery !== undefined && query.value.trim() !== expectedQuery) return;
   const cell=lookupCells.get(0);

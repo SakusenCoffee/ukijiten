@@ -94,3 +94,53 @@
 .vertical-entries .dictionary .entry {
   padding-inline:4px max(4px, calc((100% - 360px) * (1 - var(--entry-offset,1))));
 }
+
+/* Let illustrations, inline characters and tables keep their natural orientation. */
+:is(.definition,.entry-examples) a[role=link] {
+  cursor:pointer;text-decoration:underline;text-underline-offset:.15em;overflow-wrap:anywhere;
+}
+:is(.definition,.entry-examples) a[role=link]:hover { text-decoration-thickness:2px; }
+:is(.definition,.entry-examples) a[data-entry-url][role=link]::after {
+  content:"↗";display:inline-block;writing-mode:horizontal-tb;font-size:.75em;margin-inline-start:.12em;
+}
+:is(.definition,.entry-examples) a:is([data-entry-query],[data-entry-url]):not([role]) {
+  color:inherit!important;text-decoration:none!important;cursor:text;
+}
+.dict-media { display:inline; }
+.dict-media[hidden],.dict-media[data-folded] > :not(button) { display:none!important; }
+.dict-media img.dict-image {
+  writing-mode:horizontal-tb;vertical-align:middle;object-fit:contain;max-width:100%;max-height:min(55vh,440px);
+}
+.dict-media .dict-glyph.loaded { object-position:-200vw; background:currentColor;mask:var(--glyph) center/contain no-repeat; }
+.dict-media .dict-paper { background:#fff; }
+.dict-media .dict-image[role=button] { cursor:zoom-in; }
+.dict-media .dict-image.unavailable { width:auto!important;height:auto!important;font-size:.85em;color:var(--muted); }
+.dict-media .dict-caption { display:block;font-size:.86em;color:var(--muted); }
+.dict-media .dict-image-fold {
+  vertical-align:middle;display:inline-flex;align-items:center;min-height:1.4em;min-width:1.4em;
+  margin:.08em .22em;padding:0 .24em;cursor:pointer;font:inherit;font-size:.84em;color:inherit;
+}
+.dict-media img.dict-image:not(.loaded,.unavailable) { opacity:0;min-width:1em;min-height:1em; }
+.vertical-entries .entry:has(> .dict-gallery) { flex-wrap:wrap; }
+.dict-gallery {
+  display:flex;flex:0 0 100%;min-width:0;flex-wrap:wrap;align-items:center;justify-content:flex-end;
+  writing-mode:horizontal-tb;gap:.6em;
+}
+.dict-gallery > * { max-width:100%; }
+.dict-gallery:not(:has(.dict-media:not([hidden]))) { display:none; }
+.vertical-entries .dict-gallery img.dict-image { max-height:45vh; }
+.vertical-entries .definition .dict-media img.dict-image {
+  max-width:var(--entry-media-width,100%);max-height:min(95%,50vh);
+}
+:is(.definition,.entry-examples) table {
+  display:block;writing-mode:horizontal-tb;overflow:auto;max-width:100%;border-collapse:collapse;
+}
+:is(.definition,.entry-examples) :is(td,th) { border:1px solid var(--line,#8886);padding:.25em .45em; }
+.vertical-entries :is(.definition,.entry-examples) table { max-width:var(--entry-media-width,100%);max-height:100%; }
+dialog.dict-zoom {
+  position:fixed;inset:0;margin:auto;max-width:94vw;max-height:94vh;padding:0;
+  border:1px solid var(--line,#8886);border-radius:8px;background:#17171a;cursor:zoom-out;
+}
+.dict-zoom::backdrop { background:#000a; }
+.dict-zoom img { display:block;max-width:92vw;max-height:90vh;object-fit:contain; }
+.dict-zoom button { position:absolute;top:6px;right:6px;padding:2px 9px;background:#151515df;color:white;border-radius:5px; }

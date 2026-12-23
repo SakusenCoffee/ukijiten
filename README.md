@@ -30,6 +30,10 @@ You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionarie
 
 Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Open **Download dictionaries…** regularly and select **Update** to get newer releases.
 
+Keep the original ZIP in place for illustrations and character images. Ukijiten loads them from the archive as you scroll. Click an illustration to enlarge it. In vertical view, large illustrations appear below the text. Links to other entries open in the current pane, and web links open in your default browser.
+
+Under **Dictionaries → Entry content**, toggle **Images**, **Links to entries** and **Web links** independently. These settings apply to dictionary panes and lookup popups. Turning links off keeps their text visible.
+
 The catalog includes JMdict, JMnedict and KANJIDIC from James William Breen and the Electronic Dictionary Research and Development Group, Jitendex, and multilingual Wiktionary downloads. See [dictionary sources, licenses and updates](docs/dictionary-sources.md).
 
 ### Search and compare entries

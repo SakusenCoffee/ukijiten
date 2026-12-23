@@ -9,6 +9,7 @@ from search_history import SearchHistory
 from dictionary_detail import lookup_detail
 from dictionary_groups import DictionaryGroups, METADATA_KEYS, dictionary_snapshot
 from dictionary_render import render_definition
+from dictionary_media import DictionaryImages
 from mokuro_browser_feed import MokuroBrowserFeed
 from reading_history import query_history,delete_history,history_text
 from stats_feed import StatsFeed
@@ -42,7 +43,7 @@ from manga_reading import MangaReadingHistory
 from screen_ocr import ScreenOcr
 from capture_games import CaptureGames, profile_source
 from image_edit_library import ImageEditLibrary
-from popup_settings import PopupSettings
+from popup_settings import PopupSettings, CONTENT_KEYS
 from word_actions import WordActions
 from word_audio import save_preferences as save_audio_preferences
 from theme_library import ThemeLibrary, avatar_style
@@ -332,6 +333,41 @@ class Bridge(QObject):
     theme_changed = Signal(str)
     popup_content = Signal(str, str, bool, str)
     popup_appearance = Signal(str)
+    entry_image_ready = Signal(str, str)
+
+    @Slot(str, int, str)
+    def entry_image(self, ticket, dictionary_id, member):
+        if not self.owner.popup_config.values['entry_images'] or len(member) > 1024:
+            self.entry_image_ready.emit(ticket, '')
+            return
+        row = self.owner.db.execute('SELECT path FROM dictionaries WHERE id=?', (dictionary_id,)).fetchone()
+        if not row or not row[0]:
+            self.entry_image_ready.emit(ticket, '')
+            return
+        self.image_idle.start()
+        task = self.image_pool.submit(self.images.read, row[0], member)
+
+        def reply(result):
+            try:
+                if not result.cancelled():
+                    self.entry_image_ready.emit(ticket, result.result() if not result.exception() else '')
+            except RuntimeError:
+                pass  # The application has already closed.
+
+        task.add_done_callback(reply)
+
+    @Slot(str)
+    def entry_website(self, href):
+        url = QUrl(href, QUrl.ParsingMode.StrictMode)
+        if (self.owner.popup_config.values['web_links'] and len(href) <= 8192 and url.isValid()
+                and url.scheme() in ('https', 'http') and url.host() and not url.userInfo()):
+            QDesktopServices.openUrl(url)
+
+    @Slot(str)
+    def popup_entry_link(self, word):
+        if self.owner.popup_config.values['entry_links'] and word and len(word) <= 8192:
+            self.owner.hide_hover_popup()
+            self.owner.web.page().runJavaScript('followEntryLink(' + json.dumps(word) + ')')
 
     @Slot()
     def popup_connected(self):
@@ -393,6 +429,16 @@ class Bridge(QObject):
     def __init__(self, owner):
         super().__init__(owner)
         self.owner = owner
+        self.images = DictionaryImages()
+        self.image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='dictionary-images')
+        self.image_idle = QTimer(self, singleShot=True, interval=15000)
+        self.image_idle.timeout.connect(lambda: self.image_pool.submit(self.images.close))
+        QApplication.instance().aboutToQuit.connect(self.close_images)
+
+    def close_images(self):
+        self.image_idle.stop()
+        self.image_pool.submit(self.images.close)
+        self.image_pool.shutdown(wait=False)
 
     @Slot(str)
     def search(self, query):
@@ -2405,7 +2451,7 @@ class FloatingDictionary(QWidget):
             try: definition = prepared[glossary] if glossary in prepared else render_definition(glossary)
             except (ValueError, TypeError): continue
             if definition is None: continue
-            chunks.append(f'<article><small>{html.escape(title)}</small><h2 data-headword="{html.escape(term,quote=True)}">{headword_markup(term)}</h2><div class="reading">{html.escape(reading)}</div>{pitches.get((term,reading), "")}<div class="definition">{definition}</div></article>')
+            chunks.append(f'<article data-dictionary-id="{did}"><small>{html.escape(title)}</small><h2 data-headword="{html.escape(term,quote=True)}">{headword_markup(term)}</h2><div class="reading">{html.escape(reading)}</div>{pitches.get((term,reading), "")}<div class="definition">{definition}</div></article>')
         self.show_popup_markup(''.join(chunks),'Dictionary lookup')
 
     def show_popup_markup(self, markup, title):
@@ -2435,6 +2481,7 @@ class FloatingDictionary(QWidget):
     def update_popup_appearance(self):
         if not self.hover_popup or not getattr(self,'popup_ready',False):return
         values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
+        values.update({key:self.popup_config.values[key] for key in CONTENT_KEYS})
         values['background_color']=self.popup_config.values['background_color']
         for key in ('opacity', 'image_dim', 'image_blur'):
             values[key] = self.popup_config.values[key]
@@ -2527,7 +2574,7 @@ class FloatingDictionary(QWidget):
                     current = did
                     path = paths.get(did, '')
                     expanded = '' if path in collapsed else ' open'
-                    chunks.append(f'<details id="dict-{did}" class="dictionary" data-dictionary-path="{html.escape(path,quote=True)}"{expanded}><summary><h2>{html.escape(title)}</h2></summary><button type="button" class="dictionary-collapse-rail" title="Collapse dictionary" aria-label="Collapse dictionary"></button>')
+                    chunks.append(f'<details id="dict-{did}" class="dictionary" data-dictionary-id="{did}" data-dictionary-path="{html.escape(path,quote=True)}"{expanded}><summary><h2>{html.escape(title)}</h2></summary><button type="button" class="dictionary-collapse-rail" title="Collapse dictionary" aria-label="Collapse dictionary"></button>')
                 chunks.append('<article class="entry">')
                 chunks.append(f'<h3 data-headword="{html.escape(term,quote=True)}">{headword_markup(term)}</h3>')
                 if reading:
@@ -3558,7 +3605,7 @@ def popup_styles():
 
 def entry_scripts():
     return '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
-                     ('renderer_memory.js', 'entry_fonts.js'))
+                     ('renderer_memory.js', 'entry_fonts.js', 'entry_media.js'))
 
 
 def initialize_webengine():

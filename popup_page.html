@@ -3,12 +3,14 @@
 #popup-background{position:absolute;inset:0;pointer-events:none;background-size:cover;background-position:center;border-radius:inherit;z-index:0}body>header,body>main{position:relative;z-index:1}header,small,.reading{color:var(--muted,#aeb5c5)}.pitch-row{color:inherit}</style><script src="qrc:///qtwebchannel/qwebchannel.js"></script></head><body><div id="popup-background" aria-hidden="true"></div><header><div><button id="popup-back" title="Back to word" aria-label="Back to word" hidden>‹</button><span id="popup-title">Dictionary lookup</span></div><button title="Close popup" aria-label="Close popup" id="close">×</button></header><main id="content"></main><script>
 /* ENTRY_FONT_JS */
 function applyPopupAppearance(values){
+  configureEntryContent(values);
   paintPopup(document,values);
   applyEntryFonts(values);
 }
 let app = null;
 new QWebChannel(qt.webChannelTransport, channel => {
   app = channel.objects.app;
+  connectEntryImages();
   app.popup_content.connect(renderPopup);
   app.popup_appearance.connect(raw => applyPopupAppearance(JSON.parse(raw)));
   connectThemes(true);
@@ -17,8 +19,9 @@ new QWebChannel(qt.webChannelTransport, channel => {
 function renderPopup(markup,title='Dictionary lookup',canBack=false,context=''){
   const content=document.getElementById('content');
   content.dataset.miningContext = context;
-  if (content.childElementCount) retireView();
+  if (content.childElementCount) {releaseEntryImages(content);retireView();}
   content.innerHTML=markup;
+  prepareEntryContent(content);
   content.querySelectorAll('article h2[data-headword]').forEach(addWordButtons);
   content.scrollTop=0;
   document.getElementById('popup-title').textContent=title;
@@ -35,5 +38,5 @@ for(const type of ['pointerup','pointercancel'])header.addEventListener(type,eve
 document.getElementById('close').onclick=()=>app&&app.dismiss_popup();
 document.addEventListener('keyup',event=>{if(app)app.release_scan_key(['Shift','Control','Alt','Meta'].includes(event.key)?event.key:event.code);});
 
-document.addEventListener('click',event=>{const link=event.target.closest('a[href^="?query="]');if(!link||!app)return;event.preventDefault();const word=new URLSearchParams(link.getAttribute('href').slice(1)).get('query');if(word)app.search(word);});
+
 </script></body></html>

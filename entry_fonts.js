@@ -75,6 +75,10 @@ function applyEntryOrder(values){
     if(old?.order===key)continue;
     const stack=entry.querySelector(':scope > .entry-headword-stack');
     if(stack){while(stack.firstChild)entry.insertBefore(stack.firstChild,stack);stack.remove();}
+    if(old?.gallery){
+      for(const [node,slot] of old.gallery.items)slot.replaceWith(node);
+      old.gallery.remove();
+    }
     if(old)for(const [node,slot] of old.examples){slot.replaceWith(node);}
     const detached=entry.querySelector(':scope > .entry-examples');
     if(detached){if(!old){const definition=entry.querySelector(':scope > .definition');if(definition)while(detached.firstChild)definition.append(detached.firstChild);else continue;}detached.remove();}
@@ -101,12 +105,48 @@ function applyEntryOrder(values){
       const column=document.createElement('div');column.className='entry-headword-stack';nodes[parts[0]].before(column);
       for(const part of parts)column.append(nodes[part]);
     }
-    entryOrderState.set(entry,{order:key,examples});
+    // Wide artwork cannot share a fixed column with vertical lines. Keep
+    // character-sized images inline and place plates below the text.
+    let gallery;
+    if(vertical)for(const media of entry.querySelectorAll('.dict-media[data-illustration]')){
+      if(!gallery){
+        gallery=document.createElement('div');
+        gallery.className='dict-gallery';
+        gallery.items=[];
+        entry.append(gallery);
+      }
+      const link=media.closest('a');
+      const node=link && !link.textContent.trim() ? link : media;
+      if(gallery.contains(node))continue;
+      const slot=document.createComment('illustration');
+      node.before(slot);
+      if(link && node!==link){
+        const imageLink=link.cloneNode(false);
+        imageLink.append(node);
+        gallery.append(imageLink);
+      }else gallery.append(node);
+      gallery.items.push([node,slot]);
+    }
+    entryOrderState.set(entry,{order:key,examples,gallery});
   }
   scheduleVerticalFit();
 }
 document.addEventListener('DOMContentLoaded',()=>{
-  const observer=new MutationObserver(records=>{if(records.some(record=>[...record.addedNodes].some(node=>node.nodeType===1&&(node.matches('.entry')||node.querySelector('.entry')))))applyEntryOrder(motion);});
+  const observer=new MutationObserver(records=>{
+    const added=[];
+    for(const record of records) {
+      for(const node of record.addedNodes) {
+        if(node.nodeType===1 && (node.matches('.entry') || node.querySelector('.entry'))) added.push(node);
+      }
+      for(const node of record.removedNodes) {
+        if(node.nodeType===1 && !node.isConnected) releaseEntryImages(node);
+      }
+    }
+    if(added.length) {
+      applyEntryOrder(motion);
+      for(const node of added)prepareEntryContent(node);
+    }
+  });
   const panel=document.querySelector('.panel');if(panel&&typeof motion!=='undefined'){observer.observe(panel,{childList:true,subtree:true});applyEntryOrder(motion);}
 });
 
@@ -146,10 +186,19 @@ function fitVerticalEntries(){
     if(!block.clientWidth)continue;
     const size=parseFloat(getComputedStyle(block).fontSize);
     const characters=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--entry-column-characters'))||24;
-    const contentHeight=Math.max(32,block.textContent.trim().length*size*1.6);
+    const mediaHeight=block.querySelector('table') ? Math.min(characters*size,300) : 0;
+    if(mediaHeight)block.style.setProperty('--entry-media-width',Math.max(16,block.clientWidth-4)+'px');
+    const contentHeight=Math.max(32,mediaHeight,block.textContent.trim().length*size*1.6);
     let height=Math.ceil(Math.min(characters*size,contentHeight));block.style.height=height+'px';
     for(let attempt=0;attempt<10&&block.scrollWidth>block.clientWidth+2;attempt++){
-      height=Math.ceil(height*Math.max(1.2,block.scrollWidth/block.clientWidth)+12);block.style.height=height+'px';
+      const width=block.scrollWidth;
+      const next=Math.ceil(height*Math.max(1.2,width/block.clientWidth)+12);
+      block.style.height=next+'px';
+      if(block.scrollWidth>=width && next>Math.max(600,contentHeight*2)){
+        block.style.height=height+'px';
+        break;
+      }
+      height=next;
     }
   }
 }

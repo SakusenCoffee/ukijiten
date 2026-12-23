@@ -2389,10 +2389,20 @@ with tempfile.TemporaryDirectory() as directory:
         js("closeSettings()")
         from PySide6.QtCore import QMimeData, QUrl
         from PySide6.QtGui import QDragEnterEvent, QDropEvent
+        # A wide illustration and inline glyph share a dictionary with entry and web links.
+        raw=json.dumps([{'type':'structured-content','content':[
+            {'tag':'img','path':'gaiji/example.gif','appearance':'monochrome','height':1,'sizeUnits':'em'},
+            {'tag':'a','href':'?query=%E7%8E%89%E3%81%AD%E3%81%8E&wildcards=off','content':'See onion'},
+            {'tag':'a','href':'https://example.org/gloss','content':'Source'},
+            {'tag':'img','path':'絵/例.svg','collapsed':True,'collapsible':True},
+            {'tag':'a','href':'https://example.org/diagram','content':['Diagram',{'tag':'img','path':'絵/例.svg'}]}]}])
         archive_path = root/'onion.ZIP'
         with zipfile.ZipFile(archive_path,'w') as archive:
             archive.writestr('index.json',json.dumps({'title':'Food','format':3}))
-            archive.writestr('term_bank_1.json',json.dumps([['玉ねぎ','たまねぎ','','',0,['onion (Allium cepa)']]]))
+            archive.writestr('絵/例.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="240"><rect width="1600" height="240" fill="green"/></svg>')
+            archive.write(gif,'gaiji/example.gif')
+            archive.writestr('term_bank_1.json',json.dumps([['玉ねぎ','たまねぎ','','',0,['onion (Allium cepa)']],
+                                                            ['絵','え','','',0,json.loads(raw)]]))
         mime = QMimeData()
         mime.setUrls([QUrl.fromLocalFile(str(archive_path))])
         args = (Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
@@ -2410,6 +2420,51 @@ with tempfile.TemporaryDirectory() as directory:
         window.search('/onion')
         wait_until(lambda:js("results.querySelector('h3')?.textContent.includes('玉ねぎ')"))
         assert floating.load_settings()['definition_search_used']
+        js("setQuery('絵');app.search(query.value)")
+        wait_until(lambda:js("!!results.querySelector('img.dict-glyph.loaded')"))
+        assert js("!results.querySelector('[data-folded] img').src")
+        js("results.querySelector('.dict-image-fold').click()")
+        wait_until(lambda:js("results.querySelector('[data-illustration] img')?.naturalWidth===1600"))
+        js("motion.vertical_entries=true;applyEntryFonts(motion)")
+        wait_until(lambda:js("!!results.querySelector('.dict-gallery img.loaded')"))
+        QTest.qWait(100)
+        assert js("results.querySelector('.definition').offsetHeight<1200 && results.scrollWidth<=results.clientWidth+2")
+        js("results.querySelector('.dict-gallery img').click()")
+        assert js("!!document.querySelector('.dict-zoom[open]')")
+        js("document.querySelector('.dict-zoom button').click()")
+        with patch.object(floating.QDesktopServices,'openUrl') as launch:
+            js("results.querySelector('.dict-gallery a img').click()")
+            wait_until(lambda:launch.called)
+            assert launch.call_args.args[0].toString()=='https://example.org/diagram'
+        js("motion.vertical_entries=false;applyEntryFonts(motion)")
+        assert js("!!results.querySelector('.definition [data-illustration]')")
+        with patch.object(floating.QDesktopServices,'openUrl') as launch:
+            js("results.querySelector('[data-entry-url]').click()")
+            wait_until(lambda:launch.called)
+            assert launch.call_args.args[0].toString()=='https://example.org/gloss'
+            window.bridge.entry_website('file:///tmp/forbidden')
+            assert launch.call_count==1
+        js("app.dictionaries()")
+        wait_until(lambda:js("!!document.getElementById('dictionary-entry_images')"))
+        for key in ('entry_images','entry_links','web_links'):
+            js(f"document.getElementById('dictionary-{key}').click()")
+            wait_until(lambda:not window.popup_config.values[key])
+        js('closeSettings()')
+        wait_until(lambda:js("results.querySelector('.dict-media')?.hidden && !results.querySelector('a[role=link]')"))
+        assert js("results.textContent.includes('See onion') && !results.querySelector('img[src]')")
+        window.hover_position=QPoint(260,180)
+        did=window.db.execute("SELECT id FROM dictionaries WHERE title='Food'").fetchone()[0]
+        window.show_hover_results('',[('絵','え',raw,did,'Food')],'')
+        wait_until(lambda:window.popup_ready and window.hover_popup.isVisible())
+        def media_popup_js(code):
+            value=[];window.hover_popup.page().runJavaScript(code,value.append)
+            wait_until(lambda:bool(value));return value[0]
+        wait_until(lambda:media_popup_js("document.querySelector('.dict-media')?.hidden"))
+        for key in ('entry_images','entry_links','web_links'):
+            window.bridge.popup_preference(key,'true')
+        wait_until(lambda:media_popup_js("!!document.querySelector('.dict-glyph.loaded')"))
+        media_popup_js("document.querySelector('[data-entry-query]').click()")
+        wait_until(lambda:js("query.value==='玉ねぎ' && results.textContent.includes('onion')"))
         js("document.getElementById('clear-query').click();document.getElementById('lookup-split').click()")
         assert js("[...lookupCells.values()].every(cell=>!cell.input.placeholder)")
         assert not js_errors,js_errors
