@@ -58,6 +58,7 @@ button.active { background: rgba(255,255,255,.17); color: var(--text); }
 .search-history-list p { color:var(--muted);font-size:13px;padding:4px 10px; }
 input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); padding: 12px 12px 12px 4px; font: 16px var(--font); }
 input::placeholder { color: var(--muted); }
+.searchbar input::placeholder { color:var(--ui-fg,var(--muted));opacity:.32;font-size:.82em; }
 #clear-query,#secondary-clear { margin-right:5px;font-size:21px; }
 .results { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scrollbar-width: none; }
 .results::-webkit-scrollbar { display: none; }

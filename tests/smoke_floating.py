@@ -102,6 +102,8 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.page_loaded)
         assert js("getComputedStyle(document.getElementById('clear-query')).display")=='none'
         assert js("getComputedStyle(document.getElementById('secondary-clear')).display")=='none'
+        assert js("""[...lookupCells.values()].every(cell =>
+            cell.input.placeholder==='/{term} for definition search')""")
         assert js("!!document.getElementById('toolbar-tools-toggle')")
         js("document.getElementById('toolbar-tools-toggle').click()")
         assert js("tools.matches(':popover-open')")
@@ -2322,9 +2324,16 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.manager.import_thread is None and js(
             "document.getElementById('dictionary-import-status')?.textContent.includes('1 imported')"))
         assert js("!lookupArea.classList.contains('no-dictionaries')")
-        js("closeSettings();setQuery('/onion')")
+        js("closeSettings();setQuery('/')")
+        window.search('/')
+        wait_until(lambda:js("results.textContent.includes('No matches')"))
+        assert js("query.placeholder==='/{term} for definition search'")
+        js("setQuery('/onion')")
         window.search('/onion')
         wait_until(lambda:js("results.querySelector('h3')?.textContent.includes('玉ねぎ')"))
+        assert floating.load_settings()['definition_search_used']
+        js("document.getElementById('clear-query').click();document.getElementById('lookup-split').click()")
+        assert js("[...lookupCells.values()].every(cell=>!cell.input.placeholder)")
         assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:

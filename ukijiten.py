@@ -254,6 +254,7 @@ def load_settings():
             **{key:data.get(key,'all') if data.get(key,'all') in ('all','top','bottom','left','right','sides','none') or re.fullmatch(r'corners:[01]{4}',str(data.get(key,''))) else 'all' for key in ('avatar_corner_mode','dictionary_corner_mode')},
             **{'background_show_'+pane:bool(data.get('background_show_'+pane,True)) for pane in ('dictionary','popup','stats','translation','settings')},
             'search_as_you_type': True,
+            'definition_search_used': bool(data.get('definition_search_used', False)),
             'navbar_auto_hide': bool(data.get('navbar_auto_hide',False)),
             'navbar_layout': navbar_layout(data.get('navbar_layout')),
             **layout_settings(data),
@@ -1841,6 +1842,7 @@ class FloatingDictionary(QWidget):
                 'fade_delay_ms', 'fade_in_ms', 'fade_out_ms', 'avatar_reveal_hover', 'avatar_reveal_click',
                 'search_as_you_type', 'navbar_auto_hide', 'lookup_split', 'lookup_ratio', 'avatar_enabled', 'avatar_hidden', 'background_hidden', 'font_headword', 'font_reading', 'font_definition', 'font_example', 'font_frequency', 'font_pitch', 'background_crossfade', 'background_fade_ms', 'background_seconds')}
         page_settings['background_url'] = self.background_url()
+        page_settings['definition_search_used'] = self.settings['definition_search_used']
         page_settings['resume_view'] = self.closed_view.get('view', '')
         self.closed_view = {}
         page_settings['navbar_layout'] = self.settings['navbar_layout']
@@ -2491,6 +2493,10 @@ class FloatingDictionary(QWidget):
             expected=self.secondary_query if secondary else self.query
         if query != expected:
             return
+        if not error and query.startswith('/') and query[1:].strip() and not self.settings['definition_search_used']:
+            self.settings['definition_search_used'] = True
+            self.web.page().runJavaScript('dismissDefinitionHint()')
+            self.save_preferences()
         history_pane=pane_id if pane_id is not None else 1 if secondary else 0
         if self.history_requests.get(history_pane)==query:
             self.history_requests.pop(history_pane,None)

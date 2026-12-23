@@ -573,8 +573,13 @@ function createLookupPaneHandle(cell) {
   return handle;
 }
 
+function dismissDefinitionHint(){
+  motion.definition_search_used=true;
+  for(const {input} of lookupCells.values()) input.placeholder='';
+}
 function registerLookupCell(id,root){
   const input=root.querySelector('input'),output=root.querySelector('.results'),clear=root.querySelector('button:not(.search-icon)');
+  if(!motion.definition_search_used) input.placeholder='/{term} for definition search';
   root.dataset.lookupId=id;
   new ResizeObserver(()=>{if(document.documentElement.classList.contains('vertical-entries'))scheduleVerticalFit();}).observe(root);
   const cell={id,root,input,output,clear,search:input.closest('.searchbar'),timer:null,composing:false};lookupCells.set(id,cell);
