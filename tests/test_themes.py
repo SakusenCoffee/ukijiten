@@ -23,9 +23,9 @@ class ThemesTest(unittest.TestCase):
                 self.assertIn('--ui-control:', css)
 
     def test_layered_presets_reset_preserves_custom_css(self):
-        values = {'selected': 'manga', 'main': '.panel{color:#777}', 'popup': 'article{color:red}', 'enabled': True}
+        values = {'selected': 'midnight', 'main': '.panel{color:#777}', 'popup': 'article{color:red}', 'enabled': True}
         self.library.change('save', {'name': '夜', 'values': values})
-        self.assertEqual(self.library.styles()['base'], controls_css('manga'))
+        self.assertEqual(self.library.styles()['base'], controls_css('midnight'))
         self.library.change('apply', {'values': dict(values, override=True)})
         self.assertEqual(self.library.styles()['base'], '')
         self.assertEqual(self.library.styles()['popup'], values['popup'])
@@ -35,9 +35,32 @@ class ThemesTest(unittest.TestCase):
         restored = ThemeLibrary(self.path, self.legacy)
         restored.change('load', {'name': '夜'})
         self.assertEqual(restored.styles()['main'], values['main'])
-        self.assertEqual(restored.styles()['base'], controls_css('manga'))
+        self.assertEqual(restored.styles()['base'], controls_css('midnight'))
         restored.change('remove', {'name': '夜'})
         self.assertEqual(restored.presets, {})
+
+    def test_each_view_loads_edits_and_restores_its_own_css(self):
+        self.assertNotIn('manga', THEMES)
+        self.library.change('select', {'name': 'library'})
+        self.library.change('select', {'name': 'parchment', 'scope': 'dictionary'})
+        state = self.library.change('select', {'name': 'midnight', 'scope': 'popup'})
+        self.assertEqual(self.library.styles()['base'], controls_css('library'))
+        self.assertEqual(self.library.styles()['dictionary'], controls_css('parchment'))
+        self.assertEqual(self.library.styles()['popupBase'], controls_css('midnight'))
+        state['current']['views']['dictionary']['source'] += '\n.entry { color: green; }'
+        self.library.change('save', {'name': 'Test mix', 'values': state['current']})
+        restored = ThemeLibrary(self.path, self.legacy)
+        self.assertEqual(restored.state()['current'], state['current'])
+        restored.change('select', {'scope': 'popup', 'name': 'evergreen'})
+        restored.change('select', {'scope': 'source', 'name': 'main'})
+        self.assertEqual(restored.styles()['popupBase'], controls_css('evergreen'))
+        self.assertIn('.entry { color: green; }', restored.styles()['dictionary'])
+        restored.change('reset', {})
+        restored.change('select', {'name': 'user/Test mix', 'scope': 'dictionary'})
+        self.assertIn('.entry { color: green; }', restored.styles()['dictionary'])
+        self.assertNotIn('popupBase', restored.styles())
+        restored.change('select', {'scope':'dictionary', 'name':'follow'})
+        self.assertEqual(restored.styles(), {'base': '', 'main': '', 'popup': ''})
 
     def test_theme_picker_loads_source_and_keeps_the_builtin_intact(self):
         self.assertIn('--text:', self.library.state()['current']['source'])

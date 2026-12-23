@@ -7,11 +7,12 @@ import tempfile
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent/'themes'
-THEMES = {'main': 'Main', 'library': 'Tavern', 'manga': 'Manga',
+THEMES = {'main': 'Main', 'library': 'Tavern',
           'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
 SAMPLES = {'focus': 'Focus rings', 'ink': 'Ink underlines', 'frost': 'Frosted images',
            'rounded': 'Round controls'}
 MAX_CSS = 1024 * 1024
+VIEWS = ('dictionary', 'popup')
 
 
 def controls_css(name):
@@ -36,6 +37,28 @@ def css_text(text):
     return text
 
 
+def view_theme(data):
+    selected = data.get('selected')
+    if selected == 'manga':
+        selected = 'main'
+    if selected not in THEMES:
+        raise ValueError('Unknown view theme.')
+    view = {'selected': selected}
+    if isinstance(data.get('preset'), str):
+        view['preset'] = data['preset']
+    if data.get('source') is not None:
+        source = css_text(data['source'])
+        if source != editor_source(selected):
+            view['source'] = source
+    return view
+
+
+def view_css(view, editing=False):
+    if 'source' in view:
+        return view['source']
+    return (editor_source if editing else controls_css)(view['selected'])
+
+
 def validated(data):
     if not isinstance(data, dict):
         raise ValueError('Invalid theme.')
@@ -48,6 +71,9 @@ def validated(data):
     }
     if data.get('source') is not None:
         result['source'] = css_text(data['source'])
+    views = data.get('views', {})
+    if isinstance(views, dict) and views:
+        result['views'] = {key: view_theme(views[key]) for key in VIEWS if isinstance(views.get(key), dict)}
     return result
 
 
@@ -76,14 +102,21 @@ class ThemeLibrary:
     def styles(self):
         values = self.current
         enabled = values['enabled']
-        base = values['source'] if 'source' in values else controls_css(values['selected'])
-        return {'base': '' if enabled and values['override'] else base,
-                'main': values['main'] if enabled else '', 'popup': values['popup'] if enabled else ''}
+        replace = enabled and values['override']
+        result = {'base': '' if replace else view_css(values),
+                  'main': values['main'] if enabled else '', 'popup': values['popup'] if enabled else ''}
+        if not replace:
+            for key, view in values.get('views', {}).items():
+                result['popupBase' if key == 'popup' else key] = view_css(view)
+        return result
 
     def state(self):
         current = self.current.copy()
         if 'source' not in current:
             current['source'] = editor_source(current['selected'])
+        if 'views' in current:
+            current['views'] = {key: dict(view, source=view_css(view, editing=True))
+                                for key, view in current['views'].items()}
         return {'current': current, 'active': self.active, 'presets': list(self.presets),
                 'themes': THEMES, 'samples': SAMPLES}
 
@@ -92,6 +125,7 @@ class ThemeLibrary:
         current = self.current.copy()
         active, previous = self.active, self.previous
         name = str(payload.get('name', '')).strip()
+        scope = payload.get('scope')
         if action == 'source':
             return {'css': editor_source(name)}
         if action == 'sample':
@@ -111,11 +145,32 @@ class ThemeLibrary:
                     previous = self.current.copy()
                 active = name
                 presets[name] = current.copy()
+        elif action == 'select' and scope in VIEWS:
+            views = current.get('views', {}).copy()
+            if name == 'follow':
+                views.pop(scope, None)
+            elif name in THEMES:
+                views[scope] = {'selected': name}
+            elif name.startswith('user/') and name[5:] in presets:
+                preset = presets[name[5:]]
+                source = preset.get('views', {}).get(scope, preset)
+                css = view_css(source, editing=True)
+                if preset['enabled']:
+                    extra = preset['popup' if scope == 'popup' else 'main']
+                    css = extra if preset['override'] else '\n'.join(filter(None, [css, extra]))
+                views[scope] = view_theme(dict(selected=source['selected'], source=css, preset=name[5:]))
+            else:
+                raise ValueError('Choose an existing theme.')
+            if views:
+                current['views'] = views
+            else:
+                current.pop('views', None)
         elif action == 'select' and name in THEMES:
-            # A saved theme owns its own extra styles. Restore the user's
-            # previous layers on returning to the built-in themes.
+            # Restore the user's extra CSS, keeping the current view choices
+            # independent of a change to the main dropdown.
             if previous is not None:
-                current = previous.copy()
+                for key in ('main', 'popup', 'enabled', 'override'):
+                    current[key] = previous[key]
             active, previous = '', None
             current.update(selected=name)
             current.pop('source', None)
@@ -133,6 +188,7 @@ class ThemeLibrary:
             # Rescue a hidden or unreadable editor without losing anyone's work.
             active, previous = '', None
             current.pop('source', None)
+            current.pop('views', None)
             current.update(enabled=False, override=False, selected='main')
         else:
             raise ValueError('Choose an existing theme.')

@@ -157,7 +157,7 @@ const controls = [
     ['Local Audio Server for Yomitan',true],['Use Yomitan settings',true],['Deck',['Mining','Listening','Reading']],
     ['Note type',['Vocabulary','Basic']]
   ]],
-  ['Themes', [['Theme', Object.keys(themes)],['Use extra CSS',false],['Replace theme',false]]]
+  ['Themes', [['Main', Object.keys(themes)],['Dictionary', ['Match main',...Object.keys(themes)]],['Lookup popup', ['Match main',...Object.keys(themes)]]]]
 ];
 const sections = controls.map(([name, fields], index) => {
   const block = document.createElement('details');

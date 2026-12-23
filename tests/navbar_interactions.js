@@ -9,6 +9,15 @@
   try {
     navbarEditToggle.click();
     const icon = layout().icon_order[0];
+    context('pane-stay-visible');
+    const toggle = el('pane-stay-visible');
+    const pressed = toggle.getAttribute('aria-pressed');
+    const highlight = navbarIconMenu.querySelector('.navbar-icon-highlight input');
+    verify(highlight.checked,'toggle highlights by default');
+    highlight.click();
+    verify(!toggle.classList.contains('navbar-highlighted') && toggle.getAttribute('aria-pressed')===pressed,
+      'disabling highlight leaves the action unchanged');
+    closeNavbarIconMenu();
     context('screen-ocr-button');
     verify(!navbarIconMenu.querySelector('[data-action]'),'native action locked');
     select('[data-variant="2"]');
@@ -24,6 +33,8 @@
     verify(navbarIconMenu.querySelector('.navbar-icon-actions').hidden,'label compact');
     select('[aria-expanded]');
     select('[data-action="settings"]');
+    select('.navbar-icon-highlight input');
+    verify(el('navbar-label-1').classList.contains('navbar-highlighted'),'label uses assigned page state');
     verify(navbarStyle('navbar-label-1').action==='settings','label action');
     closeNavbarIconMenu();
     context('navbar-divider-1');

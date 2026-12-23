@@ -8,29 +8,28 @@ Open **Settings → Themes**. **Main** keeps the standard appearance. The other 
 | --- | --- |
 | Main | Standard controls and colors |
 | Tavern | Dark wood tones, brass edges and cream text |
-| Manga | Black ink, white controls and screen tones. Uses Wild Words where available, with local font fallbacks. |
 | Parchment | Warm paper and dark brown ink |
 | Evergreen | Deep green surfaces and light accents |
 | Midnight | Cool dark surfaces and pale highlights |
 
-Choosing a theme applies it and loads its CSS into the editor. The **Main** editor shows the default palette. The other built-in themes include their control rules. You can edit a copy of any theme and save it under a new name. Existing Classic Library selections now appear as **Tavern**.
+Choose a theme from each dropdown. For example, use **Tavern** for Main, **Parchment** for Dictionary and **Midnight** for Lookup popup. Choose **Match main** in either of the last two dropdowns to follow the main theme. The external Yomitan overlay has its own appearance settings.
 
 ## CSS editor
 
-The dictionary and its lookup popup are separate web documents. Use **Theme CSS** for shared rules. Use **Dictionary** or **Lookup popup** for changes specific to that view. The external Yomitan overlay has its own appearance settings.
+Selecting a theme applies it and loads its CSS. Click a section name beside its dropdown to switch editors. **Main** controls the window, navbar and settings. **Dictionary** covers the search panes, history and entries. **Lookup popup** controls the separate lookup window. Editing a view set to **Match main** creates an independent copy.
 
 1. Edit the CSS or open **CSS examples and shortcuts** and choose a snippet to append it to the active tab.
 2. Choose **Apply CSS** or press **Ctrl+Enter**. **Revert edits** discards changes made since you last applied the CSS.
-3. Choose **Save as theme**, type a name beside the button and press **✓** or **Enter**. **×** cancels naming and keeps your draft. The new theme appears in the **Theme** list under **Saved themes**. Save your work before switching themes.
+3. Choose **Save as theme**, type a name beside the button and press **✓** or **Enter**. **×** cancels naming and keeps your draft. The new theme appears under **Saved themes** in all three dropdowns. Choosing a saved theme in Main restores the combination. Choosing it for Dictionary or Lookup popup loads just that part.
 4. To update a saved theme, save it under the same name and confirm. To delete it, select it and choose **Delete theme**, then **Confirm delete**.
 
-Editing **Dictionary** or **Lookup popup** enables **Use extra CSS**. Ukijiten applies those rules after the shared theme. Check **Replace theme** to skip the shared theme and use just the per-view rules over the standard interface. Choose **Apply CSS** to apply either switch. Saving a theme stores all three tabs and both switches.
+**Extra CSS** keeps the separate window and popup overrides from earlier versions. Enable **Use extra CSS** to apply them after the selected themes. **Replace themes** skips the selected themes and applies only the extra rules over the standard interface.
 
 If a rule hides the controls, focus the main window and press **Ctrl+Alt+0**. This restores Main and disables extra CSS. Saved themes remain available.
 
 The editor accepts CSS, including variables, media queries, container queries, pseudo-elements and keyframes supported by Qt WebEngine. Each editor accepts up to 1 MiB. Use trusted stylesheets, particularly when they include external URLs. Scripts and native commands are separate from the CSS editor.
 
-### Dictionary example
+### Main window and dictionary examples
 
 ```css
 .panel {
@@ -69,9 +68,7 @@ The editor accepts CSS, including variables, media queries, container queries, p
 
 ### Image overrides
 
-**Background image…** and **Avatar image…** insert a local file reference into the editor. Apply the CSS to preview it. Remove the CSS rule and apply again to return to the configured images. A hidden side pane stays hidden until you enable it.
-
-The avatar is painted by Qt. Use the following variables on the dictionary's `:root` to control it from CSS.
+Enter local file URLs in the **Main** editor and choose **Apply CSS**. Remove the rule and apply again to return to the configured images. A hidden side pane stays hidden until you enable it.
 
 ```css
 :root {
@@ -106,6 +103,7 @@ Open Settings from the navbar. If Settings is in a split pane, choose **Modify n
 - Drag **|**, **…** or **Aa** from the settings row to add a divider, a tools menu or a text label. Each can be added more than once. Drop a button onto **…** to put it in that menu. Right-click **…** to choose which side it hides. Dividers separate menu groups.
 - Right-click a button on the navbar to change its design or mirroring. Built-in buttons keep their actions. Choose an alternate symbol or an uploaded image. Moving a button to **Disabled buttons** restores its last built-in design. Right-click a divider to choose a different line, ornament or blank space.
 - Use **+** to import a custom icon. Click it in the settings row to choose an action, set mirroring or remove it. Right-click it there to replace the image. On the navbar, right-click a custom icon or text label and choose **Function** to change its action. The terminal action runs a local shell command when clicked. Only assign commands you understand.
+- Choose **Highlight when active** below **Mirror on** to control the selected appearance of each button. Toggle actions follow the actual switch state. Page shortcuts follow the open page.
 - Finish with the checkmark. **×** discards the layout edit. Uploaded icons remain in the library.
 
 ### Navbar colors

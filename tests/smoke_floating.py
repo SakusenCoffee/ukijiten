@@ -2194,19 +2194,43 @@ with tempfile.TemporaryDirectory() as directory:
             return ['#62302a','#321917','#346b6f','#204446','#162b2d'].every(c=>colors.includes(c));
         })()""")
         js("navbarEditCancel.click()")
+        assert not js("!!document.querySelector('.theme-images')")
+        def select_view(scope, key):
+            js("""(() => {
+                const select=document.querySelector('[data-scope="%s"]').nextElementSibling;
+                select.value='%s';select.dispatchEvent(new Event('change'));
+            })()""" % (scope, key))
+            wait_until(lambda:js("document.querySelector('[data-scope=%s]').ariaPressed==='true'" % scope))
+        select_view('dictionary','parchment')
+        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Parchment')"))
+        select_view('popup','midnight')
+        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Midnight')"))
+        assert js("getComputedStyle(document.querySelector('.searchbar')).getPropertyValue('--ui-panel').trim()==='#f0e1c2'")
+        assert js("getComputedStyle(document.getElementById('settings')).backgroundImage.includes('115, 66, 101')")
+        window.show_hover_results('',[('先生','せんせい','[\"Teacher\"]',1,'Word fixture')],'')
+        wait_until(lambda:window.popup_ready and window.hover_popup.isVisible())
+        wait_until(lambda:popup_js("getComputedStyle(document.querySelector('#close')).backgroundImage.includes('48, 57, 91')"))
+        window.hide_hover_popup()
+        select_view('dictionary','follow')
+        select_view('popup','follow')
+        js("document.querySelector('[data-scope=source]').click()")
+        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Tavern')"))
         js("document.querySelector('.theme-actions [data-do=save]').click()")
         assert js("document.activeElement === document.querySelector('.theme-name input')")
         js("document.querySelector('.theme-name [data-do=cancel]').click()")
         assert js("document.querySelector('.theme-name').hidden")
+        js("window.testAvatarURL="+json.dumps(image_path.as_uri()))
         js("""(() => {
             const code=document.querySelector('.theme-code');
-            code.value+='\\n:root { --avatar-opacity: 63%; }';
+            code.value+='\\n:root { --avatar-opacity: 63%; --avatar-image: url("'+testAvatarURL+'"); }';
             code.dispatchEvent(new Event('input'));
             document.querySelector('.theme-actions [data-do=save]').click();
             document.querySelector('.theme-name input').value='Fixture';
             document.querySelector('.theme-name [data-do=confirm]').click();
         })()""")
         wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
+        assert window.avatar.css_values['avatar']==str(image_path)
+        assert window.settings['avatar']!=str(image_path)
         wait_until(lambda:js("document.querySelector('.theme-picker select').value==='user/Fixture'"))
         assert window.themes.active == 'Fixture'
         js("document.querySelector('.theme-reset').click()")

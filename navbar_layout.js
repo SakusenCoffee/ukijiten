@@ -181,6 +181,32 @@ function closeNavbarIconMenu() {
   hideNavbar();
 }
 
+function navbarHighlightEnabled(id, style) {
+  const target = style.action || id;
+  return style.highlight ?? (navbarButtons.get(target)?.hasAttribute('aria-pressed') || isNavbarMore(target));
+}
+
+function syncNavbarHighlights() {
+  const page = document.getElementById('inline-settings')?.dataset.page;
+  const pages = {'reading-stats-button':'stats','screen-ocr-button':'screen-ocr',
+    'translation-button':'translation',settings:'settings',dictionaries:'dictionaries'};
+  for (const node of navbar.querySelectorAll('button[id]')) {
+    const id = node.id;
+    const style = motion.navbar_layout.icons[id] || navbarStyle(id);
+    const action = style.action || (isNavbarLabel(id) || id===navbarSearchId ? navbarTitleId : id);
+    const target = navbarButtons.get(action);
+    const active = target?.getAttribute('aria-pressed')==='true' || node.getAttribute('aria-expanded')==='true' ||
+      (action===navbarTitleId ? !page : !!page && pages[action]===page);
+    node.classList.toggle('navbar-highlighted',active && navbarHighlightEnabled(id,style));
+  }
+}
+const highlightObserver = new MutationObserver(syncNavbarHighlights);
+highlightObserver.observe(panel,{childList:true});
+highlightObserver.observe(navbar,{attributes:true,subtree:true,attributeFilter:['aria-expanded']});
+for (const button of navbarButtons.values()) {
+  if (button?.hasAttribute('aria-pressed')) highlightObserver.observe(button,{attributes:true,attributeFilter:['aria-pressed']});
+}
+
 function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   if (navbarIconMenu?.dataset.icon === id && navbarIconMenu.dataset.compact === String(compact)) {
     closeNavbarIconMenu();
@@ -214,6 +240,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     button.setAttribute('aria-pressed', String((current.action ?? (isNavbarLabel(id)?navbarTitleId:'')) === action));
     const select = () => {
       save({action});
+      highlight.checked = navbarHighlightEnabled(id,{...current,...motion.navbar_layout[key]?.[id],action});
       for (const item of grid.children) item.setAttribute('aria-pressed', String(item === button));
     };
     button.onclick = () => {
@@ -234,6 +261,13 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   mirror.checked = !!current.mirror;
   mirror.onchange = () => save({mirror: mirror.checked});
   mirrorRow.append(document.createTextNode('Mirror on'), mirrorSymbol, mirror);
+  const highlightRow = document.createElement('label');
+  highlightRow.className = 'navbar-icon-highlight';
+  const highlight = document.createElement('input');
+  highlight.type = 'checkbox';
+  highlight.checked = navbarHighlightEnabled(id,current);
+  highlight.onchange = () => save({highlight:highlight.checked});
+  highlightRow.append('Highlight when active',highlight);
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'navbar-icon-remove';
@@ -279,6 +313,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     menu.append(choice);
   }
   menu.append(mirrorRow);
+  if (!isNavbarDivider(id)) menu.append(highlightRow);
   if (!compact && isNavbarIcon(id)) menu.append(remove);
   navbarIconMenu = menu;
   if (navbar.contains(anchor)) revealNavbar();
@@ -437,6 +472,7 @@ function renderNavbarLayout() {
   items.unshift(navbarDividerTool, navbarMoreTool, navbarLabelTool);
   for (const item of items) item.inert = !navbarEditing && !item.classList.contains('navbar-icon-tile');
   navbarDisabled.replaceChildren(...items, navbarIconAdd);
+  syncNavbarHighlights();
   if (!free) paintNavbarColors();
   if (free) {
     navbarPositionObserver.observe(navbar);

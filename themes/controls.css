@@ -29,7 +29,7 @@ html #inline-settings #settings-back-to-top {
   background:var(--ui-control) !important;
   color:var(--ui-fg) !important;
 }
-html #toolbar#toolbar button:not(:disabled):is(:hover,:focus-visible,.active,[aria-pressed=true]) {
+html #toolbar#toolbar button:not(:disabled):is(:hover,:focus-visible,.active,.navbar-highlighted) {
   background:var(--ui-selected) !important;
   color:var(--ui-on) !important;
 }
@@ -41,7 +41,7 @@ html #inline-settings :is(input[type=text], input[type=url], textarea, select):n
   color-scheme:var(--ui-scheme,dark);
 }
 html #inline-settings option { background: var(--ui-panel); color: var(--ui-fg); }
-html :is(#toolbar,#inline-settings,.searchbar,header,.recording-menu) button:not(:disabled):is(:hover,:focus-visible,.active,[aria-pressed=true],[aria-selected=true]),
+html :is(#toolbar,#inline-settings,.searchbar,header,.recording-menu) button:not(:disabled):is(:hover,:focus-visible,.active,.navbar-highlighted,[aria-pressed=true]:not(:where(#toolbar *)),[aria-selected=true]),
 html .word-buttons .word-button:is(:hover,:focus-visible,.word-browse) {
   --text: var(--ui-on);
   background: var(--ui-selected);
@@ -112,3 +112,66 @@ html #inline-settings .theme-scope button[aria-pressed=true] {
   color:var(--ui-on) !important;
 }
 html #inline-settings option { background:var(--ui-panel) !important;color:var(--ui-fg) !important; }
+
+/* Paint the background and foreground together, including controls that
+   normally force transparent backgrounds on top of the user's artwork. */
+html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled) {
+  color:var(--ui-fg) !important;
+  background:var(--ui-control) !important;
+}
+html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled):is(
+  [aria-pressed=true],[aria-selected=true],.active,:hover,:focus-visible) {
+  color:var(--ui-on) !important;
+  background:var(--ui-selected) !important;
+}
+html #inline-settings :is(.capture-quick-controls,.capture-section-tabs,.settings-section-tabs) button:not(:disabled),
+html #inline-settings button.settings-preview-heading {
+  --ui-on:var(--ui-focus);
+  --ui-selected:transparent;
+  --ui-selected-relief:none;
+}
+html #inline-settings .capture-quick-controls button:not(:disabled) { color:var(--ui-fg); }
+html #inline-settings .capture-quick-controls button:not(:disabled):is(:hover,:focus-visible) { color:var(--ui-focus); }
+/* Keep compound controls, fields and sliders on the same palette. */
+html #inline-settings :is(.settings-fade-panes,.settings-fade-top>.settings-row,.settings-transition-controls>.settings-row,.settings-image-rotation>.settings-row,
+  .settings-image-mirrors,.settings-text-color,.settings-color-controls,.settings-font-grid>.settings-row,
+  .settings-image-actions>.settings-row,.pane-corner-controls,.settings-reveal) {
+  border-color:var(--ui-stroke);
+  color:var(--ui-fg);
+  background:var(--ui-group,var(--ui-control));
+  box-shadow:inset 0 1px #ffdf9c17,0 1px 2px #12080373;
+}
+html #inline-settings :is(.settings-fade-panes,.settings-image-mirrors) .settings-row {
+  color:var(--ui-fg);border-color:var(--ui-stroke);
+}
+html #inline-settings :is(input[type=number],select) {
+  color:var(--ui-fg)!important;background:var(--ui-slot)!important;
+  border-color:var(--ui-stroke)!important;border-radius:4px;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ui-stroke) 45%,transparent),inset 0 1px 4px #0006;
+  color-scheme:var(--ui-scheme,dark);
+}
+html #inline-settings input[type=number] { padding-inline:5px; }
+html #inline-settings .settings-reveal select { min-width:9em; }
+html #inline-settings input[type=checkbox]:not(:disabled) {
+  border-color:var(--ui-stroke)!important;background:var(--ui-slot)!important;
+  box-shadow:inset 0 1px 2px #0007,0 1px #ffe7ac24;
+}
+html #inline-settings input[type=checkbox]:checked:not(:disabled) {
+  background:var(--ui-selected)!important;border-color:var(--ui-active)!important;
+}
+html #inline-settings input[type=checkbox]:not(:disabled)::after {
+  background:var(--ui-thumb,var(--ui-fg));box-shadow:0 1px 2px #0007;
+}
+html #inline-settings input[type=checkbox]:checked:not(:disabled)::after {
+  background:var(--ui-thumb-on,var(--ui-on));
+}
+html :is(#inline-settings,.navbar-icon-menu) input[type=checkbox] { accent-color:var(--ui-active); }
+html .navbar-icon-menu {
+  color:var(--ui-fg);background:var(--ui-panel);border-color:var(--ui-stroke);
+  color-scheme:var(--ui-scheme,dark);
+}
+html .navbar-icon-menu :is(button,select) { color:inherit; }
+html .navbar-icon-menu select { background:var(--ui-slot); }
+html .navbar-icon-menu button:is([aria-pressed=true],:hover,:focus-visible) {
+  background:var(--ui-selected);color:var(--ui-on);outline-color:var(--ui-stroke);
+}

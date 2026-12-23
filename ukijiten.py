@@ -360,12 +360,6 @@ class Bridge(QObject):
         except (OSError, TypeError, ValueError):
             return
 
-    @Slot(result=str)
-    def choose_css_image(self):
-        path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose a CSS image', '',
-                                              'Images (*.png *.gif *.webp *.jpg *.jpeg *.bmp)')
-        return Path(path).as_uri() if path else ''
-
     @Slot(str, str, str)
     def word_action(self, token, action, payload):
         self.owner.word_actions.request(token, action, payload)
@@ -2766,6 +2760,8 @@ class FloatingDictionary(QWidget):
                 layout = copy.deepcopy(previous)
                 layout['icons'][identifier] = {'file': filename, 'action': action.currentData(),
                                                'mirror': editor.auto_sides.isChecked(), 'flipped': icon.get('flipped', False)}
+                if 'highlight' in icon:
+                    layout['icons'][identifier]['highlight'] = icon['highlight']
                 self.settings['navbar_layout'] = navbar_layout(layout)
                 try:
                     self.save_preferences()

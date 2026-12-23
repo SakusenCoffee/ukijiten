@@ -1,5 +1,8 @@
 /* Tavern. Oxblood leather, brass edging, and dark green cloth. */
 :root {
+  --ui-group:linear-gradient(165deg,#3b2920ec,#261913e8);
+  --ui-thumb:linear-gradient(#ffe9ba,#b98548);
+  --ui-thumb-on:linear-gradient(#583424,#281810);
   --ui-panel:#261c18;
   --ui-fg:#ffeac6;
   --ui-quiet:#d1b392;
@@ -46,62 +49,9 @@ html :is(#toolbar,#inline-settings) button.navbar-custom-icon {
   --ui-control:linear-gradient(160deg,hsl(var(--navbar-icon-hue,180) 36% 32%),
                hsl(var(--navbar-icon-hue,180) 38% 20%) 70%,hsl(var(--navbar-icon-hue,180) 35% 13%));
 }
-/* Paint the background and foreground together, including controls that
-   normally force transparent backgrounds on top of the user's artwork. */
-html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled) {
-  color:var(--ui-fg) !important;
-  background:var(--ui-control) !important;
-}
-html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled):is(
-  [aria-pressed=true],[aria-selected=true],.active,:hover,:focus-visible) {
-  color:var(--ui-on) !important;
-  background:var(--ui-selected) !important;
-}
-html #inline-settings :is(.capture-quick-controls,.capture-section-tabs,.settings-section-tabs) button:not(:disabled),
-html #inline-settings button.settings-preview-heading {
-  --ui-on:var(--ui-focus);
-  --ui-selected:transparent;
-  --ui-selected-relief:none;
-}
-html #inline-settings .capture-quick-controls button:not(:disabled) { color:var(--ui-fg); }
-html #inline-settings .capture-quick-controls button:not(:disabled):is(:hover,:focus-visible) { color:var(--ui-focus); }
 html #inline-settings .settings-preview-group > h3.settings-preview-heading,
 html #inline-settings .settings-preview-group > button.settings-preview-heading {
   color:#ffd598 !important; text-shadow:0 1px 3px #1b0c05; font-family:Georgia, "Noto Serif", serif;
 }
 html #inline-settings .stats-card strong { color:#fbd596; }
 html .toolbar-divider { background:linear-gradient(transparent,#d9ae73,transparent); }
-
-/* Settings use the same brass edges and recessed fields as the toolbar. */
-html #inline-settings :is(.settings-fade-panes,.settings-fade-top>.settings-row,.settings-transition-controls>.settings-row,.settings-image-rotation>.settings-row,
-  .settings-image-mirrors,.settings-text-color,.settings-color-controls,.settings-font-grid>.settings-row,
-  .settings-image-actions>.settings-row,.pane-corner-controls,.settings-reveal) {
-  border-color:#b98854a6;
-  color:var(--ui-fg);
-  background:linear-gradient(165deg,#3b2920ec,#261913e8);
-  box-shadow:inset 0 1px #ffdf9c17,0 1px 2px #12080373;
-}
-html #inline-settings :is(.settings-fade-panes,.settings-image-mirrors) .settings-row {
-  color:var(--ui-fg);border-color:#af824e80;
-}
-html #inline-settings :is(input[type=number],select) {
-  color:var(--ui-fg)!important;background:var(--ui-slot)!important;
-  border-color:var(--ui-stroke)!important;border-radius:4px;
-  box-shadow:inset 0 0 0 1px #c590556e,inset 0 1px 4px #0006;
-  color-scheme:dark;
-}
-html #inline-settings input[type=number] { padding-inline:5px; }
-html #inline-settings .settings-reveal select { min-width:9em; }
-html #inline-settings input[type=checkbox]:not(:disabled) {
-  border-color:var(--ui-stroke)!important;background:var(--ui-slot)!important;
-  box-shadow:inset 0 1px 2px #0007,0 1px #ffe7ac24;
-}
-html #inline-settings input[type=checkbox]:checked:not(:disabled) {
-  background:var(--ui-selected)!important;border-color:#f7cd89!important;
-}
-html #inline-settings input[type=checkbox]:not(:disabled)::after {
-  background:linear-gradient(#ffe9ba,#b98548);box-shadow:0 1px 2px #0007;
-}
-html #inline-settings input[type=checkbox]:checked:not(:disabled)::after {
-  background:linear-gradient(#583424,#281810);
-}
