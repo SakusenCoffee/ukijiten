@@ -19,6 +19,14 @@ explanation when the current compositor cannot supply the effect. Pinning is
 left to the desktop menu on non-KWin Wayland sessions. Image controls remain usable.
 Closing without a system tray exits, instead of leaving an inaccessible process.
 
+## Taskbar and tray
+
+The main dictionary is a regular taskbar window. Minimizing it keeps its taskbar entry. On desktops with a system tray, closing it hides it in the tray. Click the tray icon to restore it or use **Quit Ukijiten** to exit. Lookup prompts and hover popups are transient windows.
+
+Run `.venv/bin/python tools/install_launcher.py` from the project directory to install the per-user app menu entry. It uses the interpreter that ran the command. If you move the project or change Python environments, run it again with `--replace`. The launcher is stored in `$XDG_DATA_HOME/applications/ukijiten.desktop`, usually `~/.local/share/applications/ukijiten.desktop`.
+
+On Plasma, if a previous installation is still hidden, check **System Settings → Window Rules** for a **Skip taskbar** rule that matches the main Ukijiten window. Keep the **Keep above** rule if you use the pin button.
+
 ## Shortcuts
 
 Run `python shortcut_daemon.py` to register shortcuts. Automatic registration

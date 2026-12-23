@@ -32,7 +32,7 @@ def main():
         args.export.write_text(page, encoding='utf-8')
         return 0
 
-    from PySide6.QtGui import QIcon
+    from desktop_support import application_icon
     from PySide6.QtWidgets import QApplication
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -41,7 +41,7 @@ def main():
     app.setDesktopFileName('ukijiten-preview')
     view = QWebEngineView()
     view.setWindowTitle('Ukijiten · Settings and statistics')
-    view.setWindowIcon(QIcon.fromTheme('accessories-dictionary'))
+    view.setWindowIcon(application_icon())
     screen = app.primaryScreen().availableGeometry()
     view.resize(min(1330, round(screen.width() * .9)), min(900, round(screen.height() * .9)))
     view.setHtml(page)

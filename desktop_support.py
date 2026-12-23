@@ -3,8 +3,16 @@ from dataclasses import asdict, dataclass
 import ctypes
 from importlib.util import find_spec
 import os
+from pathlib import Path
 import shutil
 import sys
+
+
+def application_icon():
+    """Prefer the desktop's dictionary icon and fall back to the bundled book."""
+    from PySide6.QtGui import QIcon
+    fallback = Path(__file__).resolve().parent / 'assets' / 'ukijiten.svg'
+    return QIcon.fromTheme('accessories-dictionary', QIcon(str(fallback)))
 
 
 def native_capture_python():

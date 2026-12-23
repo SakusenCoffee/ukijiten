@@ -55,7 +55,7 @@ from uuid import uuid4
 from time import monotonic
 from font_presets import PARTS as ENTRY_COLOR_PARTS, color_preset, load_presets, edit_presets
 from popup_clicks import PopupClicks
-from desktop_support import detect_desktop, blur_available
+from desktop_support import application_icon, detect_desktop, blur_available
 from dataclasses import replace
 
 import shiboken6
@@ -1199,8 +1199,10 @@ class FloatingDictionary(QWidget):
         self.manager = None
         self.quitting = False
         self.setWindowTitle('Ukijiten')
-        window_type = Qt.WindowType.Tool if self.desktop_support.tray else Qt.WindowType.Window
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | window_type)
+        # The main dictionary belongs in the taskbar even with a tray present.
+        # Only transient lookup windows should use Qt.Tool.
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+        self.setWindowIcon(application_icon())
         if self.desktop_support.pin == 'qt':
             self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint,self.keep_above_enabled)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -1293,7 +1295,7 @@ class FloatingDictionary(QWidget):
         if not self.server.listen(SOCKET_NAME):
             raise RuntimeError(f'Cannot register floating dictionary socket: {self.server.errorString()}')
         self.server.newConnection.connect(self.accept_connection)
-        self.tray = QSystemTrayIcon(QIcon.fromTheme('accessories-dictionary'), self)
+        self.tray = QSystemTrayIcon(self.windowIcon(), self)
         menu = QMenu(self)
         menu.addAction('Show dictionary', self.show_and_raise)
         menu.addAction('Settings…', self.open_settings)

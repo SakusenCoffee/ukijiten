@@ -89,7 +89,13 @@ with tempfile.TemporaryDirectory() as directory:
     hover_lookup.hover_lookup=lambda payload,cancelled,**kwargs:original_hover(payload,cancelled,path,**kwargs)
     sources=floating.StatsSettings(root)
     sources.save({'mokuro_browser':{'path':str(root/'mokuro-browser.sqlite3')}})
-    window=floating.FloatingDictionary()
+    with patch.object(QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True):
+        window=floating.FloatingDictionary()
+    assert window.desktop_support.tray
+    assert window.windowType() == Qt.WindowType.Window
+    assert window.windowFlags() & Qt.WindowType.FramelessWindowHint
+    assert not window.windowIcon().pixmap(32, 32).isNull()
+    assert window.tray.icon().cacheKey() == window.windowIcon().cacheKey()
     window.show()
     shortcut_client=None
     try:

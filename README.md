@@ -17,7 +17,7 @@ python -m pip install -r requirements.txt
 python ukijiten.py
 ```
 
-For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository. If the window is hard to see over a light desktop, open **Settings → Main pane** and adjust its background and opacity.
+For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository. To add Ukijiten to your desktop's app menu and associate its icon with the open window, run `.venv/bin/python tools/install_launcher.py` once. If the window is hard to see over a light desktop, open **Settings → Main pane** and adjust its background and opacity.
 
 ### Add dictionaries
 

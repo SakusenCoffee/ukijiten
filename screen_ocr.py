@@ -16,9 +16,9 @@ from uuid import uuid4
 
 import regex
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QLocalSocket
-from desktop_support import native_capture_python
+from desktop_support import application_icon, native_capture_python
 from reading_stats import japanese_characters
 from screen_ocr_engine import OCR_DEFAULTS, OCR_MODELS
 from screen_ocr_gamepad import OverlayGamepad
@@ -1076,7 +1076,7 @@ class ScreenOcr(QObject):
         environment.insert("UKIJITEN_OVERLAY_HELPER", "1")
         environment.insert("UKIJITEN_GAMEPAD_JS", str(ROOT / 'overlay_gamepad.js'))
         icon = self.config.with_name('ukijiten-overlay.png')
-        if QIcon.fromTheme('accessories-dictionary').pixmap(64, 64).save(str(icon)):
+        if application_icon().pixmap(64, 64).save(str(icon)):
             environment.insert('UKIJITEN_OVERLAY_ICON', str(icon))
         environment.insert("APPDIR", str(appdir))
         self.overlay_process.setProcessEnvironment(environment)

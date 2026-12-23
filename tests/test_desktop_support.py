@@ -4,6 +4,28 @@ from desktop_support import classify,service_present
 
 
 class DesktopTests(unittest.TestCase):
+    def test_launcher_keeps_venv_paths_and_escapes_desktop_field_codes(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from tools.install_launcher import desktop_entry, main
+        entry = desktop_entry(Path('/home/name with %f/dict'), '/home/name/.venv/bin/python')
+        self.assertIn('Exec="/home/name/.venv/bin/python" "/home/name with %%f/dict/ukijiten.py"', entry)
+        self.assertIn('StartupWMClass=Ukijiten\n', entry)
+        self.assertRaises(ValueError, desktop_entry, Path('/home/line\nbreak'), '/usr/bin/python')
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, XDG_DATA_HOME=folder), \
+                patch('sys.argv', ['install_launcher.py']), patch('builtins.print'):
+            main()
+            path = Path(folder) / 'applications/ukijiten.desktop'
+            self.assertTrue(path.is_file())
+            path.write_text('custom')
+            with patch('sys.stderr'), self.assertRaises(SystemExit):
+                main()
+            self.assertEqual(path.read_text(), 'custom')
+            with patch('sys.argv', ['install_launcher.py', '--replace']):
+                main()
+            self.assertIn('Name=Ukijiten', path.read_text())
+
     def test_kde_wayland(self):
         support=classify('wayland','KDE',kwin=True,blur=True,tray=True,kglobalaccel=True)
         self.assertTrue(support.blur)
