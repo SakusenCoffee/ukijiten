@@ -515,8 +515,8 @@ class MangaOcr(QObject):
             self.set_status('The local OCR runtime is missing. Install the Ukijiten OCR runtime to scan.')
             return
         self.job = (tab, page_id, digest, geometry, self.area_revision)
-        self.status = 'Scanning Japanese text…'
-        self.changed.emit()
+        if not self.shared or not self.settings['auto']:
+            self.set_status('Scanning Japanese text…')
         if self.worker.state() == QProcess.ProcessState.NotRunning:
             self.worker_buffer = b''
             self.worker.start(str(python), ['-u', str(ROOT / 'screen_ocr_engine.py'), str(os.getpid())])
@@ -570,7 +570,12 @@ class MangaOcr(QObject):
                 self.result['id'] = hashlib.sha256(json.dumps(self.result['lines']).encode()).hexdigest()
                 if self.overlay:
                     self.overlay.update_display(self.monitor_index, {'data': japanese})
-                self.status = f"{len(self.result['lines'])} lines across {self.display_count} displays." if self.display_count > 1 else f"{len(lines)} lines found."
+                if self.settings['auto']:
+                    self.status = ''
+                elif self.display_count > 1:
+                    self.status = f"{len(self.result['lines'])} lines across {self.display_count} displays."
+                else:
+                    self.status = f'{len(lines)} lines found.'
                 self.changed.emit()
                 if self.remaining:
                     self.tick()
@@ -578,7 +583,8 @@ class MangaOcr(QObject):
             self.overlay_pending = self.settings['overlay']
             if self.overlay and self.settings['source'] == 'window':
                 self.overlay.update({**response, 'data': japanese})
-            self.status = f'{len(lines)} lines found.' if lines else 'No Japanese text found.'
+            self.status = '' if self.shared and self.settings['auto'] else (
+                f'{len(lines)} lines found.' if lines else 'No Japanese text found.')
             raw = response.get('data', [])
             statistics = (raw[index]['text'] for index in response.get('stat_lines', range(len(raw))))
             text = '\n'.join(line for line in statistics if JAPANESE.search(line))

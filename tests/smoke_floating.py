@@ -1222,6 +1222,24 @@ with tempfile.TemporaryDirectory() as directory:
         window.manga_ocr.enabled = True
         window.manga_ocr.window_state = 'ready'
         window.manga_ocr.changed.emit()
+        scan_now = "document.querySelector('#manga-ocr [data-action=scan]')"
+        window.manga_ocr.command({'action': 'setting', 'key': 'areas', 'value': [[0, 0, 1, 1]]})
+        wait_until(lambda:js('!'+scan_now+'.disabled'))
+        js("""
+            (() => {
+                const page = document.getElementById('manga-ocr');
+                const first = {text:'同じ文章', box:[0, 0, .4, .1], vertical:false};
+                page.setResult({id:'first', lines:[first]});
+                const paragraph = page.querySelector('[data-lines] p');
+                page.setResult({id:'second', lines:[{...first, box:[.2, 0, .4, .1]}]});
+                window.screenTranscriptStable = paragraph === page.querySelector('[data-lines] p');
+            })()
+        """)
+        assert js('window.screenTranscriptStable')
+        with patch.object(window.manga_ocr, 'job', object()):
+            window.manga_ocr.changed.emit()
+            wait_until(lambda:js("document.querySelector('#manga-ocr [data-scan-url]').disabled"))
+            assert js('!'+scan_now+'.disabled')
         js("document.getElementById('capture-configuration-tab-window').click()")
         wait_until(lambda:js("document.getElementById('capture-start').disabled"))
         with patch.object(window.screen_ocr,'start_worker') as start_worker:

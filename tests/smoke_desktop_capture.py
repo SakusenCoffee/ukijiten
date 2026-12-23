@@ -44,6 +44,8 @@ def run():
         capture = MangaOcr(temp, lambda: runtime, lambda shortcut: True, app, overlay=overlay)
         readings = []
         capture.recognized.connect(lambda *args: readings.append(args))
+        statuses = []
+        capture.changed.connect(lambda: statuses.append(capture.status))
 
         def wait(test):
             deadline = monotonic() + 20
@@ -72,6 +74,13 @@ def run():
                     capture.command({'action': 'scan'})
                     wait(lambda: contains('晴れ') and not capture.remaining and not capture.job)
                     assert contains('辞書') and not contains('天気')
+                    statuses.clear()
+                    capture.command({'action': 'setting', 'key': 'auto', 'value': True})
+                    labels[0].setText('明日は雨です。')
+                    wait(lambda: contains('雨'))
+                    assert 'Scanning Japanese text…' not in statuses
+                    assert capture.status == ''
+                    capture.command({'action': 'setting', 'key': 'auto', 'value': False})
                 assert not readings
                 capture.command({'action': 'close'})
                 wait(lambda: capture.window_state == 'closed' and not capture.worker_stopping)

@@ -62,6 +62,7 @@ function createMangaOcr(state) {
   const boxes = field('[data-boxes]');
   const lookup = field('[data-lookup]');
   let current, recording = false, selected = '', resultId, requestedResult;
+  let transcript = [];
 
   for (const control of page.querySelectorAll('[data-key]')) {
     control.onchange = () => settings(control.dataset.key, control.type === 'checkbox' ? control.checked : control.value);
@@ -142,14 +143,20 @@ function createMangaOcr(state) {
         if (result.id === resultId) preview.hidden = true;
       });
     } else releasePreview();
-    lines.replaceChildren();
+    const nextLines = result?.lines || [];
+    if (transcript.length !== nextLines.length || nextLines.some((line, index) => line.text !== transcript[index])) {
+      transcript = nextLines.map(line => line.text);
+      lines.replaceChildren(...transcript.map(text => {
+        const paragraph = document.createElement('p');
+        paragraph.textContent = text;
+        return paragraph;
+      }));
+      lookup.disabled = true;
+      selected = '';
+    }
     boxes.replaceChildren();
-    lookup.disabled = true;
-    selected = '';
-    for (const line of result?.lines || []) {
-      const paragraph = document.createElement('p');
-      paragraph.textContent = line.text;
-      lines.append(paragraph);
+    if (!result?.image) return;
+    for (const line of nextLines) {
       const label = document.createElement('span');
       label.textContent = line.text;
       const [x, y, w, h] = line.box.map(value => value * 100 + '%');
@@ -277,7 +284,7 @@ function createMangaOcr(state) {
     enabled.checked = next.enabled;
     field('[data-action=areas_preview]').hidden = desktop || !sharedWindow;
     field('[data-action=areas_preview]').disabled = blocked || !ready;
-    field('[data-action=scan]').disabled = blocked || !next.enabled || next.busy || (sharedWindow && !desktop && !next.settings.areas.length);
+    field('[data-action=scan]').disabled = blocked || !next.enabled || (!desktop && !next.settings.areas.length);
     overlayControl.disabled = !ready && !desktop;
     if (next.local_overlay) {
       field('[data-overlay-title]').textContent = 'Dictionary overlay';
@@ -286,10 +293,15 @@ function createMangaOcr(state) {
     const align = field('[data-action=align_overlay]');
     align.hidden = desktop || !sharedWindow || !next.settings.yomitan || !next.can_align;
     align.disabled = !next.enabled;
-    field('[data-overlay-status]').textContent = next.overlay_status || '';
-    if (!recording) bind.textContent = mangaShortcutLabel(next.settings.hotkey);
-    field('[data-status]').textContent = blocked ? 'Stop Game OCR before starting Screen OCR.' : next.status ||
+    const overlayStatus = field('[data-overlay-status]');
+    const overlayMessage = next.overlay_status || '';
+    if (overlayStatus.textContent !== overlayMessage) overlayStatus.textContent = overlayMessage;
+    const shortcutLabel = mangaShortcutLabel(next.settings.hotkey);
+    if (!recording && bind.textContent !== shortcutLabel) bind.textContent = shortcutLabel;
+    const status = field('[data-status]');
+    const message = blocked ? 'Stop Game OCR before starting Screen OCR.' : next.status ||
       ({opening: desktop ? 'Share the selected displays…' : 'Choose your browser window…', closing: 'Stopping…'})[next.browser_state] || '';
+    if (status.textContent !== message) status.textContent = message;
     if (!next.result_id) page.setResult(null);
     if (next.result_id !== requestedResult) {
       requestedResult = next.result_id;
