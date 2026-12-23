@@ -103,7 +103,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("getComputedStyle(document.getElementById('clear-query')).display")=='none'
         assert js("getComputedStyle(document.getElementById('secondary-clear')).display")=='none'
         assert js("""[...lookupCells.values()].every(cell =>
-            cell.input.placeholder==='/{term} for definition search')""")
+            cell.input.placeholder==='/word for definition search')""")
         assert js("!!document.getElementById('toolbar-tools-toggle')")
         js("document.getElementById('toolbar-tools-toggle').click()")
         assert js("tools.matches(':popover-open')")
@@ -2327,7 +2327,7 @@ with tempfile.TemporaryDirectory() as directory:
         js("closeSettings();setQuery('/')")
         window.search('/')
         wait_until(lambda:js("results.textContent.includes('No matches')"))
-        assert js("query.placeholder==='/{term} for definition search'")
+        assert js("query.placeholder==='/word for definition search'")
         js("setQuery('/onion')")
         window.search('/onion')
         wait_until(lambda:js("results.querySelector('h3')?.textContent.includes('玉ねぎ')"))
