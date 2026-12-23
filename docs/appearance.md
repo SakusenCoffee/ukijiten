@@ -102,10 +102,16 @@ Click a swatch and choose **Load** or **Delete**. Drag a swatch left or right to
 
 Open Settings from the navbar. If Settings is in a split pane, choose **Modify navbar** to enter full-page Settings. Click the pencil to begin editing.
 
-- Drag an item horizontally. Its center is saved as a fraction of the navbar width. On a narrow window the controls move together to avoid overlap. They return to their saved locations when space allows.
-- Drop an action onto **…** to put it in the menu. Move a button into **Disabled buttons** to take it off the navbar.
-- Drag a divider or **Aa** onto the navbar to add a spacer or label. You can add more than one.
-- Use **+** to import a custom icon. Select the icon in the settings row to choose an action, set mirroring or remove it. Right-click an icon on the navbar to change its action or mirroring. The terminal action runs a local shell command when clicked. Only assign commands you understand.
+- Drop a button beside another to keep them together. Drop it in a gap to save its center as a fraction of the navbar width. On narrow windows the controls move together to avoid overlap.
+- Drag **|**, **…** or **Aa** from the settings row to add a divider, a tools menu or a text label. Each can be added more than once. Drop a button onto **…** to put it in that menu. Right-click **…** to choose which side it hides. Dividers separate menu groups.
+- Right-click a button on the navbar to change its design or mirroring. Built-in buttons keep their actions. Choose an alternate symbol or an uploaded image. Moving a button to **Disabled buttons** restores its last built-in design. Right-click a divider to choose a different line, ornament or blank space.
+- Use **+** to import a custom icon. Click it in the settings row to choose an action, set mirroring or remove it. Right-click it there to replace the image. On the navbar, right-click a custom icon or text label and choose **Function** to change its action. The terminal action runs a local shell command when clicked. Only assign commands you understand.
 - Finish with the checkmark. **×** discards the layout edit. Uploaded icons remain in the library.
+
+### Navbar colors
+
+Click the palette beside **×** in edit mode. The strip follows the width of the navbar. Select a cell or drag across a range, then choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Use theme** to clear the selected range.
+
+**Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. Paint empty cells before dragging a button onto them. **Blend** smooths the transitions between adjacent colors. **Undo** affects only color edits, leaving the button order intact. **Reset colors** restores the theme across the strip.
 
 To preview alternate Settings and Stats layouts without changing any preferences, run `python tools/design_preview.py`.

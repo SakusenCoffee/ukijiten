@@ -70,7 +70,21 @@ const navbarNewLabel = 'new-label';
 const isNavbarDivider = id => id.startsWith('navbar-divider-');
 const isNavbarLabel = id => id.startsWith('navbar-label-');
 const isNavbarIcon = id => id.startsWith('navbar-icon-');
-const spareNavbarDivider = () => motion.navbar_layout.disabled.find(isNavbarDivider);
+const navbarMoreTool = document.createElement('button');
+navbarMoreTool.type = 'button';
+navbarMoreTool.title = navbarMoreTool.ariaLabel = 'Add more tools menu';
+navbarMoreTool.innerHTML = toolsToggle.innerHTML;
+navbarMoreTool.draggable = true;
+function spareNavbarItem(prefix) {
+  const used = new Set(navbarPositions.flatMap(side => motion.navbar_layout[side]));
+  if (prefix==='navbar-more-' && !used.has(navbarMoreId)) return navbarMoreId;
+  let n=1;
+  while (used.has(prefix+n)) n++;
+  return prefix+n;
+}
+const spareNavbarDivider = () => motion.navbar_layout.disabled.find(isNavbarDivider) || spareNavbarItem('navbar-divider-');
+const spareNavbarMore = () => spareNavbarItem('navbar-more-');
+navbarMoreTool.onclick = () => moveNavbarItem(spareNavbarMore(),'left');
 const navbarLabelText = id => motion.navbar_layout.labels?.[id] ?? navbarDefaultTitle;
 
 for (const [side, group] of Object.entries({...navbarGroups, disabled: navbarDisabled})) {
@@ -105,10 +119,7 @@ function renderNavbarIcon(id, side) {
       openNavbarIconMenu(id, button);
       return;
     }
-    if (icon.action === 'manga-ocr-button') openToolbarPane('manga_ocr_open');
-    else if (icon.action === 'command') app?.run_navbar_command(id);
-    else if (icon.action === navbarMoreId) toggleNavbarTools(button);
-    else action?.click();
+    invokeNavbarAction(id,icon.action,button);
   };
   button.oncontextmenu = event => {
     event.preventDefault();
@@ -118,35 +129,40 @@ function renderNavbarIcon(id, side) {
     } else openNavbarIconMenu(id, button, {compact:true});
   };
   if (side !== 'disabled') return button;
+  return navbarOptionTile(button,id);
+}
+
+function navbarOptionTile(button,id) {
   const tile = document.createElement('span');
   tile.className = 'navbar-icon-tile';
-  tile.classList.toggle('is-placed', navbarPositions.some(lane => motion.navbar_layout[lane].includes(id)));
+  tile.classList.toggle('is-placed', navbarPositions.some(lane =>
+    motion.navbar_layout[lane].some(key => key === id || navbarStyle(key).image === id)));
   const gear = document.createElement('button');
   gear.type = 'button';
   gear.className = 'navbar-icon-options';
   gear.title = gear.ariaLabel = 'Icon settings';
-  gear.onclick = () => openNavbarIconMenu(id, button);
+  gear.onclick = () => openNavbarIconMenu(id, button, {design:!isNavbarIcon(id)});
   tile.append(button, gear);
   return tile;
 }
 
 function navbarIconActions() {
-  return ['', navbarTitleId, ...navbarLanes.flatMap(side => motion.navbar_layout[side]).filter(id =>
-    id !== navbarTitleId && id !== navbarSearchId && !isNavbarDivider(id) && !isNavbarLabel(id) && !isNavbarIcon(id))];
+  return ['', navbarTitleId, ...Object.keys(navbarAlternates).filter(key => key !== navbarTitleId && key !== navbarSearchId)];
 }
 
 function navbarActionSymbol(id) {
   if (!id) return navbarImageSymbol;
   if (id === navbarTitleId) return navbarSearchIcon;
-  return navbarButtons.get(id)?.innerHTML || '';
+  return navbarSymbols.get(id) || '';
 }
 
 function openNavbarIconEditor(id, replaceImage = false) {
   if (navbarIconAdd.disabled || !app) return;
   navbarIconAdd.disabled = true;
   const symbols = Object.fromEntries(navbarIconActions().filter(Boolean).map(action => {
-    const button = navbarButtons.get(action);
-    const symbol = button?.querySelector('svg')?.cloneNode(true);
+    const button = document.createElement('span');
+    button.innerHTML = navbarActionSymbol(action);
+    const symbol = button.querySelector('svg');
     if (symbol) symbol.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     return [action, action === navbarTitleId ? navbarSearchIcon.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ') :
       symbol?.outerHTML || button?.textContent.trim() || ''];
@@ -159,12 +175,14 @@ function openNavbarIconEditor(id, replaceImage = false) {
 }
 
 function closeNavbarIconMenu() {
-  navbarIconMenu?.remove();
+  if (!navbarIconMenu) return;
+  navbarIconMenu.remove();
   navbarIconMenu = null;
+  hideNavbar();
 }
 
-function openNavbarIconMenu(id, anchor, {compact=false} = {}) {
-  if (navbarIconMenu?.dataset.icon === id) {
+function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
+  if (navbarIconMenu?.dataset.icon === id && navbarIconMenu.dataset.compact === String(compact)) {
     closeNavbarIconMenu();
     return;
   }
@@ -172,25 +190,28 @@ function openNavbarIconMenu(id, anchor, {compact=false} = {}) {
   const menu = document.createElement('div');
   menu.className = 'navbar-icon-menu';
   menu.dataset.icon = id;
+  menu.dataset.compact = compact;
+  const key = isNavbarIcon(id) ? 'icons' : 'designs';
+  const current = motion.navbar_layout[key]?.[id] || {};
+  if (design) menu.setAttribute('data-design','');
   menu.setAttribute('role', 'dialog');
-  menu.setAttribute('aria-label', 'Icon settings');
+  menu.setAttribute('aria-label', design ? 'Button design' : 'Icon settings');
   menu.setAttribute('popover', 'manual');
   const grid = document.createElement('div');
   grid.className = 'navbar-icon-actions';
   grid.hidden = compact;
   const save = patch => {
     const layout = motion.navbar_layout;
-    saveNavbarLayout({...layout, icons: {...layout.icons, [id]: {...layout.icons[id], ...patch}}});
+    saveNavbarLayout({...layout, [key]: {...layout[key], [id]: {...layout[key]?.[id], ...patch}}});
   };
-  for (const action of [...navbarIconActions(), 'command']) {
+  if (design) navbarDesignGrid(id,grid,save);
+  else for (const action of [...navbarIconActions().filter(action=>action||!isNavbarLabel(id)), 'command']) {
     const button = document.createElement('button');
     button.type = 'button';
-    const native = navbarButtons.get(action);
-    button.title = button.ariaLabel = action === 'command' ? 'Run command…' :
-      action ? native?.getAttribute('aria-label') || native?.title : 'Image only';
+    button.title = button.ariaLabel = navbarActionTitle(action);
     button.dataset.action = action;
     button.innerHTML = action === 'command' ? navbarCommandSymbol : navbarActionSymbol(action);
-    button.setAttribute('aria-pressed', String(motion.navbar_layout.icons[id].action === action));
+    button.setAttribute('aria-pressed', String((current.action ?? (isNavbarLabel(id)?navbarTitleId:'')) === action));
     const select = () => {
       save({action});
       for (const item of grid.children) item.setAttribute('aria-pressed', String(item === button));
@@ -210,7 +231,7 @@ function openNavbarIconMenu(id, anchor, {compact=false} = {}) {
   const mirror = document.createElement('input');
   mirror.type = 'checkbox';
   mirror.ariaLabel = mirrorRow.title;
-  mirror.checked = motion.navbar_layout.icons[id].mirror;
+  mirror.checked = !!current.mirror;
   mirror.onchange = () => save({mirror: mirror.checked});
   mirrorRow.append(document.createTextNode('Mirror on'), mirrorSymbol, mirror);
   const remove = document.createElement('button');
@@ -222,7 +243,11 @@ function openNavbarIconMenu(id, anchor, {compact=false} = {}) {
     const icons = {...previous.icons};
     delete icons[id];
     closeNavbarIconMenu();
-    saveNavbarLayout({...previous, icons, icon_order: previous.icon_order.filter(icon => icon !== id),
+    const designs = {...previous.designs};
+    for (const [key,value] of Object.entries(designs)) {
+      if (value.image === id) designs[key] = {...value,image:null};
+    }
+    saveNavbarLayout({...previous, icons, designs, icon_order: previous.icon_order.filter(icon => icon !== id),
       left: previous.left.filter(item => item !== id), right: previous.right.filter(item => item !== id)});
     if (navbarIconAdd.isConnected) navbarIconAdd.focus();
   };
@@ -243,9 +268,20 @@ function openNavbarIconMenu(id, anchor, {compact=false} = {}) {
     position();
   };
   if (compact) menu.append(actionToggle);
-  menu.append(grid, mirrorRow);
-  if (!compact) menu.append(remove);
+  menu.append(grid);
+  if (isNavbarMore(id)) {
+    const choice = document.createElement('label');
+    choice.className = 'navbar-hide-direction';
+    choice.innerHTML = 'Hide to the <select aria-label="Direction to hide buttons"><option value="left">Left</option><option value="right">Right</option></select>';
+    const select = choice.querySelector('select');
+    select.value = current.direction || 'left';
+    select.onchange = () => save({direction:select.value});
+    menu.append(choice);
+  }
+  menu.append(mirrorRow);
+  if (!compact && isNavbarIcon(id)) menu.append(remove);
   navbarIconMenu = menu;
+  if (navbar.contains(anchor)) revealNavbar();
   document.body.append(menu);
   menu.showPopover();
   position();
@@ -261,19 +297,26 @@ function renderNavbarItem(id, side) {
     if (isNavbarDivider(id)) node.className = 'toolbar-divider';
     else {
       node.type = 'button';
-      node.onclick = returnToLookup;
+      if (isNavbarMore(id)) {
+        node.onclick = () => toggleNavbarTools(node,id);
+        node.title = node.ariaLabel = 'More tools';
+        node.setAttribute('aria-haspopup','dialog');
+      } else if (isNavbarLabel(id)) {
+        node.onclick = () => invokeNavbarAction(id,navbarStyle(id).action || navbarTitleId,node);
+      } else node.onclick = returnToLookup;
       if (id === navbarSearchId) {
         node.innerHTML = navbarSearchIcon;
         node.title = 'Dictionary search';
         node.setAttribute('aria-label', node.title);
-      } else node.className = 'brand navbar-text-label';
+      } else if (isNavbarLabel(id)) node.className = 'brand navbar-text-label';
     }
     navbarButtons.set(id, node);
   }
-  if (isNavbarLabel(id) || id === navbarTitleId) node.textContent = navbarLabelText(id);
+  node.classList.remove('has-navbar-paint');
+  paintNavbarDesign(node,id);
   node.draggable = navbarEditing && !isNavbarLabel(id);
   if (isNavbarDivider(id)) {
-    node.setAttribute('aria-hidden', String(!navbarEditing));
+    node.setAttribute('role','separator');
     node.setAttribute('aria-label', 'Divider');
   }
   if (node.tagName !== 'BUTTON') node.tabIndex = navbarEditing ? 0 : -1;
@@ -302,7 +345,7 @@ function renderNavbarItem(id, side) {
 // bound, never a saved layout. Growing the window restores the exact anchors.
 function placeNavbarItems() {
   if (lookupPaneFrame || !navbar.classList.contains('navbar-positioned')) return;
-  const positions = motion.navbar_layout.positions;
+  const positions = motion.navbar_layout.positions || {};
   const bar = navbar.getBoundingClientRect();
   if (!bar.width) return;
   const spacing = parseFloat(getComputedStyle(navbar).columnGap) || 0;
@@ -331,43 +374,70 @@ function placeNavbarItems() {
       item.side === 'right' ? slack : 0;
     if (priority.indexOf(item.id) > priority.indexOf(items[pivot].id)) pivot = i;
   }
+  // An item with no independent position is packed against the previous
+  // left-hand item (or the next right-hand item), including floating groups.
+  for (let i=1;i<items.length;i++) {
+    if (items[i].side==='left' && !Number.isFinite(positions[items[i].id])) items[i].extra=items[i-1].extra;
+  }
+  for (let i=items.length-2;i>=0;i--) {
+    if (items[i].side==='right' && !Number.isFinite(positions[items[i].id])) items[i].extra=items[i+1].extra;
+  }
   // Move neighbours just enough to fit. The last dragged item takes priority.
   for (let i=pivot-1;i>=0;i--) items[i].extra = Math.min(items[i].extra,items[i+1].extra);
   for (let i=pivot+1;i<items.length;i++) items[i].extra = Math.max(items[i].extra,items[i-1].extra);
   for (const item of items) {
     item.node.style.setProperty('--navbar-shift',(item.x+item.extra-item.left).toFixed(2)+'px');
   }
+  paintNavbarColors();
 }
 
 const navbarPositionObserver = new ResizeObserver(placeNavbarItems);
+function navbarMenuOwner(lane,index,positions) {
+  const id = lane[index];
+  if (id===navbarTitleId || isNavbarDivider(id) || isNavbarMore(id) || isNavbarLabel(id) || Number.isFinite(positions?.[id])) return '';
+  for (const step of [1,-1]) {
+    for (let i=index+step; i>=0 && i<lane.length; i+=step) {
+      const other = lane[i];
+      if (isNavbarDivider(other)) break;
+      if (!isNavbarMore(other)) continue;
+      if ((navbarStyle(other).direction==='right') === (step===-1)) return other;
+      break;
+    }
+  }
+  return '';
+}
 
 function renderNavbarLayout() {
   const layout = motion.navbar_layout;
   navbarPositionObserver.disconnect();
-  const free = !!Object.keys(layout.positions || {}).length;
+  const free = navbarEditing || !!Object.keys(layout.positions || {}).length || !!layout.palette?.bands.length;
   navbar.classList.toggle('navbar-positioned', free);
   const hiddenButtons = [];
   for (const side of navbarPositions) {
-    const menuIndex = layout[side].indexOf(navbarMoreId);
+    const lane = layout[side];
     const visible = [];
     layout[side].forEach((id, index) => {
       const item = renderNavbarItem(id, side);
       item.style.removeProperty('--navbar-shift');
-      if (!navbarEditing && !Number.isFinite(layout.positions?.[id]) && menuIndex >= 0 && index < menuIndex && !isNavbarDivider(id) && !isNavbarLabel(id) && id !== navbarTitleId) {
+      const owner = !navbarEditing && navbarMenuOwner(lane,index,layout.positions);
+      if (owner) {
+        item.dataset.menuOwner = owner;
         hiddenButtons.push(item);
-      } else visible.push(item);
+      } else { delete item.dataset.menuOwner; visible.push(item); }
     });
     navbarGroups[side].replaceChildren(...visible);
   }
   toolItems.replaceChildren(...hiddenButtons);
-  const disabled = [...layout.disabled.filter(id => !isNavbarDivider(id)), ...layout.icon_order];
+  const disabled = [...layout.disabled.filter(id => !isNavbarDivider(id) && !isNavbarMore(id)), ...layout.icon_order];
+  if (layout.disabled.includes(navbarMoreId)) toolsToggle.remove();
   navbarDisabled.classList.toggle('is-empty', disabled.length === 0);
-  navbarDividerTool.disabled = !spareNavbarDivider();
   // Keep inactive controls in the document for their normal event bindings.
-  const items = disabled.map(id => renderNavbarItem(id, 'disabled'));
-  items.unshift(navbarDividerTool, navbarLabelTool);
+  const items = disabled.map(id => isNavbarIcon(id) ? renderNavbarIcon(id,'disabled') :
+    navbarOptionTile(renderNavbarItem(id,'disabled'),id));
+  items.unshift(navbarDividerTool, navbarMoreTool, navbarLabelTool);
   for (const item of items) item.inert = !navbarEditing && !item.classList.contains('navbar-icon-tile');
   navbarDisabled.replaceChildren(...items, navbarIconAdd);
+  if (!free) paintNavbarColors();
   if (free) {
     navbarPositionObserver.observe(navbar);
     for (const group of Object.values(navbarGroups)) for (const node of group.children) navbarPositionObserver.observe(node);
@@ -401,11 +471,13 @@ function syncNavbarEditor() {
 function setNavbarEditing(enabled) {
   if (enabled && (lookupPaneFrame || !navbarEditor.isConnected)) return;
   if (navbarEditing === enabled) return;
+  if (!enabled && previewPalette) savePalette(previewPalette);
   navbarEditing = enabled;
   navbarOriginalLayout = enabled ? structuredClone(motion.navbar_layout) : null;
   navbarRecentClicks = [];
   navbarEditAttention?.cancel();
   navbarEditCancel.hidden = !enabled;
+  setPaletteEditing(false);
   navbar.classList.toggle('navbar-editing', enabled);
   navbarEditToggle.setAttribute('aria-pressed', String(enabled));
   navbarEditToggle.innerHTML = enabled
@@ -432,9 +504,13 @@ function setNavbarEditing(enabled) {
 function cancelNavbarEditing() {
   if (!navbarOriginalLayout) return;
   const original = navbarOriginalLayout;
+  clearColorSelection();
   const {icons,icon_order} = motion.navbar_layout;
   const stillExists = id => !isNavbarIcon(id) || Object.hasOwn(icons, id);
   const order = original.icon_order.filter(stillExists);
+  for (const [key,design] of Object.entries(original.designs)) {
+    if (design.image && !icons[design.image]) delete original.designs[key].image;
+  }
   const reverted = {...original, icons, icon_order:[...order, ...icon_order.filter(id => !order.includes(id))]};
   for (const lane of navbarLanes) reverted[lane] = original[lane].filter(stillExists);
   setNavbarEditing(false);
@@ -513,7 +589,7 @@ function moveNavbarItem(id, side, before = '', restoreFocus = false, source = ''
   if (id === before || (id === navbarNewLabel && side === 'disabled')) return;
   const previous = motion.navbar_layout;
   const layout = {...previous, ...Object.fromEntries(navbarLanes.map(lane => [lane, previous[lane].filter(item => item !== id)])),
-    labels: {...previous.labels}};
+    labels: {...previous.labels}, designs:{...previous.designs}};
   const addingLabel = id === navbarNewLabel;
   if (addingLabel) {
     let number = 1;
@@ -523,7 +599,12 @@ function moveNavbarItem(id, side, before = '', restoreFocus = false, source = ''
   }
   if (side === 'disabled' && isNavbarLabel(id)) {
     delete layout.labels[id];
+    delete layout.designs[id];
     navbarButtons.delete(id);
+  } else if (side === 'disabled' && (isNavbarDivider(id) || isNavbarMore(id))) {
+    if (id === navbarMoreId || /^navbar-divider-[1-5]$/.test(id)) layout.disabled.push(id);
+    delete layout.designs[id];
+    if (id !== navbarMoreId) navbarButtons.delete(id);
   } else if (side === 'disabled' && isNavbarIcon(id)) {
     if (source === 'disabled') {
       for (const lane of navbarPositions) layout[lane] = previous[lane];
@@ -535,6 +616,9 @@ function moveNavbarItem(id, side, before = '', restoreFocus = false, source = ''
   } else {
     const index = layout[side].indexOf(before);
     layout[side].splice(index < 0 ? layout[side].length : index, 0, id);
+  }
+  if (side === 'disabled' && source !== 'disabled' && layout.designs[id]?.image) {
+    layout.designs[id] = {...layout.designs[id], image:null};
   }
   if (source !== 'disabled' || side !== 'disabled') {
     const positions = {...previous.positions};
@@ -548,11 +632,6 @@ function moveNavbarItem(id, side, before = '', restoreFocus = false, source = ''
   if (addingLabel) editNavbarLabel(item, id);
   else if (restoreFocus) item?.focus();
 }
-
-navbarButtons.get(navbarTitleId).addEventListener('contextmenu', event => {
-  event.preventDefault();
-  if (!navbarEditing) openToolbarPane('settings');
-});
 
 navbarDividerTool.draggable = navbarLabelTool.draggable = true;
 navbarDividerTool.onclick = () => {
@@ -584,11 +663,19 @@ function navbarDropTarget(event) {
     const box = navbar.getBoundingClientRect();
     lane = navbarGroups[event.clientX < box.left + box.width / 2 ? 'left' : 'right'];
   }
-  if (lane === navbarDisabled && navbarDrag.id === navbarNewLabel) return {};
+  if (lane === navbarDisabled && (navbarDrag.id === navbarNewLabel || navbarDrag.anchor === navbarMoreTool || navbarDrag.anchor === navbarDividerTool)) return {};
   return {lane, item: target?.closest('[data-navbar-button]')};
 }
 
 document.addEventListener('click', event => {
+  if (navbarInvoking) return;
+  const inactive = event.target.closest('.navbar-disabled [data-navbar-button]');
+  if (!navbarSuppressClick && inactive && !isNavbarIcon(inactive.dataset.navbarButton) && !navbarDisabled.hidden) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openNavbarIconMenu(inactive.dataset.navbarButton,inactive,{design:true});
+    return;
+  }
   if (navbarSuppressClick || (navbarEditing && event.target.closest('[data-navbar-button]') &&
       !event.target.closest('.navbar-label-edit,input,.navbar-disabled .navbar-custom-icon'))) {
     navbarSuppressClick = false;
@@ -604,7 +691,7 @@ document.addEventListener('dragstart', event => {
 document.addEventListener('pointerdown', event => {
   navbarSuppressClick = false;
   if (navbarEditing && event.button === 0 &&
-      !event.target.closest('.navbar-edit-toggle,.navbar-edit-cancel,.navbar-icon-add')) {
+      !event.target.closest('.navbar-editor,.navbar-colors,.navbar-icon-menu')) {
     const now = performance.now();
     navbarRecentClicks = navbarRecentClicks.filter(time => now - time < 700);
     navbarRecentClicks.push(now);
@@ -616,7 +703,7 @@ document.addEventListener('pointerdown', event => {
   const anchor = event.target.closest('[draggable=true]');
   const lane = anchor?.closest('[data-navbar-lane]');
   if (!lane) return;
-  const id = anchor === navbarDividerTool ? spareNavbarDivider() :
+  const id = anchor === navbarDividerTool ? spareNavbarDivider() : anchor === navbarMoreTool ? spareNavbarMore() :
     anchor === navbarLabelTool ? navbarNewLabel : anchor.dataset.navbarButton;
   if (!id) return;
   navbarDrag = {id, anchor, source: lane.dataset.navbarLane, pointer: event.pointerId,
@@ -659,7 +746,7 @@ document.addEventListener('pointerup', event => {
   if (!lane) {
     const outside = event.clientX < 0 || event.clientY < 0 ||
       event.clientX >= innerWidth || event.clientY >= innerHeight;
-    if (outside && (isNavbarDivider(drag.id) || isNavbarLabel(drag.id))) moveNavbarItem(drag.id, 'disabled');
+    if (outside && drag.source!=='disabled' && (isNavbarDivider(drag.id) || isNavbarLabel(drag.id) || isNavbarMore(drag.id))) moveNavbarItem(drag.id, 'disabled');
     return;
   }
   const side = lane.dataset.navbarLane;
@@ -679,9 +766,28 @@ document.addEventListener('pointerup', event => {
     before = next?.dataset.navbarButton || '';
   }
   const bar = navbar.getBoundingClientRect();
-  const intoMenu = item?.dataset.navbarButton === navbarMoreId && drag.id !== navbarMoreId;
-  const fraction = (event.clientX - bar.left) / bar.width;
-  moveNavbarItem(drag.id, side, intoMenu ? navbarMoreId : before, false, drag.source, intoMenu ? null : fraction);
+  const targetId = item?.dataset.navbarButton;
+  const intoMenu = targetId && isNavbarMore(targetId) && !isNavbarMore(drag.id);
+  let fraction = (event.clientX - bar.left + navbar.scrollLeft) / bar.width;
+  if (intoMenu) {
+    const ids = motion.navbar_layout[side].filter(id=>id!==drag.id);
+    before = navbarStyle(targetId).direction==='right' ? ids[ids.indexOf(targetId)+1] || '' : targetId;
+    fraction = null;
+  } else if (side !== 'disabled') {
+    const neighbors = [...lane.children].filter(node => node.dataset.navbarButton !== drag.id);
+    const snapDistance = drag.anchor.getBoundingClientRect().width/2 + 12;
+    const near = neighbors.find(node => {
+      const r=node.getBoundingClientRect();
+      return event.clientX >= r.left-snapDistance && event.clientX <= r.right+snapDistance;
+    });
+    // Dropping back on a packed group removes the old absolute anchor.
+    // The item then follows its neighbours on every subsequent layout pass.
+    const painted = snapNavbarColorDrop(event.clientX,true);
+    if (painted != null) fraction=painted;
+    else if (near) fraction = null;
+    else fraction = snapNavbarColorDrop(event.clientX) ?? fraction;
+  }
+  moveNavbarItem(drag.id, side, before, false, drag.source, fraction);
 });
 
 document.addEventListener('pointercancel', event => {
@@ -690,18 +796,23 @@ document.addEventListener('pointercancel', event => {
 window.addEventListener('blur', () => { clearNavbarDrag(); closeNavbarIconMenu(); });
 window.addEventListener('ukijiten-dismiss-menus', closeNavbarIconMenu);
 for (const type of ['wheel','touchmove']) document.addEventListener(type, event => {
-  if (!navbarEditing) return;
+  if (!navbarEditing || event.target.closest?.('.navbar-icon-menu,.navbar-colors')) return;
   event.preventDefault();
   highlightNavbarCheck();
 }, {capture:true,passive:false});
 
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && colorSelection && !navbarIconMenu) {
+    event.preventDefault();
+    colorControl('cancel').click();
+    return;
+  }
   if (event.key === 'Escape' && navbarIconMenu) {
     event.preventDefault();
     closeNavbarIconMenu();
     return;
   }
-  if (!navbarEditing || event.target.closest('input')) return;
+  if (!navbarEditing || event.target.closest('input,select,.navbar-icon-menu,.navbar-colors')) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     if (navbarDrag?.active) clearNavbarDrag();
@@ -728,7 +839,7 @@ document.addEventListener('keydown', event => {
   const side = item.closest('[data-navbar-lane]').dataset.navbarLane;
   const laneIndex = navbarPositions.indexOf(side);
   const layout = motion.navbar_layout;
-  const ids = side === 'disabled' ? (isNavbarIcon(id) ? layout.icon_order : layout.disabled.filter(item => !isNavbarDivider(item))) : layout[side];
+  const ids = side === 'disabled' ? (isNavbarIcon(id) ? layout.icon_order : layout.disabled.filter(item => !isNavbarDivider(item) && !isNavbarMore(item))) : layout[side];
   const index = ids.indexOf(id);
   event.preventDefault();
   if (event.key === 'ArrowDown' && side !== 'disabled') moveNavbarItem(id, 'disabled', '', true);

@@ -117,7 +117,7 @@ class WordActions(QObject):
         if action == 'play':
             data = recording()
             if not data:
-                raise ValueError('No recording found. Check Audio in settings.')
+                raise ValueError('No recording found. Check Audio in Dictionaries.')
             raw, ext = data
             mime = {'.opus': 'ogg', '.mp3': 'mpeg', '.m4a': 'mp4'}.get(ext, ext[1:])
             return {'src': 'data:audio/' + mime + ';base64,' + base64.b64encode(raw).decode('ascii')}
@@ -125,10 +125,10 @@ class WordActions(QObject):
             if not (values['deck'] and values['model'] and values['fields']):
                 choices = audio.card_choices(anki, recent, values)
                 if not (choices['deck'] and choices['model']):
-                    raise ValueError('Choose a deck and note type in Audio settings.')
+                    raise ValueError('Choose a deck and note type in Dictionaries → Audio & Anki.')
                 fields = audio.anki_request(anki, 'modelFieldNames', modelName=choices['model'])
                 values.update(model=choices['model'], deck=choices['deck'], fields=audio.suggest_fields(fields))
-            payload.update(audio.note_metadata(database, term, reading))
+            payload.update(audio.note_metadata(database, term, reading, values['fields']))
             result = audio.add_word(anki, values, payload, recording)
             if payload.get('context'):
                 result['mined'] = {'context': payload['context'], 'term': term, 'reading': reading,
@@ -147,7 +147,7 @@ class WordActions(QObject):
         except ValueError as exc:
             result = {'error': str(exc)[:300]}
         except (OSError, ImportError, RuntimeError, sqlite3.Error):
-            result = {'error': 'Audio or Anki is unavailable. Check Audio settings.'}
+            result = {'error': 'Audio or Anki is unavailable. Check Audio & Anki in Dictionaries.'}
         except (IndexError, TypeError, KeyError, AttributeError):
-            result = {'error': 'Check the source and field settings in Audio.'}
+            result = {'error': 'Check the source and field settings in Dictionaries → Audio & Anki.'}
         self.owner.bridge.word_reply.emit(token, json.dumps(result, ensure_ascii=False))

@@ -319,20 +319,38 @@ def dictionary_key(name):
     return re.sub('-+', '-', re.sub(r'[^\w-]', '', re.sub(r'[\s_]', '-', name))).strip('-').lower()
 
 
-def note_metadata(database, term, reading):
-    """Resolve dictionary-specific Yomitan markers only when a card is actually added."""
+def glossary_key(marker):
+    return marker.removeprefix('single-glossary-').removesuffix('-no-dictionary').removesuffix('-brief')
+
+
+def note_metadata(database, term, reading, fields=None):
+    """Resolve explicit Anki sources independently of the visible lookup group."""
     from dictionary_render import render
     from pitch_accent import hiragana, morae, render_variant
     glossaries, frequencies, pitches = {}, {}, []
+    requested = None if fields is None else {
+        glossary_key(marker) for template in fields.values()
+        for marker in re.findall(r'\{(single-glossary-[\w-]+)\}', template)
+    }
+    kana = hiragana(reading or '')
     with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        for name, raw in db.execute('''SELECT d.title,e.glossary FROM entries e JOIN dictionaries d
-            ON d.id=e.dictionary_id WHERE e.term=? AND (e.reading=? OR e.reading='' OR ?='')
-            AND d.enabled=1 ORDER BY d.sort_order,e.rowid LIMIT 80''', (term, reading, reading)):
-            try:
-                text = render(json.loads(raw))
-            except (ValueError, TypeError):
-                continue
-            glossaries.setdefault(dictionary_key(name), []).append(text)
+        # A global result limit can exclude a requested dictionary when earlier
+        # dictionaries contain many senses. Only render definitions used by the note.
+        if requested is None or requested:
+            for name, source, raw in db.execute('''SELECT d.title,e.reading,e.glossary
+                    FROM entries e JOIN dictionaries d ON d.id=e.dictionary_id
+                    WHERE e.term=? ORDER BY d.sort_order,e.rowid''', (term,)):
+                key = dictionary_key(name)
+                if requested is not None and key not in requested:
+                    continue
+                if kana and source and hiragana(source) != kana:
+                    continue
+                try:
+                    text = render(json.loads(raw))
+                except (ValueError, TypeError):
+                    continue
+                if text:
+                    glossaries.setdefault(key, []).append(text)
         if db.execute("SELECT 1 FROM sqlite_master WHERE name='term_metadata'").fetchone():
             for name, mode, raw in db.execute('''SELECT d.title,m.mode,m.data FROM term_metadata m
                     JOIN dictionaries d ON d.id=m.dictionary_id WHERE m.term=? ORDER BY d.sort_order''', (term,)):
@@ -391,7 +409,7 @@ def pitch_categories(entry):
 
 def make_note(settings, entry):
     if not settings['deck'] or not settings['model'] or not settings['fields']:
-        raise ValueError('Choose an Anki deck and note type in Audio.')
+        raise ValueError('Choose an Anki deck and note type in Dictionaries → Audio & Anki.')
     expression = html.escape(entry['term'])
     reading = html.escape(entry.get('reading') or entry['term'])
     glossary = html.escape(entry.get('glossary', '')).replace('\n', '<br>')
@@ -426,7 +444,7 @@ def make_note(settings, entry):
     def replace(match):
         name = match.group(1)
         if name.startswith('single-glossary-'):
-            key = name.removeprefix('single-glossary-').removesuffix('-no-dictionary').removesuffix('-brief')
+            key = glossary_key(name)
             return '<br>'.join(entry.get('glossaries', {}).get(key, []))
         if name.startswith('single-frequency-'):
             key = name.removeprefix('single-frequency-').removeprefix('number-')

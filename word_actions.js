@@ -231,8 +231,12 @@ document.addEventListener('scroll', event => {
   if (wordMenu && !wordMenu.contains(event.target)) closeWordMenu();
 }, true);
 
-function appendAudioSettings(area) {
+function appendAudioSettings(page, navigation, area) {
+  const card = document.createElement('section');
+  card.className = 'stats-surface dictionary-source-settings dictionary-word-settings';
   const section = makeSettingsSection('Audio', 'main-audio');
+  const anki = makeSettingsSection('Anki', 'dictionary-anki');
+  section.className = anki.className = 'metadata-selector';
   section.innerHTML += '<div class="audio-main controls-row">' +
     '<label title="Ask the Anki add-on for recordings. Anki must be running."><input type="checkbox" class="audio-addon">Local Audio Server for Yomitan</label>' +
     '<button type="button" class="audio-folder" title="Read recordings directly from another folder, even with Anki closed.">Add folder…</button>' +
@@ -243,7 +247,8 @@ function appendAudioSettings(area) {
     '<select name="type" aria-label="Source format"><option value="json">Yomitan JSON</option><option value="url">Audio file</option></select>' +
     '<input required type="url" name="address" aria-label="URL" placeholder="https://…?term={term}&reading={reading}">' +
     '<button>Add</button><button type="reset">Cancel</button></form>' +
-    '<p class="audio-info" role="status"></p><h4>Anki</h4>' +
+    '</div>';
+  anki.innerHTML += '<div class="audio-settings">' +
     '<div class="controls-row"><label><input type="checkbox" class="audio-follow">Use Yomitan settings</label>' +
     '<select class="audio-format" aria-label="Yomitan card format"></select>' +
     '<button type="button" class="audio-import">Load settings file…</button>' +
@@ -252,12 +257,25 @@ function appendAudioSettings(area) {
     '<label>Note type<select class="audio-model"></select></label>' +
     '<label>Tags<input class="audio-tags" type="text"></label></div>' +
     '<details class="audio-mapping"><summary>Fields</summary><div class="audio-fields"></div></details></div>';
-  area.append(section);
-  const get = selector => section.querySelector(selector);
+  const message = document.createElement('p');
+  message.className = 'audio-info';
+  message.setAttribute('role','status');
+  card.append(section, anki, message);
+  page.append(card);
+  const shortcut = document.createElement('button');
+  shortcut.id = 'dictionary-audio';
+  shortcut.textContent = 'Audio & Anki';
+  shortcut.onclick = () => {
+    section.open = anki.open = true;
+    if (shortcut.matches(':focus-visible')) section.querySelector('summary').focus({preventScroll:true});
+    const top = card.getBoundingClientRect().top - area.getBoundingClientRect().top + area.scrollTop - 12;
+    area.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  };
+  navigation.append(shortcut);
+  const get = selector => card.querySelector(selector);
   const addon = get('.audio-addon'), follow = get('.audio-follow'), server = get('.audio-server input');
   const formats = get('.audio-format'), deck = get('.audio-deck'), model = get('.audio-model');
   const tags = get('.audio-tags'), form = get('form');
-  // The outer row moves out of the details element when the preview header is built.
   const folder = get('.audio-folder'), url = get('.audio-url');
   const note = text => { get('.audio-info').textContent = text; };
   const report = error => note(error.message);
@@ -364,13 +382,13 @@ function appendAudioSettings(area) {
       options(formats, profiles.map(f => f.name), values.format || profiles[0]?.name || '');
       formats.hidden = !profiles.length;
       folder.disabled = url.disabled = addon.disabled = false;
-      get('.audio-settings').inert = false;
+      for (const box of card.querySelectorAll('.audio-settings')) box.inert = false;
       renderSources();
       renderNote();
     } catch (error) { report(error); } finally { fetching = false; }
   }
   folder.disabled = url.disabled = addon.disabled = true;
-  get('.audio-settings').inert = true;
+  for (const box of card.querySelectorAll('.audio-settings')) box.inert = true;
   addon.onchange = () => {
     values.addon = addon.checked;
     get('.audio-server').hidden = !addon.checked;
@@ -458,11 +476,10 @@ function appendAudioSettings(area) {
   model.onchange = loadFields;
   deck.onchange = () => change('deck', deck);
   tags.onchange = () => change('tags', tags);
-  const observer = new IntersectionObserver(entries => {
-    if (!entries.some(e => e.isIntersecting)) return;
-    observer.disconnect();
-    load();
-  }, {rootMargin: '200px'});
-  observer.observe(addon);
-  section.addEventListener('toggle', () => { if (section.open && !values) load(); });
+  for (const group of [section, anki]) {
+    group.addEventListener('toggle', () => {
+      if (group.open && group.isConnected && !values) load();
+    });
+  }
+  if (section.open || anki.open) load();
 }

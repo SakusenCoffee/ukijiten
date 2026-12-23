@@ -1,0 +1,45 @@
+import unittest
+
+from navbar_preferences import navbar_layout, navbar_palette
+
+
+class NavbarSettings(unittest.TestCase):
+    def test_designs_survive_restart_without_remapping_builtin_actions(self):
+        icon = 'navbar-icon-' + 'a' * 32
+        data = navbar_layout({
+            'icons': {icon: {'file': 'b' * 32 + '.png', 'action': 'pin'}},
+            'left': ['navbar-label-1', 'navbar-divider-6', 'navbar-more-1', 'swap'],
+            'labels': {'navbar-label-1': '戻る'},
+            'designs': {
+                'navbar-label-1': {'action': 'dictionaries'},
+                'navbar-more-1': {'direction': 'right', 'variant': 2},
+                'navbar-divider-6': {'variant': 5},
+                'swap': {'image': icon, 'variant': 1, 'action': 'command', 'mirror': True},
+                'pin': {'image': 'missing', 'direction': 'right'},
+                'missing': {'variant': 1},
+            },
+            'palette': {'divisions': 4, 'blend': True, 'bands': [[0.1, 0.25, '#11aa33']]},
+        })
+        self.assertEqual(data, navbar_layout(data))
+        self.assertEqual(data['designs']['swap'], {'image': icon, 'variant': 1, 'mirror': True})
+        self.assertEqual(data['designs']['navbar-label-1']['action'], 'dictionaries')
+        self.assertEqual(data['designs']['navbar-more-1']['direction'], 'right')
+        self.assertEqual(data['designs']['navbar-divider-6']['variant'], 5)
+        self.assertNotIn('pin', data['designs'])
+        self.assertNotIn('missing', data['designs'])
+        self.assertEqual(data['palette']['bands'], [[0.1, 0.25, '#11aa33']])
+        data['icons'].clear()
+        self.assertEqual(navbar_layout(data)['designs']['swap'], {'variant': 1, 'mirror': True})
+
+    def test_invalid_colors_and_overlaps_are_ignored(self):
+        bands = [[-1, 1, '#556677'], [0, 0.25, '#112233'], [0.2, 1, '#223344'],
+                 [0.25, 0.5, 'url(example)'], [0.5, 1, '#ffffff'], [False, 'bad', 0]]
+        self.assertEqual(navbar_palette({'divisions': 9, 'bands': bands}),
+                         {'divisions': 1, 'blend': False, 'bands': [bands[1], bands[4]]})
+
+    def test_legacy_layout(self):
+        data = navbar_layout({'middle': ['settings'], 'disabled': ['navbar-search']})
+        self.assertIn('settings', data['left'])
+        self.assertEqual(data['palette'], {'divisions': 1, 'blend': False, 'bands': []})
+        self.assertEqual(data['designs'], {})
+        self.assertEqual(data, navbar_layout(data))

@@ -4,7 +4,7 @@
 
 Click the speaker beside a headword. Right-click the speaker to see recordings grouped by source. Click a recording to hear it or use its star to select it for playback and Anki. Click the star again to return to the first available recording. The choice is temporary and specific to the word and reading in that view.
 
-Open **Settings → Audio** to configure the following sources. The up and down arrows set the order of additional sources.
+Open **Dictionaries → Audio & Anki** to configure the following sources. The up and down arrows set the order of additional sources.
 
 | Control | What it uses | Requires Anki running |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ An **Audio file** URL should return audio bytes directly. The selected endpoint 
 
 ## Add a note in one click
 
-Start Anki with AnkiConnect installed and open the intended profile. In **Settings → Audio → Anki**, check the deck, note type and fields before using **+**. Clicking **+** checks whether Anki accepts the note, then sends it immediately. Clicking the resulting book icon opens that note in Browse.
+Start Anki with AnkiConnect installed and open the intended profile. In **Dictionaries → Audio & Anki → Anki**, check the deck, note type and fields before using **+**. Clicking **+** checks whether Anki accepts the note, then sends it immediately. Clicking the resulting book icon opens that note in Browse.
 
 - **Use Yomitan settings** follows the active compatible overlay profile. If it has multiple term formats, select the one to use. The reader accesses the local overlay settings in read-only mode. It does not start a browser.
 - **Load settings file…** takes a snapshot of the term formats in a Yomitan JSON export. Use this for a regular browser profile, including when automatic detection is unavailable.
@@ -86,5 +86,7 @@ The live Yomitan format uses its configured AnkiConnect address, key and duplica
 | Frequency | `{frequencies}`, `{frequency-average-rank}`, `{frequency-harmonic-rank}` |
 
 Map the first field to a nonempty value, typically `{expression}`. Use `{audio}` in a field that accepts Anki sound attachments. If no recording matches, the note can still be added without audio.
+
+Dictionary-specific markers such as `{single-glossary-jmdict}` and `{single-frequency-number-jpdb}` use installed dictionaries even when they are turned off for search. Import the edition named in the marker under **Dictionaries**. The word and reading must match. If all requested glossaries are empty, a main definition field falls back to the definition you clicked.
 
 The field renderer supports common markers and literal formatting. Browser-only data such as page URLs, screenshots and clipboard images can be empty. A dictionary lookup without an OCR sentence uses the word as context. Full Yomitan Handlebars templates and browser-specific scripts are outside the standalone renderer.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Transparent, always-on-top avatar dictionary using the existing Yomitan index."""
 import html
+from navbar_preferences import NAVBAR_ACTIONS, navbar_layout
 from entry_metadata import sources as metadata_sources, MetadataCache
 from concurrent.futures import ThreadPoolExecutor
 from reading_stats import ReadingStats, japanese_characters
@@ -184,106 +185,6 @@ def kde_blur_function():
 
 
 KDE_BLUR = kde_blur_function()
-
-
-NAVBAR_DIVIDERS = tuple(f'navbar-divider-{number}' for number in range(1, 6))
-NAVBAR_TITLE = 'dictionary-home'
-NAVBAR_SEARCH = 'navbar-search'
-DEFAULT_NAVBAR_LAYOUT = {
-    'left': (NAVBAR_TITLE, 'reading-stats-button', 'translation-button', 'screen-ocr-button'),
-    'right': ('pin', 'pane-stay-visible', 'navbar-hide', 'avatar-toggle', 'rotate-panes', 'swap',
-              'avatar-position', 'toolbar-tools-toggle', 'lookup-split', 'lookup-add-row',
-              'lookup-close-extras', NAVBAR_DIVIDERS[0], 'dictionaries', 'settings'),
-    'disabled': (*NAVBAR_DIVIDERS[1:], NAVBAR_SEARCH),
-}
-NAVBAR_ACTIONS = {
-    NAVBAR_TITLE: 'Dictionary search',
-    'reading-stats-button': 'Reading statistics',
-    'translation-button': 'Translation',
-    'screen-ocr-button': 'Screen OCR',
-    'manga-ocr-button': 'Manga tab',
-    'pin': 'Toggle keep above',
-    'pane-stay-visible': 'Toggle dictionary fade',
-    'navbar-hide': 'Toggle navbar fade',
-    'avatar-toggle': 'Toggle side pane',
-    'rotate-panes': 'Rotate pane layout',
-    'swap': 'Swap sides',
-    'avatar-position': 'Toggle avatar position',
-    'toolbar-tools-toggle': 'More tools',
-    'lookup-split': 'Split pane right',
-    'lookup-add-row': 'Split pane down',
-    'lookup-close-extras': 'Close extra panes',
-    'dictionaries': 'Dictionaries',
-    'settings': 'Settings',
-}
-
-
-def navbar_layout(value):
-    value = value if isinstance(value, dict) else {}
-    available = {button for buttons in DEFAULT_NAVBAR_LAYOUT.values() for button in buttons}
-    saved_labels = value.get('labels')
-    labels = {}
-    if isinstance(saved_labels, dict):
-        for key, label in saved_labels.items():
-            if (key == NAVBAR_TITLE or re.fullmatch(r'navbar-label-[1-9][0-9]*', key)) and isinstance(label, str):
-                if label := label.strip():
-                    labels[key] = label
-    available.update(labels)
-    icons = {}
-    saved_icons = value.get('icons')
-    if isinstance(saved_icons, dict):
-        for key, icon in saved_icons.items():
-            if not re.fullmatch(r'navbar-icon-[0-9a-f]{32}', key) or not isinstance(icon, dict):
-                continue
-            filename = icon.get('file')
-            if not isinstance(filename, str) or not re.fullmatch(r'[0-9a-f]{32}\.png', filename):
-                continue
-            action = icon.get('action')
-            mirrored = bool(icon.get('mirror'))
-            right = value.get('right')
-            was_flipped = mirrored and isinstance(right, list) and key in right
-            icons[key] = {'file': filename, 'action': action if isinstance(action, str) and (action in NAVBAR_ACTIONS or action == 'command') else '',
-                          'mirror': mirrored, 'flipped': bool(icon.get('flipped', was_flipped))}
-    available.update(icons)
-    layout = {side: [] for side in DEFAULT_NAVBAR_LAYOUT}
-    for side, buttons in layout.items():
-        saved = value.get(side)
-        saved = saved if isinstance(saved, list) else []
-        if side == 'left' and isinstance(value.get('middle'), list):
-            saved = [*saved, *value['middle']]
-        for button in saved:
-            if side == 'disabled' and isinstance(button, str) and (button.startswith('navbar-label-') or button in icons):
-                continue
-            if isinstance(button, str) and button in available:
-                buttons.append(button)
-                available.remove(button)
-    layout['labels'] = {key: label for key, label in labels.items() if key == NAVBAR_TITLE or key not in available}
-    layout['icons'] = icons
-    icon_order = value.get('icon_order')
-    icon_order = icon_order if isinstance(icon_order, list) else []
-    layout['icon_order'] = list(dict.fromkeys([key for key in icon_order if isinstance(key, str) and key in icons] + list(icons)))
-    for side, defaults in DEFAULT_NAVBAR_LAYOUT.items():
-        layout[side].extend(button for button in defaults if button in available)
-    if NAVBAR_TITLE in available:
-        layout['left'].remove(NAVBAR_TITLE)
-        layout['left'].insert(0, NAVBAR_TITLE)
-    coordinates = value.get('positions')
-    if isinstance(coordinates, dict):
-        mounted = set(layout['left'] + layout['right'])
-        layout['positions'] = {key: round(x, 6) for key, x in coordinates.items()
-                               if key in mounted and type(x) in (int, float) and 0 <= x <= 1}
-    if NAVBAR_DIVIDERS[0] in available:
-        # Preserve the old separator's placement when upgrading a saved toolbar.
-        right = layout['right']
-        right.remove(NAVBAR_DIVIDERS[0])
-        if 'dictionaries' in right:
-            index = right.index('dictionaries')
-            if (index and right[index - 1] in ('lookup-add-row', 'lookup-close-extras')
-                    and 'toolbar-tools-toggle' not in right[index + 1:]):
-                right.insert(index, NAVBAR_DIVIDERS[0])
-                return layout
-        layout['disabled'].append(NAVBAR_DIVIDERS[0])
-    return layout
 
 
 def load_settings():
@@ -1893,9 +1794,10 @@ class FloatingDictionary(QWidget):
 
     def mirror_for_layout(self,action):
         if action == 'sides':
-            for icon in self.settings['navbar_layout']['icons'].values():
-                if icon['mirror']:
-                    icon['flipped'] = not icon['flipped']
+            layout = self.settings['navbar_layout']
+            for icon in (*layout['icons'].values(), *layout['designs'].values()):
+                if icon.get('mirror'):
+                    icon['flipped'] = not icon.get('flipped', False)
         for kind in ('avatar','background'):
             if self.settings.get(kind+'_auto_mirror_'+action,False):
                 key=kind+'_mirror_x';self.settings[key]=not self.settings.get(key,False)
@@ -1916,7 +1818,8 @@ class FloatingDictionary(QWidget):
         markup = markup.replace('/* CONTRAST_JS */', (ROOT / 'appearance_contrast.js').read_text())
         markup = markup.replace('/* ENTRY_FONT_JS */', entry_scripts())
         markup = markup.replace('/* LOOKUP_GRID_JS */', (ROOT/'search_history.js').read_text()+'\n'+(ROOT / 'lookup_grid.js').read_text())
-        markup = markup.replace('/* NAVBAR_LAYOUT_JS */', (ROOT / 'navbar_layout.js').read_text())
+        markup = markup.replace('/* NAVBAR_LAYOUT_JS */', '\n'.join(
+            (ROOT / script).read_text() for script in ('navbar_layout.js', 'navbar_designs.js', 'navbar_colors.js')))
         markup = markup.replace('/* BASE_CSS */', DEFAULT_CSS + (ROOT / 'reading_stats.css').read_text() + (ROOT / 'pitch_accent.css').read_text()+(ROOT/'entry_style.css').read_text()+(ROOT/'translation.css').read_text()+(ROOT/'screen_ocr.css').read_text()+(ROOT/'manga_ocr.css').read_text()).replace('/* CUSTOM_CSS */', custom)
         markup = markup.replace('INITIAL_QUERY', html.escape(self.query, quote=True))
         page_settings = {
@@ -2957,7 +2860,8 @@ class FloatingDictionary(QWidget):
         return commands if isinstance(commands, dict) else {}
 
     def configure_navbar_command(self, identifier):
-        if identifier not in self.settings['navbar_layout']['icons']:
+        layout = self.settings['navbar_layout']
+        if identifier not in layout['icons'] and not (identifier.startswith('navbar-label-') and identifier in layout['labels']):
             return False
         commands = self.navbar_commands()
         previous = commands.get(identifier, '')
@@ -2974,8 +2878,9 @@ class FloatingDictionary(QWidget):
         return True
 
     def run_navbar_command(self, identifier):
-        icon = self.settings['navbar_layout']['icons'].get(identifier)
-        if not icon or icon['action'] != 'command':
+        layout = self.settings['navbar_layout']
+        icon = layout['icons'].get(identifier) or layout['designs'].get(identifier)
+        if not icon or icon.get('action') != 'command':
             return
         command = self.navbar_commands().get(identifier)
         if not isinstance(command, str) or not command.strip():

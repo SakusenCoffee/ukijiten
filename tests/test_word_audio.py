@@ -139,6 +139,31 @@ class WordAudioTests(unittest.TestCase):
         self.assertEqual(note['audio'][0]['fields'], ['Sound'])
         self.assertEqual(base64.b64decode(note['audio'][0]['data']), b'voice')
 
+    def test_add_uses_named_disabled_dictionaries_outside_lookup_results(self):
+        from dictionary_database import connect_database
+        path = self.root/'test.sqlite3'
+        db = connect_database(path)
+        self.addCleanup(db.close)
+        with db:
+            db.executemany('INSERT INTO dictionaries(id,title,sort_order,enabled) VALUES(?,?,?,?)', [
+                (1, 'Search', 1, 1), (2, '国語辞典　第二版', 2, 0), (3, 'Other', 3, 0),
+                (4, 'Other [2026]', 4, 0), (5, 'Rank', 5, 0)])
+            db.executemany('INSERT INTO entries VALUES (?,?,?,?)', [(1, '読む', 'よむ', '["visible"]')]*85 + [
+                (2, '読む', 'ヨム', '["第一義"]'), (2, '読む', 'よむ', '["第二義"]'),
+                (2, '読む', 'よんだ', '["wrong reading"]'), (2, '読み', 'よみ', '["wrong term"]'),
+                (3, '読む', '', '["to <read>"]'), (4, '読む', 'よむ', '["different edition"]')])
+            db.execute('INSERT INTO term_metadata VALUES (5,?,?,?)', ('読む', 'freq', '{"frequency":123}'))
+        fields = {'Word': '{expression}', 'Meaning': '{single-glossary-国語辞典-第二版}',
+                  'Extra': '{single-glossary-other-brief}', 'Rank': '{single-frequency-number-rank}'}
+        metadata = audio.note_metadata(path, '読む', 'よむ', fields)
+        self.assertEqual(set(metadata['glossaries']), {'国語辞典-第二版', 'other'})
+        with patch.object(audio, 'anki_request', side_effect=[[True], 321]) as api:
+            audio.add_word(self.config, {**self.prefs, 'fields': fields}, {**self.entry, **metadata}, lambda: None)
+        self.assertEqual(api.call_args.kwargs['note']['fields'], {
+            'Word': '読む', 'Meaning': '第一義<br>第二義', 'Extra': 'to &lt;read&gt;', 'Rank': '123'})
+        self.assertEqual(db.execute('SELECT id FROM dictionaries WHERE enabled=1').fetchall(), [(1,)])
+        self.assertEqual(audio.note_metadata(path, '読む', 'よむ', {'Definition': '{glossary}'})['glossaries'], {})
+
     def test_reject_duplicate_before_fetching_audio(self):
         with patch.object(audio, 'anki_request', return_value=[False]) as api:
             with self.assertRaisesRegex(ValueError, 'duplicate'):

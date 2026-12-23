@@ -879,3 +879,80 @@ body.navbar-dragging,body.navbar-dragging * { cursor:grabbing!important; }
   background-image:linear-gradient(90deg,transparent calc(50% - .5px),var(--line) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px));
 }
 #toolbar.navbar-editing .toolbar-right { border-inline-start:none; }
+
+/* The swatch and reset button have independent pointer targets. */
+#inline-settings .swatch-lens {
+  position:relative;display:inline-grid;place-items:center;isolation:isolate;padding:0;
+}
+#inline-settings .swatch-lens input[type=color] {
+  width:50px;height:32px;padding:3px 4px;cursor:pointer;background:none;border:none;
+}
+.swatch-lens input::-webkit-color-swatch-wrapper { padding:0; }
+.swatch-lens input::-webkit-color-swatch { border:0;border-radius:3px; }
+.swatch-lens::after { content:'';position:absolute;inset:3px 4px;background:#0609136b;border-radius:3px;pointer-events:none; }
+.swatch-lens svg { position:absolute;pointer-events:none;color:white;filter:drop-shadow(0 1px 1px #000);z-index:1;width:16px; }
+.swatch-lens:hover::after { background:#06091349; }
+
+#toolbar .toolbar-tool-items .other-menu { display:none!important; }
+#toolbar button.brand { display:inline-flex;align-items:center;justify-content:center;line-height:1;letter-spacing:normal;min-width:32px; }
+#toolbar .navbar-label-item { padding:0; }
+#toolbar .navbar-label-item button.navbar-label-edit { right:-4px;top:-5px; }
+#toolbar .toolbar-divider[data-navbar-button] {
+  display:inline-flex;justify-content:center;align-items:center;width:22px;margin:0;height:30px;
+  background:none;color:var(--ui-stroke,var(--muted));cursor:context-menu;
+}
+#toolbar.navbar-editing .toolbar-divider[data-navbar-button] { cursor:grab; }
+#toolbar .toolbar-divider svg { pointer-events:none; }
+#toolbar button.navbar-image-design,.navbar-icon-actions button { display:grid;place-items:center;padding:0;line-height:1; }
+.navbar-image-design img,.navbar-icon-actions img { width:21px;height:21px;object-fit:contain;pointer-events:none; }
+.navbar-mirrored > :is(span,img,svg) { scale:-1 1; }
+.navbar-icon-menu { min-width:180px;overscroll-behavior:contain; }
+.navbar-icon-menu .navbar-icon-actions button { width:32px;height:32px; }
+.navbar-icon-menu .navbar-icon-actions button:hover { background:#8883; }
+.navbar-hide-direction { display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);margin-top:6px;padding:8px 6px 0; }
+.navbar-hide-direction select { color:inherit;font:inherit;padding:4px;background:var(--panel-color,#222);border:1px solid var(--line);border-radius:4px; }
+.navbar-icon-mirror input,.navbar-hide-direction select { margin-left:auto; }
+html #inline-settings .navbar-disabled button.navbar-icon-options,
+html #inline-settings .navbar-disabled button.navbar-icon-add {
+  border:none!important;background:none!important;box-shadow:none!important;color:var(--text)!important;
+}
+#inline-settings .navbar-icon-options::before { background:var(--ui-fg,var(--text));box-shadow:0 1px 2px #0008; }
+#inline-settings .navbar-disabled .navbar-icon-tile [data-navbar-button] { justify-content:center; }
+#inline-settings .navbar-disabled .navbar-icon-tile button.brand { margin:0; }
+#inline-settings .navbar-disabled .navbar-icon-tile { margin-right:2px; }
+#inline-settings .navbar-disabled .navbar-icon-add:hover { color:var(--ui-focus,var(--accent))!important; }
+
+
+/* Position-based toolbar color editor */
+#inline-settings .navbar-palette-toggle { display:grid;place-items:center;min-width:28px;height:28px;min-height:28px;padding:0; }
+#inline-settings .navbar-palette-toggle[hidden],#inline-settings .navbar-colors [hidden] { display:none!important; }
+.navbar-colors { margin:0 0 9px;user-select:none;font:13px var(--font); }
+.navbar-color-window { overflow:hidden; }
+.navbar-color-track { position:relative;height:23px;background:#80808c26;cursor:crosshair;touch-action:none; }
+.navbar-color-cell { position:absolute;inset-block:0;box-shadow:inset 1px 0 #ffffff33; }
+.navbar-color-cell[data-unit-start=true] { box-shadow:inset 1px 0 #ffffff70; }
+.navbar-color-cell.selected,.navbar-color-cell:focus-visible,.navbar-color-cell:hover { outline:2px solid var(--ui-focus,var(--accent));outline-offset:-2px; }
+.navbar-color-controls,.navbar-color-chooser { margin-top:9px;display:flex;align-items:center;gap:12px;flex-wrap:wrap; }
+.navbar-color-controls label,.navbar-color-value { display:inline-flex;gap:8px;align-items:center; }
+.navbar-color-controls output { min-width:3ch; }
+#inline-settings .navbar-color-controls button,#inline-settings .navbar-color-chooser button { padding:3px 8px;min-height:26px;height:26px;font-size:13px; }
+#inline-settings .navbar-color-controls input[type=range] { width:98px; }
+.navbar-color-chooser { padding:8px;border-radius:7px;background:#11151dac;border:1px solid var(--line);width:fit-content;max-width:100%;gap:7px; }
+.navbar-color-samples { display:grid;grid-template-columns:repeat(5,21px);gap:3px; }
+html #inline-settings .navbar-color-samples button { width:21px;min-width:0;height:21px;min-height:0;padding:0;background:var(--swatch)!important;border:1px solid #fff3;box-shadow:none!important; }
+.navbar-color-samples button:hover { outline:1px solid white; }
+.navbar-color-value i { background:var(--sample);width:23px;height:23px;border:1px solid #fff5;border-radius:4px; }
+#inline-settings .navbar-color-value input { width:84px;min-width:0;font:13px monospace; }
+.navbar-color-sliders { display:grid;gap:5px;padding:3px 6px; }
+#inline-settings .navbar-color-sliders input[type=range] {
+  appearance:none;border:0;padding:0;margin:0;height:10px;width:145px;min-height:0;border-radius:6px;
+  background:linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red);
+}
+#inline-settings .navbar-color-sliders input:nth-child(2) { background:linear-gradient(90deg,#888,hsl(var(--hue) 100% 50%)); }
+#inline-settings .navbar-color-sliders input:nth-child(3) { background:linear-gradient(90deg,black,hsl(var(--hue) 100% 50%),white); }
+.navbar-color-sliders input::-webkit-slider-thumb { appearance:none;border-radius:50%;height:12px;width:12px;border:2px solid white;box-shadow:0 0 2px #000;background:#3337; }
+html #toolbar#toolbar#toolbar .has-navbar-paint {
+  background:var(--navbar-paint),var(--ui-control,transparent)!important;
+  color:white!important;text-shadow:0 1px 2px #000,0 0 2px #000;
+}
+.has-navbar-paint > svg { filter:drop-shadow(0 0 1px #000); }

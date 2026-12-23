@@ -83,10 +83,10 @@ Use **Scan now**, a scan shortcut or **Auto scan**. No browser extension is requ
 The speaker and plus buttons appear beside words in dictionary results and lookup popups.
 
 - **Speaker** plays the first available recording. Right-click it to choose a speaker or source. Star a recording to use it for playback and the next note for that word.
-- **Settings → Audio** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
+- **Dictionaries → Audio & Anki** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
 - **+** adds the note immediately through AnkiConnect. After a successful add, the button opens the note in **Anki Browse**.
 
-Ukijiten reads the active overlay's Yomitan term card format when available. To load another profile, use **Load settings file…** with a Yomitan settings export. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
+Ukijiten reads the active overlay's Yomitan term card format when available. Dictionary-specific Anki fields can use installed dictionaries even when they are disabled for search. To load another profile, use **Load settings file…** with a Yomitan settings export. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 

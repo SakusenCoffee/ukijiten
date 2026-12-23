@@ -50,7 +50,11 @@
 #inline-settings .audio-settings input[type=url] { flex:1; min-width:min(210px,100%); }
 #inline-settings .audio-sources .controls-row { border-bottom:1px solid var(--line); padding:6px 0; gap:5px; }
 .audio-sources .controls-row span { flex:1 1 100px; min-width:0; color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-inline:8px; }
-.audio-settings h4 { font-size:15px; margin:22px 0 10px; }
+#inline-settings .dictionary-word-settings { margin-top:16px; }
+#inline-settings .dictionary-word-settings :is(.audio-main,.audio-settings) { max-width:none; font:inherit; }
+#inline-settings .dictionary-word-settings .audio-fields input { width:100%; }
+#inline-settings .dictionary-word-settings .audio-settings select { max-width:min(100%,24em); }
+#inline-settings .dictionary-word-settings .audio-note label { min-width:0; }
 .audio-fields { display:grid; gap:8px 16px; grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr)); padding:10px 0; }
 .audio-fields label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); align-items:center; gap:5px; overflow-wrap:anywhere; }
 .audio-info { font-size:13px; color:var(--muted); }

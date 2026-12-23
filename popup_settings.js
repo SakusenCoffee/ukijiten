@@ -327,6 +327,7 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
     row.append(buttons);list.append(row);
     enableDictionaryDragging(list,row,persist);
   }
+  appendAudioSettings(page,navigation,area);
 }
 
 function showCollapseSettings(values,dictionaries) {

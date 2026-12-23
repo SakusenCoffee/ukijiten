@@ -1389,6 +1389,14 @@ with tempfile.TemporaryDirectory() as directory:
         window.open_manager()
         wait_until(lambda:js("!!document.getElementById('dictionary-popup-settings')"))
         assert not js("document.getElementById('inline-settings').textContent.includes('Entry metadata')")
+        js("document.getElementById('dictionary-audio').click()")
+        wait_until(lambda:js("!document.querySelector('.audio-folder').disabled"))
+        assert js("""(() => {
+            const headers = [...document.querySelectorAll('.dictionary-word-settings > details[open] > summary')];
+            return headers.map(el => el.textContent).join(',') === 'Audio,Anki' &&
+                getComputedStyle(headers[0]).font === getComputedStyle(headers[1]).font &&
+                !!document.querySelector('.dictionary-word-settings .audio-fields');
+        })()""")
         js("document.querySelector('.metadata-selector[data-kind=frequency]').open=true")
         assert js("document.querySelector('.metadata-selector[data-kind=frequency] .popup-order-buttons button').getBoundingClientRect().width")<=30
 
@@ -2100,6 +2108,8 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='settings')
         js(f"iconTile('{second}').click();document.querySelector('.navbar-icon-remove').click()")
         wait_until(lambda:second not in window.settings['navbar_layout']['icons'])
+        navbar_checks = js(Path(__file__).with_name('navbar_interactions.js').read_text())
+        assert navbar_checks == 'passed', navbar_checks
         js("document.getElementById('navbar-search').click()")
         assert js("!document.getElementById('inline-settings')")
         assert js(f"""document.getElementById('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}));
