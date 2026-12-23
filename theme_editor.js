@@ -50,6 +50,7 @@ function applyThemeStyles(styles, popup = false) {
   if (custom && document.head.lastElementChild !== custom) document.head.append(custom);
   if (popup || window.parent !== window) return;
   syncAvatarCSS();
+  if (typeof paintNavbarColors === 'function') paintNavbarColors();
   for (const frame of document.querySelectorAll('.lookup-view-frame')) frame.contentWindow.applyThemeStyles?.(styles);
 }
 

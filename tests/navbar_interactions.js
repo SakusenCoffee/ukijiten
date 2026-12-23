@@ -39,13 +39,19 @@
     moveNavbarItem('screen-ocr-button','left');
     verify(navbarMenuOwner(layout().left,layout().left.indexOf('screen-ocr-button'),layout().positions)==='navbar-more-1','menu ownership');
     paletteToggle.click();
+    const pickerVisible = () => colorChooser.getBoundingClientRect().height > 0;
+    verify(pickerVisible(),'picker opens with palette');
+    colorSamples.children[1].click();
+    verify(colorText.value===colorSamples.children[1].title,'sample updates hex without a selection');
     for (const n of [1,2,3,4]) {
       colorStep.value=n;
+      colorStep.dispatchEvent(new Event('input'));
       colorStep.dispatchEvent(new Event('change'));
+      verify(pickerVisible(),'grid keeps picker open');
       verify(colorTrack.querySelectorAll('[data-for="screen-ocr-button"]').length===n,'grid '+n);
     }
     const cells = colorTrack.querySelectorAll('[data-for="screen-ocr-button"]');
-    const paint = (start,end,hex) => {
+    const range = (start,end) => {
       const send = (target,cell,type) => {
         const box=cell.getBoundingClientRect();
         target.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:4,button:0,
@@ -54,8 +60,12 @@
       send(start,start,'pointerdown');
       send(colorTrack,end,'pointerup');
       verify(colorChooser.getBoundingClientRect().top>=colorTrack.getBoundingClientRect().bottom,'picker stays below grid');
+    };
+    const paint = (start,end,hex) => {
+      range(start,end);
       setChooserColor(hex);
       colorControl('apply').click();
+      verify(pickerVisible(),'picker stays open on confirmation');
     };
     paint(cells[1],cells[0],'#ff0000');
     const rest=colorTrack.querySelectorAll('[data-for="screen-ocr-button"]');
@@ -63,13 +73,33 @@
     const button=el('screen-ocr-button');
     const hard=getComputedStyle(button).backgroundImage;
     verify(hard.includes('255, 0, 0') && hard.includes('0, 0, 255'),'two colors');
+    const parts = colorTrack.querySelectorAll('[data-for="screen-ocr-button"]');
+    range(parts[0],parts[3]);
+    const {a,b} = colorSelection;
     colorControl('blend').click();
     verify(hard!==getComputedStyle(button).backgroundImage,'blend');
+    verify(JSON.stringify(layout().palette.blends)===JSON.stringify([[a,b]]),'blend only selected section');
+    const adjacent = colorTrack.querySelector('[data-for="translation-button"]');
+    range(adjacent,adjacent);
+    verify(!colorControl('blend').checked && pickerVisible(),'neighbor unaffected');
     moveNavbarItem('screen-ocr-button','left',layout().left[0]);
     colorControl('undo').click();
-    verify(layout().left[0]==='screen-ocr-button' && !layout().palette.blend,'undo color only');
+    verify(layout().left[0]==='screen-ocr-button' && !layout().palette.blends.length,'undo color only');
     navbarEditCancel.click();
     verify(before===JSON.stringify(layout()),'restore layout');
+    navbarEditToggle.click();
+    paletteToggle.click();
+    const cell = colorTrack.querySelector('[data-for="screen-ocr-button"]');
+    range(cell,cell);
+    colorSamples.firstElementChild.click();
+    const chosen = colorSamples.firstElementChild.title;
+    colorControl('save').click();
+    verify(pickerVisible() && layout().palette.bands[0][2]===chosen,'apply preview without closing');
+    colorControl('undo').click();
+    verify(!layout().palette.bands.length && pickerVisible(),'undo after apply');
+    colorControl('save').click();
+    navbarEditCancel.click();
+    verify(before===JSON.stringify(layout()),'applied colors retained on layout cancel');
     return 'passed';
   } catch (error) {return error.message+' '+error.stack;}
 })()

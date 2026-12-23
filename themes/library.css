@@ -33,13 +33,13 @@ html #inline-settings button.navbar-custom-icon {
   --ui-selected-relief:inset 0 0 0 1px #ffdf9e,inset 0 0 0 3px #230f0b77,
                        inset 0 0 0 4px #efce8899,0 1px 6px #e7aa554a;
 }
-html #toolbar :is(#reading-stats-button,#avatar-toggle,#lookup-split,#pin) {
+html :is(#toolbar,.navbar-disabled) :is(#reading-stats-button,#avatar-toggle,#lookup-split,#pin) {
   --ui-control:linear-gradient(160deg,#37564a,#233731 70%,#162a25);
 }
-html #toolbar :is(#translation-button,#lookup-add-row,#dictionaries,#pane-stay-visible,#rotate-panes) {
+html :is(#toolbar,.navbar-disabled) :is(#translation-button,#lookup-add-row,#dictionaries,#pane-stay-visible,#rotate-panes) {
   --ui-control:linear-gradient(160deg,#384758,#243041 70%,#202634);
 }
-html #toolbar :is(#screen-ocr-button,#settings,#swap,#lookup-close-extras) {
+html :is(#toolbar,.navbar-disabled) :is(#screen-ocr-button,#settings,#swap,#lookup-close-extras) {
   --ui-control:linear-gradient(160deg,#734265,#4d2849 70%,#351d35);
 }
 html :is(#toolbar,#inline-settings) button.navbar-custom-icon {

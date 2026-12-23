@@ -15,12 +15,13 @@ navbarColors.ariaLabel = 'Navbar colors';
 navbarColors.innerHTML = `
   <div class="navbar-color-window"><div class="navbar-color-track" role="group" aria-label="Choose a color range"></div></div>
   <div class="navbar-color-controls">
-    <button data-do="undo" hidden>Undo</button>
+    <button data-do="save">Apply</button>
+    <button data-do="undo">Undo</button>
     <label><input type="checkbox" data-do="blend">Blend</label>
     <label>Grid <input type="range" min="1" max="4" step="1" aria-label="Divisions per unit"><output></output></label>
     <button data-do="clear" hidden>Reset colors</button>
   </div>
-  <div class="navbar-color-chooser" hidden>
+  <div class="navbar-color-chooser">
     <div class="navbar-color-samples"></div>
     <label class="navbar-color-value"><i></i><input type="text" maxlength="7" aria-label="Hex color" spellcheck="false"></label>
     <div class="navbar-color-sliders">
@@ -37,6 +38,7 @@ const colorChooser = navbarColors.querySelector('.navbar-color-chooser');
 const colorStep = navbarColors.querySelector('input[type=range]');
 const colorSliders = [...colorChooser.querySelectorAll('input[type=range]')];
 const colorText = colorChooser.querySelector('input[type=text]');
+const colorSamples = colorChooser.querySelector('.navbar-color-samples');
 const colorControl = action => navbarColors.querySelector('[data-do="'+action+'"]');
 const colorHistory = [];
 let colorUnits = [], colorSelection = null, colorPointer = null, previewPalette = null;
@@ -57,6 +59,7 @@ function setPaletteEditing(open) {
   navbarEditor.before(navbarColors);
   syncPaletteControls();
   paintNavbarColors();
+  if (colorSamples.firstElementChild) setChooserColor(colorSamples.firstElementChild.title,false);
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) {
     navbarEditor.animate([{translate:'0 '+(top-navbarEditor.getBoundingClientRect().top)+'px'},{translate:'0 0'}],
       {duration:170,easing:'ease-out'});
@@ -67,43 +70,76 @@ function syncPaletteControls() {
   const palette = motion.navbar_layout.palette;
   colorStep.value = palette.divisions;
   navbarColors.querySelector('output').textContent = palette.divisions===1?'1u':'1/'+palette.divisions+'u';
-  colorControl('undo').hidden = !colorHistory.length;
-  colorControl('clear').hidden = !palette.bands.length;
-  colorControl('blend').checked = palette.blend;
+  colorControl('undo').disabled = !colorHistory.length;
+  colorControl('clear').hidden = !palette.bands.length && !palette.blends.length;
+  syncColorSelection();
+}
+function syncColorSelection() {
+  const blend = colorControl('blend');
+  blend.disabled = colorControl('apply').disabled = colorControl('erase').disabled =
+    colorControl('cancel').disabled = !colorSelection;
+  const ranges = motion.navbar_layout.palette.blends;
+  blend.checked = !!colorSelection && ranges.some(([a,b])=>a<=colorSelection.a && b>=colorSelection.b);
+  blend.indeterminate = !!colorSelection && !blend.checked &&
+    ranges.some(([a,b])=>a<colorSelection.b && b>colorSelection.a);
 }
 function clearColorSelection() {
   colorSelection = colorPointer = previewPalette = null;
-  colorChooser.hidden = true;
+  syncColorSelection();
 }
 function savePalette(next, undo=false) {
   const layout = motion.navbar_layout;
-  clearColorSelection();
+  previewPalette = null;
   if (!undo && JSON.stringify(next)!==JSON.stringify(layout.palette)) {
     colorHistory.push(layout.palette);
     if (colorHistory.length>60) colorHistory.shift();
   }
   saveNavbarLayout({...layout,palette:next});
   syncPaletteControls();
+  if (colorSelection) readSelectedColor();
 }
+colorControl('save').onclick = () => {
+  if (colorSelection && !validChooserColor()) return;
+  if (previewPalette) savePalette(previewPalette);
+  // Keep the color checkpoint independent of pending layout edits and Undo.
+  navbarOriginalLayout.palette = motion.navbar_layout.palette;
+};
 colorControl('undo').onclick = () => { if (colorHistory.length) savePalette(colorHistory.pop(),true); };
-colorControl('clear').onclick = () => savePalette({...motion.navbar_layout.palette,bands:[]});
-colorControl('blend').onchange = event => savePalette({...previewPalette || motion.navbar_layout.palette,blend:event.target.checked});
+colorControl('clear').onclick = () => savePalette({...motion.navbar_layout.palette,bands:[],blends:[]});
+colorControl('blend').onchange = event => {
+  if (!colorSelection) return;
+  const enabled = event.target.checked;
+  if (previewPalette) savePalette(previewPalette);
+  const palette = motion.navbar_layout.palette;
+  const {a,b} = colorSelection;
+  const blends = cutRanges(palette.blends,a,b);
+  if (enabled) blends.push([a,b]);
+  savePalette({...palette,blends:blends.sort((x,y)=>x[0]-y[0])});
+};
 colorStep.oninput = () => {
   const divisions = Number(colorStep.value);
   navbarColors.querySelector('output').textContent = divisions===1?'1u':'1/'+divisions+'u';
-  clearColorSelection();
   paintNavbarColors();
 };
-colorStep.onchange = () => savePalette({...motion.navbar_layout.palette,divisions:Number(colorStep.value)});
-function recolorBands(bands, a, b, color) {
+colorStep.onchange = () => {
+  const divisions = Number(colorStep.value);
+  if (previewPalette) savePalette(previewPalette);
+  savePalette({...motion.navbar_layout.palette,divisions});
+};
+function cutRanges(bands, a, b) {
   const next = [];
-  for (const [start,end,value] of bands) {
-    if (end<=a || start>=b) next.push([start,end,value]);
+  for (const band of bands) {
+    const [start,end,...value] = band;
+    if (end<=a || start>=b) next.push(band);
     else {
-      if (start<a) next.push([start,a,value]);
-      if (end>b) next.push([b,end,value]);
+      if (start<a) next.push([start,a,...value]);
+      if (end>b) next.push([b,end,...value]);
     }
   }
+  return next;
+}
+function recolorBands(bands, a, b, color) {
+  const next = cutRanges(bands,a,b);
   if (color) next.push([a,b,color]);
   const merged = [];
   for (const band of next.sort((x,y)=>x[0]-y[0])) {
@@ -113,30 +149,53 @@ function recolorBands(bands, a, b, color) {
   }
   return merged;
 }
+// Split even a solid band at the edges of a blend. Adjacent selections
+// remain independent, including when both have Blend switched on.
+function navbarPaintSegments(palette, units, width) {
+  if (!palette.blends.length) return palette.bands;
+  let outside = palette.bands;
+  const inside = [];
+  for (const range of palette.blends) {
+    const [a,b] = range;
+    outside = cutRanges(outside,a,b);
+    let colors = [];
+    for (const unit of units) {
+      const x = Math.max(a,unit.left/width), y = Math.min(b,unit.right/width);
+      if (unit.hex && y-x>1e-8) colors.push([x,y,unit.hex]);
+    }
+    for (const [start,end,color] of palette.bands) {
+      if (start<b && end>a) colors = recolorBands(colors,Math.max(start,a),Math.min(end,b),color);
+    }
+    for (const [start,end,color] of colors) inside.push([start,end,color,range]);
+  }
+  return outside.concat(inside).sort((x,y)=>x[0]-y[0]);
+}
 // Project the same continuous gradient onto each button and the strip below it.
-function navbarGradient(palette, left, right) {
-  if (!palette.bands.length || right<=left) return '';
+function navbarGradient(bands, left, right) {
+  if (!bands.length || right<=left) return '';
   const stops = [];
   const pct = x => ((x-left)*100/(right-left)).toFixed(3)+'%';
   const stop = (color,x) => stops.push(color+' '+pct(x));
   let overlaps = false;
-  for (const [i,band] of palette.bands.entries()) {
-    const [a,b,color] = band;
+  for (const [i,band] of bands.entries()) {
+    const [a,b,color,range] = band;
     if (a>=right) break;
     if (b<=left) continue;
     overlaps = true;
-    const hasLeft = palette.bands[i-1]?.[1]===a, hasRight = palette.bands[i+1]?.[0]===b;
-    if (palette.blend && hasLeft && a<=left) {
-      const [x,y,c] = palette.bands[i-1];
+    const hasLeft = bands[i-1]?.[1]===a, hasRight = bands[i+1]?.[0]===b;
+    const mixLeft = range && hasLeft && bands[i-1][3]===range;
+    const mixRight = range && hasRight && bands[i+1][3]===range;
+    if (mixLeft && a<=left) {
+      const [x,y,c] = bands[i-1];
       stop(c,(x+y)/2);
     }
     if (!hasLeft) stop('transparent',a);
-    if (!palette.blend || !hasLeft) stop(color,a);
-    if (palette.blend) stop(color,(a+b)/2);
-    if (!palette.blend || !hasRight) stop(color,b);
+    if (!mixLeft) stop(color,a);
+    if (mixLeft || mixRight) stop(color,(a+b)/2);
+    if (!mixRight) stop(color,b);
     if (!hasRight) stop('transparent',b);
-    if (palette.blend && hasRight && b>=right) {
-      const [x,y,c] = palette.bands[i+1];
+    if (mixRight && b>=right) {
+      const [x,y,c] = bands[i+1];
       stop(c,(x+y)/2);
     }
   }
@@ -170,11 +229,52 @@ function snapNavbarColorDrop(clientX,paintedOnly=false) {
   if (paintedOnly && !palette.bands.some(([a,b])=>a*bar.width < unit.right-.5 && b*bar.width > unit.left+.5)) return null;
   return (unit.left+unit.right)/2/bar.width;
 }
+// Let WebEngine normalize shorthand hex and HSL (including custom icon
+// hues). Transparent texture overlays are not solid button colors.
+const sampleStyle = document.createElement('span').style;
+function themeStops(background) {
+  sampleStyle.background = '';
+  sampleStyle.background = background;
+  return Array.from(sampleStyle.background.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g),
+    match => '#'+match.slice(1).map(c=>Number(c).toString(16).padStart(2,'0')).join(''));
+}
+function resolveNavbarColors(units,show) {
+  const backgrounds = new Map();
+  function stops(value) {
+    if (!backgrounds.has(value)) backgrounds.set(value,themeStops(value));
+    return backgrounds.get(value);
+  }
+  const root = getComputedStyle(navbar);
+  if (show) stops(root.getPropertyValue('--ui-control'));
+  for (const unit of units) {
+    unit.base = (unit.button && getComputedStyle(unit.button).getPropertyValue('--ui-control')) || 'transparent';
+    const colors = stops(unit.base);
+    unit.hex = colors[Math.floor((colors.length-1)/2)];
+  }
+  if (!show) return;
+  for (const button of navbarDisabled.querySelectorAll('[data-navbar-button]')) {
+    stops(getComputedStyle(button).getPropertyValue('--ui-control'));
+  }
+  for (const key of ['--ui-selected','--ui-active','--accent','--muted','--text']) stops(root.getPropertyValue(key));
+  const colors = new Set([...backgrounds.values()].flat());
+  for (const color of ['#933b35','#af653d','#d8ad65','#3e785e','#2a7587','#395d96','#725393','#9b4469','#222631','#eae1d6']) colors.add(color);
+  const key = [...colors].join();
+  if (colorSamples.dataset.colors === key) return;
+  colorSamples.dataset.colors = key;
+  colorSamples.replaceChildren(...Array.from(colors,color=>{
+    const swatch = document.createElement('button');
+    swatch.type = 'button';
+    swatch.style.setProperty('--swatch',color);
+    swatch.title = swatch.ariaLabel = color;
+    swatch.onclick = () => setChooserColor(color);
+    return swatch;
+  }));
+}
 function paintNavbarColors() {
   if (lookupPaneFrame) return;
   const palette = previewPalette || motion.navbar_layout.palette;
   const show = !navbarColors.hidden;
-  if (!show && !palette.bands.length && !navbar.querySelector('.has-navbar-paint')) return;
+  if (!show && !palette.bands.length && !palette.blends.length && !navbar.querySelector('.has-navbar-paint')) return;
   const bar = navbar.getBoundingClientRect();
   if (!bar.width) return;
   const boxes = [];
@@ -187,8 +287,15 @@ function paintNavbarColors() {
     }
   }
   const width = Math.max(bar.width,navbar.scrollWidth);
+  if (show || palette.blends.length) {
+    const gap = parseFloat(getComputedStyle(navbar).columnGap)||0;
+    const standard = boxes.find(box=>box.button.matches('button:not(.brand)'))?.width || 32;
+    colorUnits = navbarUnitGrid(boxes,width,standard+gap,gap);
+    resolveNavbarColors(colorUnits,show);
+  }
+  const bands = navbarPaintSegments(palette,colorUnits,width);
   for (const {button,left,width:w} of boxes) {
-    const gradient = navbarGradient(palette,left/width,(left+w)/width);
+    const gradient = navbarGradient(bands,left/width,(left+w)/width);
     button.classList.toggle('has-navbar-paint',!!gradient);
     button.style.setProperty('--navbar-paint',gradient);
   }
@@ -199,14 +306,10 @@ function paintNavbarColors() {
   viewport.style.width = bar.width+'px';
   colorTrack.style.width = width+'px';
   colorTrack.style.transform = 'translateX('+(-navbar.scrollLeft)+'px)';
-  const gap = parseFloat(getComputedStyle(navbar).columnGap)||0;
-  const standard = boxes.find(box=>box.button.matches('button:not(.brand)'))?.width || 32;
-  colorUnits = navbarUnitGrid(boxes,width,standard+gap,gap);
   const parts = Number(colorStep.value);
   const cells = document.createDocumentFragment();
   for (const unit of colorUnits) {
-    const style = unit.button && getComputedStyle(unit.button);
-    const base = style?.getPropertyValue('--ui-control') || 'transparent';
+    const base = unit.base;
     for (let i=0;i<parts;i++) {
       const node = document.createElement('span');
       const a = (unit.left+(unit.right-unit.left)*i/parts)/width;
@@ -222,7 +325,7 @@ function paintNavbarColors() {
       node.dataset.for = unit.button?.id || '';
       node.style.left = (100*a)+'%';
       node.style.width = (100*(b-a))+'%';
-      const gradient = navbarGradient(palette,a,b);
+      const gradient = navbarGradient(bands,a,b);
       node.style.background = gradient ? gradient+','+base : base;
       cells.append(node);
     }
@@ -234,6 +337,7 @@ navbar.addEventListener('scroll',()=> {
   if (!navbarColors.hidden) colorTrack.style.transform = 'translateX('+(-navbar.scrollLeft)+'px)';
 },{passive:true});
 function highlightColorSelection() {
+  syncColorSelection();
   for (const cell of colorTrack.children) cell.classList.toggle('selected',!!colorSelection &&
     Number(cell.dataset.start)<colorSelection.b && Number(cell.dataset.end)>colorSelection.a);
 }
@@ -259,13 +363,14 @@ colorTrack.onpointerup = event => {
   if (event.pointerId!==colorPointer?.id) return;
   dragColorRange(event.clientX);
   colorPointer = null;
-  openColorChooser();
+  readSelectedColor();
 };
-function openColorChooser() {
+function readSelectedColor() {
   const middle = (colorSelection.a+colorSelection.b)/2;
   const existing = motion.navbar_layout.palette.bands.find(([a,b])=>middle>=a && middle<b);
-  colorChooser.hidden = false;
-  setChooserColor(existing?.[2] || '#5d809e',false);
+  const x = middle * colorTrack.getBoundingClientRect().width;
+  const unit = colorUnits.find(u=>x>=u.left && x<u.right);
+  setChooserColor(existing?.[2] || unit?.hex || colorSamples.firstElementChild.title,false);
 }
 colorTrack.onkeydown = event => {
   const cell = event.target;
@@ -279,9 +384,10 @@ colorTrack.onkeydown = event => {
     next.focus({preventScroll:true});
   } else if (event.key==='Enter' || event.key===' ') {
     event.preventDefault();
+    if (previewPalette) savePalette(previewPalette);
     colorSelection={a:Number(cell.dataset.start),b:Number(cell.dataset.end)};
     highlightColorSelection();
-    openColorChooser();
+    readSelectedColor();
     colorText.focus({preventScroll:true});
     colorText.select();
   }
@@ -303,6 +409,7 @@ function setChooserColor(hex,apply=true) {
 }
 function showChooserColor(hex,apply) {
   colorText.value=hex;
+  for (const swatch of colorSamples.children) swatch.classList.toggle('current',swatch.title===hex.toLowerCase());
   colorChooser.style.setProperty('--sample',hex);
   colorChooser.style.setProperty('--hue',colorSliders[0].value);
   if (apply) previewNavbarColor(hex);
@@ -319,19 +426,21 @@ for (const slider of colorSliders) slider.oninput = () => {
 colorText.oninput = () => {
   if (/^#?[a-f0-9]{6}$/i.test(colorText.value)) setChooserColor('#'+colorText.value.slice(-6));
 };
-for (const color of ['#933b35','#af653d','#d8ad65','#3e785e','#2a7587','#395d96','#725393','#9b4469','#222631','#eae1d6']) {
-  const swatch = document.createElement('button');
-  swatch.style.setProperty('--swatch',color);
-  swatch.title=swatch.ariaLabel=color;
-  swatch.onclick=()=>setChooserColor(color);
-  colorChooser.querySelector('.navbar-color-samples').append(swatch);
+function validChooserColor() {
+  if (/^#[a-f0-9]{6}$/i.test(colorText.value)) return true;
+  colorText.focus();
+  return false;
 }
 colorControl('apply').onclick = () => {
-  if (!/^#[a-f0-9]{6}$/i.test(colorText.value)) { colorText.focus(); return; }
+  if (!colorSelection || !validChooserColor()) return;
   previewNavbarColor(colorText.value);
   savePalette(previewPalette);
 };
-colorControl('cancel').onclick = () => { clearColorSelection();paintNavbarColors(); };
+colorControl('cancel').onclick = () => {
+  if (colorSelection) readSelectedColor();
+  clearColorSelection();
+  paintNavbarColors();
+};
 colorControl('erase').onclick = () => { previewNavbarColor(null); savePalette(previewPalette); };
 colorChooser.onkeydown = event => {
   if (event.key==='Escape') { event.stopPropagation();colorControl('cancel').click(); }

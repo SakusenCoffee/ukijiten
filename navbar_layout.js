@@ -410,7 +410,7 @@ function navbarMenuOwner(lane,index,positions) {
 function renderNavbarLayout() {
   const layout = motion.navbar_layout;
   navbarPositionObserver.disconnect();
-  const free = navbarEditing || !!Object.keys(layout.positions || {}).length || !!layout.palette?.bands.length;
+  const free = navbarEditing || !!Object.keys(layout.positions || {}).length || !!layout.palette?.bands.length || !!layout.palette?.blends.length;
   navbar.classList.toggle('navbar-positioned', free);
   const hiddenButtons = [];
   for (const side of navbarPositions) {

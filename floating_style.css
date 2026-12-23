@@ -938,9 +938,10 @@ html #inline-settings .navbar-disabled button.navbar-icon-add {
 #inline-settings .navbar-color-controls button,#inline-settings .navbar-color-chooser button { padding:3px 8px;min-height:26px;height:26px;font-size:13px; }
 #inline-settings .navbar-color-controls input[type=range] { width:98px; }
 .navbar-color-chooser { padding:8px;border-radius:7px;background:#11151dac;border:1px solid var(--line);width:fit-content;max-width:100%;gap:7px; }
-.navbar-color-samples { display:grid;grid-template-columns:repeat(5,21px);gap:3px; }
+.navbar-color-samples { display:grid;grid-template-columns:repeat(8,21px);gap:3px;max-height:117px;overflow:auto;padding:2px; }
 html #inline-settings .navbar-color-samples button { width:21px;min-width:0;height:21px;min-height:0;padding:0;background:var(--swatch)!important;border:1px solid #fff3;box-shadow:none!important; }
 .navbar-color-samples button:hover { outline:1px solid white; }
+.navbar-color-samples button.current { outline:2px solid white;outline-offset:-2px; }
 .navbar-color-value i { background:var(--sample);width:23px;height:23px;border:1px solid #fff5;border-radius:4px; }
 #inline-settings .navbar-color-value input { width:84px;min-width:0;font:13px monospace; }
 .navbar-color-sliders { display:grid;gap:5px;padding:3px 6px; }

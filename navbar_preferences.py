@@ -76,7 +76,17 @@ def navbar_palette(raw):
                     and 0 <= start < end <= 1 and (not bands or start >= bands[-1][1])
                     and isinstance(color, str) and re.fullmatch('#[a-fA-F0-9]{6}', color)):
                 bands.append([start, end, color])
-    return {'divisions': divisions, 'blend': raw.get('blend') is True, 'bands': bands}
+    # Older palettes had a single switch for the entire strip.
+    ranges = raw.get('blends', [[0, 1]] if raw.get('blend') is True else [])
+    blends = []
+    for pair in ranges if isinstance(ranges, list) else ():
+        if not isinstance(pair, list) or len(pair) != 2:
+            continue
+        start, end = pair
+        if (type(start) in (int, float) and type(end) in (int, float)
+                and 0 <= start < end <= 1 and (not blends or start >= blends[-1][1])):
+            blends.append([start, end])
+    return {'divisions': divisions, 'blends': blends, 'bands': bands}
 
 
 def navbar_layout(value):

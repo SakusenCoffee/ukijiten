@@ -2182,6 +2182,18 @@ with tempfile.TemporaryDirectory() as directory:
             });
         })()"""))
         assert all(tavern_checks.values()),tavern_checks
+        js("navbarEditToggle.click();paletteToggle.click()")
+        assert js("""(() => {
+            const colors = [...colorSamples.children].map(b=>b.title);
+            for (const [id,hex] of [['navbar-search','#42201d'],['reading-stats-button','#233731'],
+                                   ['translation-button','#243041'],['screen-ocr-button','#4d2849']]) {
+                const cell = colorTrack.querySelector('[data-for="'+id+'"]');
+                cell.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+                if (colorText.value!==hex || !colors.includes(hex)) return false;
+            }
+            return ['#62302a','#321917','#346b6f','#204446','#162b2d'].every(c=>colors.includes(c));
+        })()""")
+        js("navbarEditCancel.click()")
         js("document.querySelector('.theme-actions [data-do=save]').click()")
         assert js("document.activeElement === document.querySelector('.theme-name input')")
         js("document.querySelector('.theme-name [data-do=cancel]').click()")

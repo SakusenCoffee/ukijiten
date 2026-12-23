@@ -110,8 +110,10 @@ Open Settings from the navbar. If Settings is in a split pane, choose **Modify n
 
 ### Navbar colors
 
-Click the palette beside **×** in edit mode. The strip follows the width of the navbar. Select a cell or drag across a range, then choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Use theme** to clear the selected range.
+Click the palette beside **×** in edit mode. The picker stays open below the strip. Select a cell or drag across a range. The hex field shows the saved color or a base shade from the button’s theme gradient. The first swatches come from the active theme, including custom button colors.
 
-**Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. Paint empty cells before dragging a button onto them. **Blend** smooths the transitions between adjacent colors. **Undo** affects only color edits, leaving the button order intact. **Reset colors** restores the theme across the strip.
+Choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Use theme** to clear the selected range. **Apply** saves the current colors, including the preview, and leaves the editor open. Applied colors survive canceling a layout edit. **Undo** still works after Apply and leaves button order intact.
+
+**Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. You can paint empty cells before dragging a button onto them. **Blend** smooths transitions only within the selected range. Select a smaller range and turn Blend off to separate it from its neighbors. **Reset colors** restores the theme across the strip.
 
 To preview alternate Settings and Stats layouts without changing any preferences, run `python tools/design_preview.py`.
