@@ -1108,6 +1108,7 @@ class FloatingDictionary(QWidget):
         self.lookup_prompt = None
         self.lookup_prompt_requested = False
         self.manager = None
+        self.setAcceptDrops(True)
         self.quitting = False
         self.setWindowTitle('Ukijiten')
         # The main dictionary belongs in the taskbar even with a tray present.
@@ -1574,6 +1575,7 @@ class FloatingDictionary(QWidget):
     def page_ready(self, loaded):
         if loaded:
             self.page_loaded = True
+            self.update_dictionary_availability()
             if self.pending_frontend_query:
                 query, self.pending_frontend_query = self.pending_frontend_query, ''
                 self.web.page().runJavaScript('setQuery(' + json.dumps(query, ensure_ascii=False) + ')')
@@ -1752,6 +1754,7 @@ class FloatingDictionary(QWidget):
 
     def quit_app(self):
         self.quitting = True
+        self.hide_hover_popup(reset_scan=False)
         self.save_window_state()
         self.tray.hide()
         self.server.close()
@@ -2781,6 +2784,8 @@ class FloatingDictionary(QWidget):
                 layout['icons'][identifier] = {'file': filename, 'action': action.currentData(),
                                                'mirror': editor.auto_sides.isChecked(), 'flipped': icon.get('flipped', False)}
                 layout['icons'][identifier].update(highlight_settings(icon))
+                if icon.get('direction') == 'right':
+                    layout['icons'][identifier]['direction'] = 'right'
                 self.settings['navbar_layout'] = navbar_layout(layout)
                 try:
                     self.save_preferences()
@@ -3146,6 +3151,16 @@ class FloatingDictionary(QWidget):
                     self.start_image_ocr(image_bytes)
                     event.accept()
                     return True
+        if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
+            archives = [Path(url.toLocalFile()) for url in event.mimeData().urls()
+                        if url.isLocalFile() and url.toLocalFile().lower().endswith('.zip')]
+            if archives and event.possibleActions() & Qt.DropAction.CopyAction:
+                event.setDropAction(Qt.DropAction.CopyAction)
+                event.accept()
+                if event.type() == QEvent.Type.Drop:
+                    self.open_manager()
+                    self.manager.import_paths(list(dict.fromkeys(archives)))
+                return True
         if watched in (getattr(self, 'avatar', None), getattr(self, 'web', None)):
             if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove):
                 if self.mime_may_contain_image(event.mimeData()):
@@ -3161,7 +3176,13 @@ class FloatingDictionary(QWidget):
         if event.type()==QEvent.Type.MouseButtonPress and popup and popup.isVisible():
             if not popup.geometry().contains(event.globalPosition().toPoint()):
                 self.hide_hover_popup(reset_scan=False)
-        if watched is getattr(self,'hover_popup',None):
+        if popup is not None and watched is popup:
+            if event.type() == QEvent.Type.Close:
+                # Use the same dismissal as the popup's X. QWebEngineView.closeEvent
+                # discards the page and may release GL textures after its surface closes.
+                self.hide_hover_popup(reset_scan=False)
+                event.accept()
+                return True
             if event.type()==QEvent.Type.Enter:self.hover_close_timer.stop()
             elif event.type()==QEvent.Type.Leave:self.hover_close_timer.stop()
         if watched is getattr(self, 'dictionary_overlay', None):
@@ -3231,8 +3252,16 @@ class FloatingDictionary(QWidget):
         self.web.page().runJavaScript('updateLookupViews("updateDictionaryGroupControls",'
                                       +json.dumps(state)+','+json.dumps(error)+')')
 
+    def update_dictionary_availability(self):
+        enabled = self.db.execute("""SELECT 1 FROM dictionaries WHERE enabled=1
+            AND has_frequency=0 AND has_pitch=0 AND has_kanji=0 AND has_kanji_frequency=0
+            LIMIT 1""").fetchone()
+        self.web.page().runJavaScript("lookupArea.classList.toggle('no-dictionaries'," +
+                                      json.dumps(not enabled) + ")")
+
     def refresh_dictionary_settings(self,*_):
         if self.page_loaded:
+            self.update_dictionary_availability()
             args = ','.join(json.dumps(value) for value in self.dictionary_settings_view())
             self.web.page().runJavaScript('updateLookupViews("updateDictionarySettings",'+args+')')
 
@@ -3241,6 +3270,7 @@ class FloatingDictionary(QWidget):
             self.manager=DictionaryManager()
         if not getattr(self,'manager_web_connected',False):
             self.manager.statusBar().messageChanged.connect(self.refresh_dictionary_settings)
+            self.manager.import_finished.connect(self.refresh_dictionary_searches)
             self.manager_web_connected=True
 
     def open_manager(self):
@@ -3283,6 +3313,9 @@ class FloatingDictionary(QWidget):
                     self.db.execute('DELETE FROM '+table+' WHERE '+('id' if table=='dictionaries' else 'dictionary_id')+'=?',(int(data),))
         self.manager.refresh_dictionaries()
         self.refresh_dictionary_settings()
+        self.refresh_dictionary_searches()
+
+    def refresh_dictionary_searches(self):
         if self.query:self.lookup_worker.submit(self.query)
         if self.secondary_query and self.settings['lookup_split']:self.secondary_worker.submit(self.secondary_query)
         self.refresh_extra_lookups()

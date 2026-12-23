@@ -35,6 +35,8 @@ NAVBAR_ACTIONS = {
 
 def highlight_settings(style):
     result = {}
+    if style.get('ignore_color') is True:
+        result['ignore_color'] = True
     if isinstance(style.get('highlight'), bool):
         result['highlight'] = style['highlight']
     if style.get('highlight_style') in ('full', 'border', 'bottom'):
@@ -64,7 +66,8 @@ def navbar_styles(value, layout):
             action = style.get('action')
             if isinstance(action, str) and (action in NAVBAR_ACTIONS or action == 'command'):
                 clean['action'] = action
-        if (key == 'toolbar-tools-toggle' or key.startswith('navbar-more-')) and style.get('direction') == 'right':
+        if (key == 'toolbar-tools-toggle' or key.startswith('navbar-more-')
+                or clean.get('action') == 'toolbar-tools-toggle') and style.get('direction') == 'right':
             clean['direction'] = 'right'
         if clean:
             result[key] = clean
@@ -99,6 +102,31 @@ def navbar_palette(raw):
     return {'divisions': divisions, 'blends': blends, 'bands': bands}
 
 
+def menu_owners(value, layout):
+    owners = value.get('menu_owners')
+    main = 'toolbar-tools-toggle'
+    if not isinstance(owners, dict):
+        # Carry over only the original tools from the stock menu. Previous
+        # layouts did not record whether a neighbour was deliberately hidden.
+        owners = {}
+        right = layout['right']
+        if main in right and layout['designs'].get(main, {}).get('direction') != 'right':
+            defaults = DEFAULT_NAVBAR_LAYOUT['right']
+            stock_tools = defaults[:defaults.index(main)]
+            for key in reversed(right[:right.index(main)]):
+                if key not in stock_tools or key in layout.get('positions', {}):
+                    break
+                owners[key] = main
+
+    def is_menu(key):
+        style = layout['icons'].get(key) or layout['designs'].get(key, {})
+        return key == main or key.startswith('navbar-more-') or style.get('action') == main
+
+    return {key: owners[key] for side in ('left', 'right') for key in layout[side]
+            if owners.get(key) in layout[side] and is_menu(owners[key])
+            and not is_menu(key) and not key.startswith('navbar-divider-')}
+
+
 def navbar_layout(value):
     value = value if isinstance(value, dict) else {}
     available = {button for buttons in DEFAULT_NAVBAR_LAYOUT.values() for button in buttons}
@@ -130,6 +158,8 @@ def navbar_layout(value):
             icons[key] = {'file': filename, 'action': action if isinstance(action, str) and (action in NAVBAR_ACTIONS or action == 'command') else '',
                           'mirror': mirrored, 'flipped': bool(icon.get('flipped', was_flipped))}
             icons[key].update(highlight_settings(icon))
+            if action == 'toolbar-tools-toggle' and icon.get('direction') == 'right':
+                icons[key]['direction'] = 'right'
     available.update(icons)
     layout = {side: [] for side in DEFAULT_NAVBAR_LAYOUT}
     for side, buttons in layout.items():
@@ -159,6 +189,7 @@ def navbar_layout(value):
         layout['positions'] = {key: round(x, 6) for key, x in coordinates.items()
                                if key in mounted and type(x) in (int, float) and 0 <= x <= 1}
     layout['designs'] = navbar_styles(value, layout)
+    layout['menu_owners'] = menu_owners(value, layout)
     layout['palette'] = navbar_palette(value.get('palette'))
     if NAVBAR_DIVIDERS[0] in available:
         # Preserve the old separator's placement when upgrading a saved toolbar.

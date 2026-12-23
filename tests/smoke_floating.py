@@ -1795,6 +1795,14 @@ with tempfile.TemporaryDirectory() as directory:
             wait_until(lambda:bool(value));return value[0]
         wait_until(lambda:popup_js("!!document.querySelector('h2 [data-character=先]')"))
         assert popup_js("!!document.querySelector('h2 .word-audio') && !!document.querySelector('h2 .word-add')")
+        compact_actions = """Array.from(document.querySelectorAll('.word-buttons button.word-button'),
+            button => button.offsetWidth === 24 && button.offsetHeight === 24).filter(Boolean).length >= 2"""
+        assert popup_js(compact_actions)
+        assert window.hover_popup.close()
+        assert not window.hover_popup.isVisible() and not window.popup_requested
+        assert popup_js("!document.getElementById('content').childElementCount")
+        window.show_hover_results('',[('先生','せんせい','["Teacher"]',1,'Word fixture')],'')
+        wait_until(lambda:popup_js("!!document.querySelector('h2 [data-character=先]')"))
         popup_js("document.querySelector('h2 [data-character=先]').click()")
         wait_until(lambda:js("!!results.querySelector('.character-page')"))
         assert not window.hover_popup.isVisible()
@@ -1807,6 +1815,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("!!results.querySelector('h3 [data-character=先]')")
 
         # Drive the entry controls through the real WebChannel without writing to Anki.
+        assert js(compact_actions)
         voices = root/'voices'
         voices.mkdir()
         (voices/'先生.opus').write_bytes(b'test recording')
@@ -1984,10 +1993,14 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
         assert js("!!document.querySelector('.navbar-editor') && motion.lookup_split")
         js("document.getElementById('lookup-split').click()")
-        wait_until(lambda:js("[...lookupCells.values()].some(cell=>cell.frame?.contentDocument?.body.textContent.includes('Modify navbar'))"))
-        js("""[...lookupCells.values()].map(cell=>cell.frame?.contentDocument)
-            .filter(Boolean).flatMap(doc=>[...doc.querySelectorAll('button')])
-            .find(button=>button.textContent==='Modify navbar').click()""")
+        # The frame's script also contains "Modify navbar" before the button mounts.
+        wait_until(lambda:js("""[...lookupCells.values()].some(cell => {
+            const button = [...(cell.frame?.contentDocument?.querySelectorAll('button') || [])]
+                .find(item => item.textContent === 'Modify navbar');
+            if (!button?.isConnected) return false;
+            button.click();
+            return true;
+        })"""))
         wait_until(lambda:js("!!document.querySelector('.navbar-editor') && motion.lookup_split"))
         js("closeSettings();closeExtraLookups();document.getElementById('settings').click()")
         wait_until(lambda:js("!!document.querySelector('#inline-settings > .navbar-editor:first-child')"))
@@ -2106,7 +2119,7 @@ with tempfile.TemporaryDirectory() as directory:
         """)
         assert js("!document.querySelector('.navbar-icon-actions').hidden")
         assert js("document.querySelector('.navbar-icon-menu [data-action=settings]').getAttribute('aria-pressed')==='true'")
-        assert js("document.querySelector('.navbar-icon-menu input').checked")
+        assert js("document.querySelector('.navbar-icon-menu .navbar-icon-mirror input').checked")
         js("document.querySelector('.navbar-icon-menu [data-action=translation-button]').click()")
         wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='translation-button')
         js("document.querySelector('.navbar-icon-menu [data-action=settings]').click()")
@@ -2284,6 +2297,34 @@ with tempfile.TemporaryDirectory() as directory:
             document.querySelector('[data-jump=reading-consistency]').click();
             return !panel.classList.contains('stats-folded');
         })()""")
+        # With metadata left enabled, guide empty searches to the manager.
+        window.open_manager()
+        wait_until(lambda:js("!!document.getElementById('dictionary-unselect-all')"))
+        js("document.getElementById('dictionary-unselect-all').click()")
+        wait_until(lambda:js("lookupArea.classList.contains('no-dictionaries')"))
+        js("closeSettings();closeExtraLookups()")
+        assert js("document.querySelector('#primary-lookup .dictionary-setup').offsetHeight>0")
+        js("document.querySelector('.dictionary-setup button').click()")
+        wait_until(lambda:js("!!document.getElementById('dictionary-add')"))
+        js("closeSettings()")
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtGui import QDragEnterEvent, QDropEvent
+        archive_path = root/'onion.ZIP'
+        with zipfile.ZipFile(archive_path,'w') as archive:
+            archive.writestr('index.json',json.dumps({'title':'Food','format':3}))
+            archive.writestr('term_bank_1.json',json.dumps([['玉ねぎ','たまねぎ','','',0,['onion (Allium cepa)']]]))
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(archive_path))])
+        args = (Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        for event in (QDragEnterEvent(QPoint(15,15), *args), QDropEvent(QPointF(15,15), *args)):
+            QApplication.sendEvent(window.web, event)
+            assert event.isAccepted()
+        wait_until(lambda:window.manager.import_thread is None and js(
+            "document.getElementById('dictionary-import-status')?.textContent.includes('1 imported')"))
+        assert js("!lookupArea.classList.contains('no-dictionaries')")
+        js("closeSettings();setQuery('/onion')")
+        window.search('/onion')
+        wait_until(lambda:js("results.querySelector('h3')?.textContent.includes('玉ねぎ')"))
         assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:

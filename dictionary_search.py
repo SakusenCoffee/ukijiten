@@ -1,5 +1,7 @@
 """Qt-independent query normalization and ranked dictionary search."""
 from itertools import islice, product
+from heapq import nsmallest
+import json
 import re
 
 ROMAJI = dict(zip(
@@ -148,11 +150,66 @@ def search_patterns(query):
     return exact, patterns
 
 
+def _definition_lines(node, example=False):
+    """Read visible Yomitan text, excluding style, link and media metadata."""
+    if isinstance(node, str):
+        yield example, node
+    elif isinstance(node, list):
+        for item in node:
+            yield from _definition_lines(item, example)
+    elif isinstance(node, dict) and 'content' in node:
+        yield from _definition_lines(node['content'], example or 'example' in str(node.get('data', '')).lower())
+
+
+def _definition_matches(rows, needle):
+    for rowid, term, reading, glossary in rows:
+        try:
+            lines = json.loads(glossary)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        best = None
+        for example, line in _definition_lines(lines):
+            text = line.strip().casefold()
+            offset = text.find(needle)
+            if offset < 0:
+                continue
+            # A parenthetical qualifier is still a direct gloss, e.g. onion (Allium cepa).
+            direct = text == needle or text.startswith((needle + ' (', needle + '（'))
+            rank = (example, not direct, offset, len(text))
+            if best is None or rank < best:
+                best = rank
+        if best is not None:
+            yield (best, len(term), term, reading, rowid), (term, reading, glossary)
+
+
+def search_definitions(db, text):
+    """Use SQLite to prefilter literal matches, then rank only visible text."""
+    text = text.strip()
+    if not text:
+        return []
+    escaped = json.dumps(text, ensure_ascii=False)[1:-1]
+    pattern = '%' + re.sub(r'([%_\\])', r'\\\1', escaped) + '%'
+    groups = []
+    for did, title in db.execute('SELECT id,title FROM dictionaries WHERE enabled=1 ORDER BY sort_order,id'):
+        rows = db.execute("""SELECT rowid,term,reading,glossary FROM entries
+            WHERE dictionary_id=? AND glossary LIKE ? ESCAPE '\\'""", (did, pattern))
+        matches = nsmallest(40, _definition_matches(rows, text.casefold()))
+        if matches:
+            direct = sum(rank[:2] == (False, False) for (rank, *_), _ in matches)
+            best_rank = matches[0][0][0]
+            groups.append(((-direct, best_rank), [(*entry, did, title) for _, entry in matches]))
+    # Keep dictionaries together, using the user's sort order for equally good hits.
+    groups.sort(key=lambda group: group[0])
+    return [row for _, entries in groups for row in entries]
+
+
 def search_entries(db, query):
     """Indexed candidate lookup; rank metadata before loading large definitions."""
     query = query.strip()
     if not query:
         return []
+    if query.startswith('/'):
+        return search_definitions(db, query[1:])
     variants, patterns = search_patterns(query)
     slots = ','.join('?' for _ in variants)
     rank = f'CASE WHEN e.term IN ({slots}) THEN 0 WHEN e.reading IN ({slots}) THEN 1 ELSE 2 END'

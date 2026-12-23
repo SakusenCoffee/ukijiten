@@ -151,6 +151,8 @@ class DictionaryRowDelegate(QStyledItemDelegate):
 
 
 class Window(QMainWindow):
+    import_finished = Signal()
+
     def __init__(self):
         super().__init__()
         self.db = connect()
@@ -358,6 +360,7 @@ class Window(QMainWindow):
         self.statusBar().showMessage(message)
         self.refresh_dictionaries()
         self.lookup()
+        self.import_finished.emit()
 
     def schedule_search(self):
         self.timer.start()

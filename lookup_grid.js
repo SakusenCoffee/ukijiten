@@ -578,6 +578,16 @@ function registerLookupCell(id,root){
   root.dataset.lookupId=id;
   new ResizeObserver(()=>{if(document.documentElement.classList.contains('vertical-entries'))scheduleVerticalFit();}).observe(root);
   const cell={id,root,input,output,clear,search:input.closest('.searchbar'),timer:null,composing:false};lookupCells.set(id,cell);
+  const setup=document.createElement('div');
+  setup.className='dictionary-setup';
+  setup.innerHTML='<strong>0 dictionaries enabled</strong><span>Open Dictionaries to enable a word dictionary or drop a Yomitan ZIP here.</span>';
+  const manage=document.createElement('button');
+  manage.type='button';
+  manage.innerHTML=navbarActionSymbol('dictionaries');
+  manage.append('Dictionaries');
+  manage.onclick=()=>openToolbarPane('dictionaries');
+  setup.append(manage);
+  cell.search.after(setup);
   const content=document.createElement('div');content.className='lookup-content';
   output.before(content);content.append(output);cell.content=content;
   const actions=document.createElement('div');actions.className='lookup-pane-actions';

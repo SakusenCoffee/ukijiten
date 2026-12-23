@@ -26,12 +26,15 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Save a dictionary group to switch between source lists.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
+You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
+
 Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Bring your own dictionaries and audio collections.
 
 ### Search and compare entries
 
 | Action | How |
 | --- | --- |
+| Search definitions | Type `/onion` to find entries such as 玉ねぎ. This searches the visible text of enabled dictionaries, including examples, with direct definitions first. |
 | Match any number of characters | Use `*`, as in `*方`. A leading wildcard can take longer. |
 | Match one character | Use `?`, as in `先?`. |
 | Look up a kanji | Click the character in a headword. |

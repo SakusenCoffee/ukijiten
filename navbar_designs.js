@@ -77,7 +77,7 @@ let navbarInvoking = false;
 function invokeNavbarAction(id, action, anchor) {
   if (action === 'command') return app?.run_navbar_command(id);
   if (action === 'manga-ocr-button') return openToolbarPane('manga_ocr_open');
-  if (action === navbarMoreId) return toggleNavbarTools(anchor);
+  if (action === navbarMoreId) return toggleNavbarTools(anchor,id);
   navbarInvoking = true;
   try { navbarButtons.get(action)?.click(); } finally { navbarInvoking = false; }
 }

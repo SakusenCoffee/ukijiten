@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -41,6 +42,23 @@ def database(path=':memory:'):
 class SearchTests(unittest.TestCase):
     def setUp(self): self.db=database()
     def tearDown(self): self.db.close()
+    def test_slash_search_uses_visible_definitions(self):
+        self.db.executemany('INSERT INTO entries VALUES(?,?,?,?)', [
+            (1, '玉ねぎ', 'たまねぎ', json.dumps([{'type':'structured-content','content':
+                {'tag':'li','content':'onion (Allium cepa)'}}])),
+            (1, 'スープ', '', '["onion soup"]'),
+            (1, '例', '', '[{"data":{"example":true},"content":"onion"}]'),
+            (1, '無関係', '', '[{"data":{"key":"onion"},"content":"garlic"}]'),
+            (1, '記号', '', '["50%_off"]'),
+            (2, '料理', '', '["cooked with onion"]'),
+            (3, '隠す', '', '["onion"]')])
+        self.assertEqual([r[0] for r in search_entries(self.db,'/OnIoN')],
+                         ['玉ねぎ','スープ','例','料理'])
+        self.assertEqual([r[0] for r in search_entries(self.db,'/%_')], ['記号'])
+        self.assertEqual(search_entries(self.db,'/'), [])
+        self.assertEqual(search_entries(self.db,'onion'), [])
+        self.assertEqual(len(search_entries(self.db,'/definition')), 80)
+        self.assertEqual(search_entries(self.db,'/onion soup')[0][0], 'スープ')
     def test_ranking_limit_and_order(self):
         rows=search_entries(self.db,'先')
         self.assertEqual(len(rows),80)

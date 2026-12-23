@@ -4,6 +4,26 @@ from navbar_preferences import navbar_layout, navbar_palette
 
 
 class NavbarSettings(unittest.TestCase):
+    def test_custom_menu_direction_and_transparent_background(self):
+        icon = 'navbar-icon-' + 'a' * 32
+        data = navbar_layout({'icons': {icon: {'file': 'b' * 32 + '.png',
+            'action': 'toolbar-tools-toggle', 'direction': 'right', 'ignore_color': True}},
+            'left': [icon, 'pin', 'swap'], 'designs': {'pin': {'ignore_color': True}},
+            'menu_owners': {'pin': icon, 'swap': 'missing', icon: icon}})
+        self.assertEqual(data['menu_owners'], {'pin': icon})
+        self.assertEqual(data, navbar_layout(data))
+        self.assertTrue(data['icons'][icon]['ignore_color'])
+        self.assertTrue(data['designs']['pin']['ignore_color'])
+        self.assertEqual(data['icons'][icon]['direction'], 'right')
+
+    def test_menu_does_not_capture_nearby_items(self):
+        data = navbar_layout({'left':['reading-stats-button','navbar-more-1','translation-button']})
+        self.assertNotIn('reading-stats-button', data['menu_owners'])
+        self.assertNotIn('translation-button', data['menu_owners'])
+        self.assertEqual(data['menu_owners']['pin'], 'toolbar-tools-toggle')
+        data['menu_owners'] = {}
+        self.assertEqual(navbar_layout(data)['menu_owners'], {})
+
     def test_designs_survive_restart_without_remapping_builtin_actions(self):
         icon = 'navbar-icon-' + 'a' * 32
         data = navbar_layout({

@@ -8,6 +8,18 @@
   try {
     const icon = layout().icon_order[0];
     context(icon);
+    const initialAction = layout().icons[icon].action;
+    select('[data-action="toolbar-tools-toggle"]');
+    verify(navbarIconMenu.querySelector('.navbar-function-toggle span').innerHTML===navbarActionSymbol('toolbar-tools-toggle'),'function preview');
+    const iconDirection = navbarIconMenu.querySelector('.navbar-hide-direction select');
+    iconDirection.value = 'right';
+    iconDirection.dispatchEvent(new Event('change'));
+    verify(navbarMenuDirection(icon)==='right' && !Object.values(layout().menu_owners).includes(icon),'icon starts empty');
+    select('.navbar-icon-ignore-color input');
+    verify(getComputedStyle(el(icon)).backgroundImage==='none' && el(icon).classList.contains('navbar-ignore-color'),'transparent icon');
+    select('.navbar-icon-ignore-color input');
+    select('[data-action="'+initialAction+'"]');
+    verify(!navbarIconMenu.querySelector('.navbar-hide-direction'),'unassigned direction hidden');
     if (!navbarIconMenu.querySelector('.navbar-icon-highlight input').checked) select('.navbar-icon-highlight input');
     select('[data-highlight-style=border]');
     verify(el(icon).dataset.highlightStyle==='border','image style');
@@ -51,7 +63,7 @@
     verify(navbarIconMenu.querySelector('.navbar-icon-actions').hidden,'label compact');
     select('[aria-expanded]');
     select('[data-action="settings"]');
-    select('.navbar-icon-highlight input');
+    verify(navbarIconMenu.querySelector('.navbar-icon-highlight input').checked,'label highlights by default');
     verify(el('navbar-label-1').classList.contains('navbar-highlighted'),'label uses assigned page state');
     select('[data-highlight-style=bottom]');
     verify(el('navbar-label-1').dataset.highlightStyle==='bottom','text style');
@@ -73,7 +85,10 @@
     direction.dispatchEvent(new Event('change'));
     closeNavbarIconMenu();
     moveNavbarItem('screen-ocr-button','left');
-    verify(navbarMenuOwner(layout().left,layout().left.indexOf('screen-ocr-button'),layout().positions)==='navbar-more-1','menu ownership');
+    verify(!el('screen-ocr-button').dataset.menuOwner,'ordinary neighbour stays visible');
+    moveNavbarItem('screen-ocr-button','left','',false,'left',null,'navbar-more-1');
+    verify(el('screen-ocr-button').dataset.menuOwner==='navbar-more-1','marked as hidden in editor');
+    verify(!el('translation-button').dataset.menuOwner,'other buttons stay visible');
     paletteToggle.click();
     const pickerVisible = () => colorChooser.getBoundingClientRect().height > 0;
     verify(pickerVisible(),'picker opens with palette');
