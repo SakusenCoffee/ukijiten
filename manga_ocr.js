@@ -5,7 +5,8 @@ function createMangaOcr(state) {
   page.innerHTML = `
       <section class="stats-surface manga-ocr-controls">
         <div class="manga-ocr-row">
-          <label>Source <select data-key="source"><option value="window">Existing browser window</option><option value="url">Image link or clipboard</option><option value="browser">Dedicated reading window</option></select></label>
+          <label>Source <select data-key="source"><option value="desktop">Entire screen</option><option value="window">Existing browser window</option><option value="url">Image link or clipboard</option><option value="browser">Dedicated reading window</option></select></label>
+          <label data-monitors>Display <select data-key="monitor"></select></label>
           <label data-browser-only>Browser <select data-key="browser"></select></label>
           <button type="button" data-action="open">Share browser window…</button>
           <button type="button" data-action="close" hidden>Stop sharing</button>
@@ -17,7 +18,7 @@ function createMangaOcr(state) {
           <button type="button" data-action="scan_clipboard">Scan clipboard</button>
         </form>
         <div class="manga-ocr-row" data-live-only>
-          <label><input type="checkbox" data-enabled> Manga OCR</label>
+          <label><input type="checkbox" data-enabled> Screen OCR</label>
           <button type="button" data-action="scan">Scan now</button>
           <button type="button" data-action="areas_preview" data-window-only>Draw scan areas…</button>
           <label data-browser-only>Scan <select data-key="mode"><option value="image">Largest visible image</option><option value="area">Visible tab area</option></select></label>
@@ -32,7 +33,7 @@ function createMangaOcr(state) {
         </div>
         <div class="manga-ocr-row">
           <span data-live-only>Scan shortcut</span>
-          <button type="button" data-live-only data-bind title="Set the Manga OCR shortcut"></button>
+          <button type="button" data-live-only data-bind title="Set the Screen OCR shortcut"></button>
           <button type="button" data-live-only data-clear title="Clear scan shortcut" aria-label="Clear scan shortcut">×</button>
           <span role="status" class="manga-ocr-status" data-status></span>
         </div>
@@ -251,7 +252,20 @@ function createMangaOcr(state) {
     }
     const ready = next.browser_state === 'ready';
     const closed = next.browser_state === 'closed';
-    const sharedWindow = next.settings.source === 'window';
+    const desktop = next.settings.source === 'desktop';
+    const sharedWindow = desktop || next.settings.source === 'window';
+    field('[data-monitors]').hidden = !desktop;
+    const monitor = field('[data-key=monitor]');
+    const monitors = next.monitors || [];
+    if (monitor.dataset.list !== JSON.stringify(monitors)) {
+      monitor.dataset.list = JSON.stringify(monitors);
+      monitor.replaceChildren(new Option('All displays','all'), ...monitors.map(name => new Option(name, name)));
+    }
+    monitor.value = next.settings.monitor;
+    monitor.disabled = !closed;
+    const overlayControl = field('[data-key=yomitan], [data-key=desktop_overlay]');
+    overlayControl.dataset.key = desktop ? 'desktop_overlay' : 'yomitan';
+    overlayControl.checked = Boolean(next.settings[overlayControl.dataset.key]);
     const imageSource = next.settings.source === 'url';
     for (const control of page.querySelectorAll('[data-browser-only]')) control.hidden = sharedWindow || imageSource;
     for (const control of page.querySelectorAll('[data-window-only]')) control.hidden = !sharedWindow;
@@ -261,9 +275,9 @@ function createMangaOcr(state) {
     field('[data-scan-url]').disabled = field('[data-action=scan_clipboard]').disabled = next.busy || blocked;
     field('[data-key=source]').disabled = !closed || next.busy;
     browser.disabled = !closed;
-    field('[data-action=open]').textContent = sharedWindow ? 'Share browser window…' : 'Open reading window';
+    field('[data-action=open]').textContent = desktop ? 'Share screen…' : sharedWindow ? 'Share browser window…' : 'Open reading window';
     field('[data-action=open]').hidden = !closed || imageSource;
-    field('[data-action=open]').disabled = blocked || (!sharedWindow && !next.browsers.some(entry => entry.installed));
+    field('[data-action=open]').disabled = blocked || (desktop && !monitor.value) || (!sharedWindow && !next.browsers.some(entry => entry.installed));
     field('[data-action=close]').textContent = sharedWindow ? 'Stop sharing' : 'Close reading window';
     field('[data-action=close]').hidden = closed;
     field('[data-action=close]').disabled = next.browser_state === 'closing';
@@ -278,20 +292,21 @@ function createMangaOcr(state) {
     tab.disabled = !ready || !next.tabs.length;
     enabled.disabled = blocked || !ready || (!sharedWindow && !next.tab);
     enabled.checked = next.enabled;
+    field('[data-action=areas_preview]').hidden = desktop || !sharedWindow;
     field('[data-action=areas_preview]').disabled = blocked || !ready;
-    field('[data-action=scan]').disabled = blocked || !next.enabled || next.busy || (sharedWindow && !next.settings.areas.length);
-    field('[data-key=yomitan]').disabled = !ready;
+    field('[data-action=scan]').disabled = blocked || !next.enabled || next.busy || (sharedWindow && !desktop && !next.settings.areas.length);
+    overlayControl.disabled = !ready && !desktop;
     if (next.local_overlay) {
       field('[data-overlay-title]').textContent = 'Dictionary overlay';
       field('[data-yomitan-options]').textContent = 'Popup settings';
     }
     const align = field('[data-action=align_overlay]');
-    align.hidden = !sharedWindow || !next.settings.yomitan || !next.can_align;
+    align.hidden = desktop || !sharedWindow || !next.settings.yomitan || !next.can_align;
     align.disabled = !next.enabled;
     field('[data-overlay-status]').textContent = next.overlay_status || '';
     if (!recording) bind.textContent = mangaShortcutLabel(next.settings.hotkey);
-    field('[data-status]').textContent = blocked ? 'Stop Game OCR before starting Manga OCR.' : next.status ||
-      ({opening: sharedWindow ? 'Choose your browser window…' : 'Opening reading window…', closing: 'Stopping…'})[next.browser_state] || '';
+    field('[data-status]').textContent = blocked ? 'Stop Game OCR before starting Screen OCR.' : next.status ||
+      ({opening: desktop ? 'Share the selected displays…' : sharedWindow ? 'Choose your browser window…' : 'Opening reading window…', closing: 'Stopping…'})[next.browser_state] || '';
     if (!next.result_id) page.setResult(null);
     if (next.result_id !== requestedResult) {
       requestedResult = next.result_id;

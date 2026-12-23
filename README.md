@@ -70,13 +70,16 @@ Open **Screen OCR → Game**. Choose the desktop capture source or **OBS**, then
 - Turn on **Two-pass OCR** for text that appears gradually. Use a smaller scan area to reduce recognition work.
 - Open **Gamepad** to bind a controller or keyboard. Press all the buttons in a combination, release them, then click the checkmark to save.
 - **Mined** lists words added from the game. Click a word to open the matching note in Anki Browse.
+- **Pause stat collection** keeps OCR and dictionary lookups available without logging reading time or characters.
+- Choose **Local vision model** under **Model** to use Ollama, LM Studio or another compatible local server. See [OCR settings](docs/ocr.md#game-ocr-models) for requirements.
 
-### Manga and images
+### Displays, manga and images
 
-Open **Screen OCR → Manga**. Game and Manga capture run one at a time.
+Open **Screen OCR → Screen**. Game and Screen capture run one at a time.
 
 | Source | What Ukijiten reads |
 | --- | --- |
+| Entire screen | One monitor or all displays. Choose the displays to share in the desktop picker on Wayland. The lookup overlay follows the pointer between shared displays. |
 | Existing browser window | The visible portion of a window you share through the desktop picker. Use **Draw scan areas…** to exclude browser controls and margins. Your current browser session stays open. |
 | Dedicated reading window | A selected tab in a separate Brave or Firefox profile. Choose the largest visible image or the visible tab area. This profile has its own sign-ins. |
 | Image link or clipboard | A full image supplied directly or fetched from its image URL. A link requiring browser cookies may fail. |

@@ -164,11 +164,18 @@
 .capture-section-header + div:not([hidden]) { margin-top:10px; }
 .capture-auto-setting { display:inline-flex;align-items:center;gap:6px;font-size:13px; }
 .capture-ocr-settings { container-type:inline-size;margin-top:16px;padding-top:12px;border-top:1px solid var(--line); }
+.capture-advanced { margin-top:12px; }
+.capture-advanced summary { cursor:pointer; margin-bottom:8px; }
+#capture-vision { grid-column:1/-1; gap:7px; }
+#capture-vision[hidden] { display:none; }
+#capture-vision label { flex-wrap:wrap; }
+#capture-vision small { color:var(--muted); }
+#capture-vision select { max-width:55%; }
 .capture-ocr-fields { grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 18px; }
 .capture-ocr-fields label { justify-content:flex-start;gap:7px;min-height:29px;font-size:13px; }
 #inline-settings .capture-ocr-fields input[type=number] { width:64px; }
 #inline-settings .capture-ocr-fields select { width:auto;min-width:0;max-width:100%; }
-@container (max-width:360px) { .capture-ocr-fields { grid-template-columns:minmax(0,1fr); } }
+@container (max-width:460px) { .capture-ocr-fields { grid-template-columns:minmax(0,1fr); } }
 #inline-settings .capture-page #capture-source { min-width:min(148px,50%); }
 #inline-settings .capture-page #capture-obs-source { width:min(58%,300px);min-width:0; }
 #inline-settings .capture-page .capture-fields input:is([type=text],[type=password]) { width:min(52%,240px);min-width:0; }
@@ -181,7 +188,7 @@
 .capture-source-fields { border-top:1px solid var(--line);padding-top:14px;margin-top:15px; }
 .capture-overlay-row { display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:10px; }
 .capture-overlay-actions { display:flex;gap:6px;flex-wrap:wrap; }
-.capture-overlay-gestures[hidden] { display:none; }
+.capture-overlay-gestures label[hidden], .capture-overlay-gestures[hidden] { display:none; }
 .capture-overlay-gestures { display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;flex-basis:100%;font-size:12px; }
 .capture-overlay-gestures label,.capture-passthrough-shortcut { display:flex;align-items:center;gap:6px; }
 #inline-settings .capture-passthrough-shortcut button { min-height:24px;padding:2px 6px;font:inherit; }

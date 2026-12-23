@@ -16,7 +16,7 @@ NAVBAR_ACTIONS = {
     'reading-stats-button': 'Reading statistics',
     'translation-button': 'Translation',
     'screen-ocr-button': 'Screen OCR',
-    'manga-ocr-button': 'Manga tab',
+    'manga-ocr-button': 'Screen tab',
     'pin': 'Toggle keep above',
     'pane-stay-visible': 'Toggle dictionary fade',
     'navbar-hide': 'Toggle navbar fade',

@@ -4,7 +4,7 @@ import shutil
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QCursor
 from PySide6.QtNetwork import QLocalSocket
 
 from screen_ocr import packet, screen_bounds
@@ -18,6 +18,8 @@ class MangaOverlay(QObject):
         self.mining = mining
         self.supported = mining.kwin_picker and bool(shutil.which('busctl'))
         self.enabled = False
+        self.monitors = []
+        self.desktop_results = {}
         self.window_id = ''
         self.status = ''
         self.result = None
@@ -58,8 +60,18 @@ class MangaOverlay(QObject):
     def needed(self):
         return bool(self.enabled and self.placement and self.result and self.result.get('data'))
 
+    def set_monitors(self, monitors):
+        self.monitors = monitors
+        self.desktop_results.clear()
+        self.timer.setInterval(120 if len(monitors) > 1 else 650)
+
+    def update_display(self, index, result):
+        self.desktop_results[index] = result
+        self.tick()
+
     def reset_window(self):
         self.set_enabled(False)
+        self.set_monitors([])
         self.window_id = ''
         self.placement = self.result = None
         if self.query.state() != QProcess.ProcessState.NotRunning:
@@ -78,6 +90,20 @@ class MangaOverlay(QObject):
     def tick(self):
         if not self.enabled:
             return
+        if self.monitors:
+            # The lookup helper owns one interactive surface. Switch it to the
+            # display under the pointer, retaining the other displays' boxes.
+            pos = QCursor.pos()
+            index = next((i for i, m in enumerate(self.monitors)
+                          if m['x'] <= pos.x() < m['x'] + m['width'] and
+                          m['y'] <= pos.y() < m['y'] + m['height']), 0)
+            display = self.monitors[index]
+            if self.placement and self.placement[0] != display:
+                self.release()
+            self.placement = (display, (0, 0, 1, 1))
+            self.result = self.desktop_results.get(index)
+            self.publish()
+            return
         if not self.supported:
             self.set_status('On-screen placement requires KDE Plasma.')
             return
@@ -95,7 +121,7 @@ class MangaOverlay(QObject):
 
     def read_window(self, code, _status):
         raw = bytes(self.query.readAllStandardOutput())
-        if not self.enabled:
+        if not self.enabled or self.monitors:
             return
         try:
             info = {key: item['data'] for key, item in json.loads(raw)['data'][0].items()} if not code else {}
@@ -142,7 +168,7 @@ class MangaOverlay(QObject):
                 else:
                     self.socket.write(packet({'type': 'overlay_clear'}))
                 self.sent = None
-            self.set_status('Ready for scanned manga text.')
+            self.set_status('Ready for scanned text.')
             return
         display, region = self.placement
         x, y, width, height = region
@@ -184,7 +210,7 @@ class MangaOverlay(QObject):
             lines.append({**place(original), 'words': [place(word) for word in original.get('words', [])]})
         context = uuid4().hex
         contexts = self.mining.overlay_contexts
-        contexts[context] = ('Manga OCR', '\n'.join(line['text'] for line in lines))
+        contexts[context] = ('Screen OCR' if self.monitors else 'Manga OCR', '\n'.join(line['text'] for line in lines))
         if len(contexts) > 128:
             contexts.popitem(last=False)
         if local:

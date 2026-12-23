@@ -20,7 +20,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QLocalSocket
 from desktop_support import application_icon, native_capture_python
 from reading_stats import japanese_characters
-from screen_ocr_engine import OCR_DEFAULTS, OCR_MODELS
+from screen_ocr_engine import OCR_DEFAULTS, OCR_MODELS, OCR_SCRIPTS
+from vision_ocr import PROVIDERS as VISION_PROVIDERS
 from screen_ocr_gamepad import OverlayGamepad
 from study_day import study_date
 
@@ -40,14 +41,14 @@ DEFAULT_FILTERS = [
     {"id": "special", "name": "Special characters", "enabled": True, "pattern": r"[\p{P}\p{S}]"},
 ]
 DEFAULT_SETTINGS = {
-    **OCR_DEFAULTS,
+    **OCR_DEFAULTS, "copy_ocr": False, "copy_lines": True, "repeat_similarity": 88,
     "automatic": True, "interval": 0.25, "furigana": 0,
     "region": FULL_MONITOR, "monitor": "", "overlay": True,
     "exclusions": [], "shared_exclusions": [], "obs_region": FULL_MONITOR, "obs_exclusions": [],
     "source": "screen", "obs_source": "", "obs_port": 4455, "obs_password": "", "obs_align": False,
     "filters": DEFAULT_FILTERS,
-    "afk_seconds": AFK_SECONDS,
-    "double_click_lookup": True, "triple_click_passthrough": True,
+    "afk_seconds": AFK_SECONDS, "pause_stats": False,
+    "passthrough_toggle": False, "double_click_lookup": True, "triple_click_passthrough": True,
 }
 OVERLAY_GESTURES = ("double_click_lookup", "triple_click_passthrough")
 PASSTHROUGH_CONFIG = Path.home() / ".config/gsm_overlay/settings.json"
@@ -63,11 +64,21 @@ def scan_rectangle(values, minimum):
 def validated_settings(values):
     settings = DEFAULT_SETTINGS | {key: values[key] for key in DEFAULT_SETTINGS if key in values}
     settings["automatic"] = bool(settings["automatic"])
+    settings["pause_stats"] = bool(settings["pause_stats"])
     settings["overlay"] = bool(settings["overlay"])
     for key in ("ocr_model", "ocr_stability_model"):
         if not isinstance(settings[key], str) or settings[key] not in OCR_MODELS:
             settings[key] = OCR_DEFAULTS[key]
-    for key in ("ocr_two_pass", "ocr_crop_second_pass"):
+    if settings["vision_provider"] not in tuple(VISION_PROVIDERS):
+        settings["vision_provider"] = "ollama"
+    for key in ("vision_url", "vision_model"):
+        settings[key] = str(settings[key]).strip()[:300]
+    if settings["ocr_preprocess"] not in ("off", "gray", "sharp"):
+        settings["ocr_preprocess"] = "off"
+    if settings["ocr_script"] not in tuple(OCR_SCRIPTS):
+        settings["ocr_script"] = "auto"
+    settings["repeat_similarity"] = min(100, max(50, int(settings["repeat_similarity"])))
+    for key in ("copy_ocr", "copy_lines", "passthrough_toggle", "ocr_two_pass", "ocr_crop_second_pass"):
         settings[key] = bool(settings[key])
     settings["ocr_stability_seconds"] = max(0, min(3, float(settings["ocr_stability_seconds"])))
     settings["ocr_scan_scale"] = max(50, min(100, int(settings["ocr_scan_scale"])))
@@ -113,11 +124,11 @@ def packet(message):
     return (json.dumps(message, ensure_ascii=False) + "\n").encode()
 
 
-def repeated_ocr_line(line, previous):
+def repeated_ocr_line(line, previous, similarity=88):
     if len(line) >= 6 and len(previous) >= len(line) + 3:
         return line in previous or line[:-1] == previous[:len(line) - 1]
     return len(line) >= 8 and abs(len(line) - len(previous)) <= 2 and (
-        SequenceMatcher(None, line, previous, autojunk=False).ratio() >= 0.88)
+        SequenceMatcher(None, line, previous, autojunk=False).ratio() >= similarity / 100)
 
 
 def socket_available(path):
@@ -188,7 +199,7 @@ class ScreenOcr(QObject):
         self.latest_result = None
         self.buffer = b""
         self.paused = False
-        self.stats_paused = False
+        self.stats_paused = self.settings["pause_stats"]
         self.popup_open = False
         self.scan_epoch = 0
         self.reading_id = ""
@@ -269,7 +280,14 @@ class ScreenOcr(QObject):
         self.overlay_socket.connected.connect(self.begin_overlay)
         self.overlay_socket.readyRead.connect(self.read_overlay)
         self.overlay_socket.disconnected.connect(self.overlay_disconnected)
+        self.model_probe = QProcess(self)
+        self.model_probe.finished.connect(self.models_loaded)
+        self.model_probe.errorOccurred.connect(self.model_probe_error)
+        self.vision_catalog = {}
         self.gamepad = OverlayGamepad(config_dir, self.send_overlay_gamepad, self)
+        self.shortcut_mode = None
+        self.passthrough_disabled = False
+        self.gamepad.shortcut_changed.connect(self.passthrough_changed)
         self.local_overlay = None
         preference = os.environ.get("UKIJITEN_LOOKUP_OVERLAY", "auto")
         if preference == "local" or (preference != "yomitan" and
@@ -293,12 +311,12 @@ class ScreenOcr(QObject):
         except (OSError, ValueError, AttributeError):
             self._hotkey_stamp = None
             self._hotkey = "F10"
-        return self._hotkey
+        return self._hotkey if isinstance(self._hotkey, str) else 'F10'
 
     def payload(self):
         return json.dumps({
             "settings": {**self.worker_settings(), "filters": self.settings["filters"]},
-            "ocr_models": OCR_MODELS,
+            "ocr_models": OCR_MODELS, "vision_servers": VISION_PROVIDERS, "vision_catalog": self.vision_catalog,
             "obs_password_saved": bool(self.settings["obs_password"]), "filter_error": self.filter_error,
             "obs_sources": self.obs_sources, "obs_auto_source": self.obs_auto_source,
             "state": self.state, "status": self.status,
@@ -307,11 +325,13 @@ class ScreenOcr(QObject):
             "local_overlay": self.local_overlay is not None,
             "overlay_failed": self.overlay_failed,
             "overlay_located": self.display is not None,
+            "passthrough_disabled": self.passthrough_disabled,
             "passthrough_hotkey": self.passthrough_hotkey(),
             "can_pick_window": self.can_pick_window,
             "picking_window": self.window_picker.state() != QProcess.ProcessState.NotRunning,
             "gamepad": self.gamepad.payload(),
             "paused": self.paused, "stats_paused": self.stats_paused,
+            "profile_pause": self.stats_paused and not self.settings["pause_stats"],
             "native_source_label": self.native_source_label,
             "popup_open": self.popup_open, "elapsed": int(self.today_seconds()),
             "afk": self.reading_until is not None and self.counted_until >= self.reading_until,
@@ -321,8 +341,35 @@ class ScreenOcr(QObject):
             "wayland": self.wayland, "monitors": [screen.name() for screen in QGuiApplication.screens()],
         })
 
+    def passthrough_changed(self, pressed):
+        if not self.gamepad_overlay_running or (self.settings["passthrough_toggle"] and not pressed):
+            return
+        self.passthrough_disabled = not self.passthrough_disabled if self.settings["passthrough_toggle"] else pressed
+        if self.passthrough_disabled:
+            self.gamepad.set_active(False)
+            if self.local_overlay:
+                self.local_overlay.stop()
+            else:
+                self.overlay_socket.write(packet({"type": "overlay_clear"}))
+        else:
+            self.publish_overlay_result()
+        self.notify()
+
     def notify(self):
-        self.gamepad.set_session(self.gamepad_overlay_running)
+        running = self.gamepad_overlay_running
+        self.gamepad.suspended = self.passthrough_disabled
+        self.gamepad.set_session(running)
+        toggle = self.settings["passthrough_toggle"]
+        # The external overlay already handles held keys.
+        shortcut = self.passthrough_hotkey() if running and (toggle or self.local_overlay) else ""
+        if self.shortcut_mode != (shortcut, toggle):
+            self.shortcut_mode = (shortcut, toggle)
+            self.gamepad.configure_shortcut(shortcut)
+            if self.passthrough_disabled:
+                self.passthrough_disabled = False
+                self.gamepad.suspended = False
+                if running:
+                    self.publish_overlay_result()
         self.changed.emit(self.payload())
 
     @property
@@ -342,7 +389,7 @@ class ScreenOcr(QObject):
         return self.state == "running" and self.capture_active and not self.stats_paused
 
     def worker_settings(self):
-        return {key: value for key, value in self.settings.items() if key not in ("obs_password", "filters")}
+        return {key: value for key, value in self.settings.items() if key not in ("obs_password", "filters", "pause_stats")}
 
     @property
     def can_pick_window(self):
@@ -390,12 +437,23 @@ class ScreenOcr(QObject):
     def pause_stats_for_profile_change(self):
         if self.state != "running" or self.stats_paused:
             return False
-        self.count_reading_time(monotonic())
-        self.save_reading_time()
-        self.reading_until = None
-        self.pause_remaining = 0.0
-        self.stats_paused = True
+        self.set_stats_paused(True)
         return True
+
+    def set_stats_paused(self, paused):
+        if paused == self.stats_paused:
+            return
+        if paused:
+            self.count_reading_time(monotonic())
+            self.save_reading_time()
+            self.reading_until = None
+            self.pause_remaining = 0.0
+        elif self.reading_sample.isActive():
+            # Finish debouncing under the old flag. A frame seen during the
+            # pause belongs in Scanned text, never in the resumed totals.
+            self.reading_sample.stop()
+            self.commit_reading_sample()
+        self.stats_paused = paused
 
     def today_seconds(self):
         day = study_date(cutoff=self.study_cutoff)
@@ -482,13 +540,15 @@ class ScreenOcr(QObject):
             if (japanese or special) and not (filter_speakers and japanese in self.recent_speakers and not special):
                 lines[japanese or special] = (line.strip(), len(japanese) + len(special))
         if not lines:
+            if self.settings["ocr_model"] != "meiki" and any(ch.isalpha() for ch in text):
+                self.add_transcript(raw)
             return
         now = monotonic()
         new_text = []
         for key, sample in lines.items():
             if key in self.seen_lines or key in self.last_lines:
                 continue
-            if any(repeated_ocr_line(key, other) for other in self.recent_lines):
+            if any(repeated_ocr_line(key, other, self.settings["repeat_similarity"]) for other in self.recent_lines):
                 continue
             new_text.append(sample)
             self.recent_lines.append(key)
@@ -539,6 +599,8 @@ class ScreenOcr(QObject):
             with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as stream:
                 json.dump(settings, stream)
             temporary.replace(self.config)
+            if "pause_stats" in patch:
+                self.set_stats_paused(settings["pause_stats"])
             self.settings = settings
             self.filter_error = ""
             if settings["afk_seconds"] != previous["afk_seconds"]:
@@ -560,6 +622,8 @@ class ScreenOcr(QObject):
             if self.overlay_started and not self.local_overlay and any(settings[key] != previous[key] for key in OVERLAY_GESTURES):
                 self.overlay_socket.write(packet({"type": "gestures", **self.overlay_gestures()}))
             area_fields = ("region", "exclusions", "shared_exclusions", "obs_region", "obs_exclusions")
+            if any(settings[key] != previous[key] for key in ("vision_provider", "vision_url")):
+                self.vision_catalog = {}
             recognition_changed = any(settings[key] != previous[key] for key in (*area_fields, "furigana", *OCR_DEFAULTS))
             if recognition_changed:
                 self.scan_epoch += 1
@@ -583,9 +647,36 @@ class ScreenOcr(QObject):
             else:
                 self.update_state(self.state, str(error))
 
+    def model_probe_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.vision_catalog = {"error": self.model_probe.errorString()}
+            self.notify()
+
+    def models_loaded(self, *_):
+        if self.model_probe.arguments()[1:] != [self.settings["vision_provider"], self.settings["vision_url"]]:
+            self.model_probe.readAllStandardOutput()
+            return
+        try:
+            self.vision_catalog = json.loads(bytes(self.model_probe.readAllStandardOutput()))
+        except ValueError:
+            self.vision_catalog = {"error": "Could not read the model list."}
+        self.notify()
+
     def next_action(self, action):
+        if action == "vision_models":
+            if self.model_probe.state() == QProcess.ProcessState.NotRunning:
+                self.vision_catalog = {"loading": True}
+                self.notify()
+                self.model_probe.start(sys.executable, [str(ROOT / "vision_ocr.py"),
+                                       self.settings["vision_provider"], self.settings["vision_url"]])
+            return
+        if action in ("start", "scan") and (self.settings["ocr_model"] == "vision" or
+                 self.settings["ocr_two_pass"] and self.settings["ocr_stability_model"] == "vision"):
+            if not self.settings["vision_model"]:
+                self.update_state(self.state, "Choose a local vision model in OCR settings.")
+                return
         if action in ('start', 'scan', 'preview', 'pick_scan_window') and not self.can_start():
-            self.update_state(self.state, 'Stop Manga OCR before starting Game OCR.')
+            self.update_state(self.state, 'Stop Screen OCR before starting Game OCR.')
             return
         if action.startswith("gamepad:"):
             try:
@@ -615,12 +706,9 @@ class ScreenOcr(QObject):
             self.stop()
         elif action == "refresh_obs_sources" and self.settings["source"] == "obs":
             self.probe_game()
-        elif action == "resume_stats" and self.capture_active and self.stats_paused:
-            if self.reading_sample.isActive():
-                self.reading_sample.stop()
-                self.commit_reading_sample()
-            self.stats_paused = False
-            self.notify()
+        elif action in ("pause_stats", "resume_stats"):
+            # Only an explicit pause persists. Profile changes pause this session.
+            self.save(json.dumps({"pause_stats": action == "pause_stats"}))
         elif action == "match_obs_window" and self.can_pick_window and self.settings["source"] == "obs" and self.capture_active:
             self.open_window_picker()
         elif action == "pick_scan_window" and self.can_pick_window and self.settings["source"] == "screen":
@@ -831,7 +919,7 @@ class ScreenOcr(QObject):
         self.shared_region = False
         self.recognized = ""
         self.paused = False
-        self.stats_paused = False
+        self.stats_paused = self.settings["pause_stats"]
         self.scan_epoch = 0
         self.reset_reading()
         self.overlay_failed = False
@@ -868,6 +956,9 @@ class ScreenOcr(QObject):
                     continue
                 self.latest_result = message["result"]
                 self.recognized = "\n".join(line["text"] for line in self.latest_result.get("data", []))
+                if self.settings["copy_ocr"] and self.recognized:
+                    QGuiApplication.clipboard().setText(self.recognized if self.settings["copy_lines"]
+                                                       else self.recognized.replace("\n", ""))
                 sample = (self.recognized, self.scan_epoch, self.reading_id)
                 if self.pending_sample != sample:
                     self.pending_sample = sample
@@ -930,7 +1021,7 @@ class ScreenOcr(QObject):
     def finished(self, code, _status):
         self.read_worker()
         self.finish_reading()
-        self.stats_paused = False
+        self.stats_paused = self.settings["pause_stats"]
         self.start_timeout.stop()
         self.stop_timeout.stop()
         self.preview_timeout.stop()
@@ -1126,8 +1217,12 @@ class ScreenOcr(QObject):
             self.popup_open = opened
             self.scan_epoch += 1
             self.send("yomitan_popup", opened=opened, epoch=self.scan_epoch)
+            if not opened and self.passthrough_disabled and self.overlay_started and not self.local_overlay:
+                self.overlay_socket.write(packet({"type": "overlay_clear"}))
 
     def publish_overlay_result(self):
+        if self.passthrough_disabled:
+            return
         if self.latest_result is not None and self.overlay_started and self.wants_overlay():
             region = self.latest_result.get("navigation_region", FULL_MONITOR)
             source = self.latest_result.get("navigation_source", "")
@@ -1271,6 +1366,9 @@ class ScreenOcr(QObject):
         self.paused = False
 
     def close(self):
+        if self.model_probe.state() != QProcess.ProcessState.NotRunning:
+            self.model_probe.kill()
+            self.model_probe.waitForFinished(300)
         self.finish_reading()
         self.state = "stopping"
         self.overlay_idle_timer.stop()

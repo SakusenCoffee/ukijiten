@@ -8,6 +8,7 @@ from pathlib import Path
 from time import monotonic
 
 from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
 from manga_browser import BROWSERS, MangaBrowser, browser_path
@@ -19,7 +20,7 @@ ROOT = Path(__file__).resolve().parent
 PAGE_SCRIPT = (ROOT / 'manga_browser_page.js').read_text(encoding='utf-8')
 SHORTCUT = re.compile(r'(Ctrl\+)?(Alt\+)?(Shift\+)?(Meta\+)?(?:Key[A-Z]|Digit\d|F(?:[1-9]|1\d|2[0-4])|Arrow(?:Left|Right|Up|Down)|Space|Enter|Backquote|BracketLeft|BracketRight|Comma|Period|Slash|Semicolon|Quote|Minus|Equal|Backslash|Numpad\w+)')
 JAPANESE = re.compile(r'[\u3041-\u309f\u30a0-\u30ff\u3400-\u9fff\uf900-\ufaff]')
-DEFAULTS = {'source': 'window', 'browser': 'brave', 'mode': 'image', 'auto': False, 'overlay': True,
+DEFAULTS = {'source': 'desktop', 'monitor': 'all', 'desktop_overlay': True, 'browser': 'brave', 'mode': 'image', 'auto': False, 'overlay': True,
             'yomitan': False, 'hotkey': 'Alt+Shift+KeyM', 'areas': ()}
 MODIFIERS = {'CTRL': 'Ctrl', 'ALT': 'Alt', 'SHIFT': 'Shift', 'META': 'Meta'}
 NATIVE_KEYS = {'LEFT': 'ArrowLeft', 'RIGHT': 'ArrowRight', 'UP': 'ArrowUp', 'DOWN': 'ArrowDown',
@@ -88,6 +89,8 @@ class MangaOcr(QObject):
         self.status = ''
 
     def reset_tab(self):
+        self.desktop_lines = {}
+        self.display_count = self.remaining = self.monitor_index = 0
         self.page_id = ''
         self.last_scan = ''
         self.last_hash = ''
@@ -98,8 +101,17 @@ class MangaOcr(QObject):
         self.overlay_pending = False
         self.area_revision += 1
 
+    @property
+    def desktop(self):
+        return self.settings['source'] == 'desktop'
+
+    @property
+    def shared(self):
+        return self.settings['source'] in ('window', 'desktop')
+
     def payload(self):
         return {'settings': self.settings, 'browser_state': self.source_state,
+                   'monitors': [s.name() for s in QGuiApplication.screens()] if isinstance(QGuiApplication.instance(), QGuiApplication) else [],
                    'browsers': [{'id': key, 'label': label, 'installed': bool(browser_path(key))}
                                 for key, (label, _) in BROWSERS.items()],
                    'tabs': self.tabs, 'tab': self.tab, 'enabled': self.enabled,
@@ -116,7 +128,7 @@ class MangaOcr(QObject):
 
     @property
     def source_state(self):
-        return {'window': self.window_state, 'browser': self.browser.state}.get(self.settings['source'], 'closed')
+        return {'desktop': self.window_state, 'window': self.window_state, 'browser': self.browser.state}.get(self.settings['source'], 'closed')
 
     def set_status(self, status):
         if self.status != status:
@@ -136,13 +148,15 @@ class MangaOcr(QObject):
         self.changed.emit()
 
     def save_option(self, key, value, persist=True):
-        if key == 'source' and value in ('window', 'browser', 'url'):
+        if key == 'source' and value in ('desktop', 'window', 'browser', 'url'):
+            pass
+        elif key == 'monitor' and isinstance(value, str) and 0 < len(value) <= 200:
             pass
         elif key == 'browser' and isinstance(value, str) and value in BROWSERS:
             pass
         elif key == 'mode' and value in ('image', 'area'):
             pass
-        elif key in ('auto', 'overlay', 'yomitan') and type(value) is bool:
+        elif key in ('auto', 'overlay', 'yomitan', 'desktop_overlay') and type(value) is bool:
             pass
         elif key == 'areas' and isinstance(value, list) and len(value) <= 8 and all(
                 isinstance(area, list) and len(area) == 4 and
@@ -165,19 +179,19 @@ class MangaOcr(QObject):
         action = request.get('action')
         if (action in ('open', 'scan', 'shortcut', 'areas_preview') or
                 (action == 'enable' and request.get('value') is True)) and not self.can_start():
-            self.set_status('Stop Game OCR before starting Manga OCR.')
+            self.set_status('Stop Game OCR before starting Screen OCR.')
             return
         if action == 'scan_url' and self.settings['source'] == 'url':
             self.scan_url(request.get('url'))
         elif action == 'open':
             self.status = ''
-            if self.settings['source'] == 'window':
+            if self.shared:
                 self.share_window()
             else:
                 self.browser.start(self.settings['browser'])
         elif action == 'close':
             self.status = ''
-            if self.settings['source'] == 'window':
+            if self.shared:
                 self.stop_window()
             else:
                 self.browser.stop()
@@ -189,7 +203,7 @@ class MangaOcr(QObject):
             self.window.write(b'{"action":"preview"}\n')
         elif action == 'align_overlay' and self.overlay:
             self.overlay.align()
-        elif action == 'enable' and self.source_state == 'ready' and (self.tab or self.settings['source'] == 'window'):
+        elif action == 'enable' and self.source_state == 'ready' and (self.tab or self.shared):
             self.enabled = request.get('value') is True
             self.queued = False
             if not self.enabled:
@@ -200,10 +214,10 @@ class MangaOcr(QObject):
                 self.status = 'Ready to scan.'
                 self.last_scan = ''
                 self.overlay_pending = bool(self.result)
-            if self.settings['source'] == 'window':
+            if self.shared:
                 self.update_keyboard_observer()
                 self.update_overlay()
-                self.queued = self.enabled and self.settings['auto'] and not self.result
+                self.queued = self.enabled and (self.desktop or self.settings['auto'] and not self.result)
             self.changed.emit()
             self.tick()
         elif action in ('scan', 'shortcut') and self.enabled:
@@ -222,14 +236,14 @@ class MangaOcr(QObject):
             self.tick()
         elif action == 'setting':
             key = request.get('key')
-            if key in ('source', 'browser') and self.source_state != 'closed':
+            if key in ('source', 'browser', 'monitor') and self.source_state != 'closed':
                 return
             if key == 'source' and (self.job or self.image_request or self.worker_stopping):
                 return
             try:
                 self.save_option(key, request.get('value'))
             except OSError as error:
-                self.set_status(f'Could not save Manga OCR settings. {error}')
+                self.set_status(f'Could not save Screen OCR settings. {error}')
                 return
             if key in ('mode', 'source'):
                 self.clear_browser_overlay()
@@ -240,11 +254,13 @@ class MangaOcr(QObject):
                     if self.image_request:
                         self.image_request.abort()
                     self.status = ''
+            elif key == 'auto' and self.desktop and not self.settings['auto'] and not (self.job or self.remaining):
+                self.stop_ocr_worker()
             elif key == 'overlay':
                 self.overlay_pending = bool(self.result and self.settings['overlay'])
-            elif key == 'hotkey' and self.settings['source'] == 'window':
+            elif key == 'hotkey' and self.shared:
                 self.update_keyboard_observer()
-            elif key == 'yomitan':
+            elif key in ('yomitan', 'desktop_overlay'):
                 self.update_overlay()
             elif key == 'areas':
                 self.area_revision += 1
@@ -282,14 +298,19 @@ class MangaOcr(QObject):
     def tick(self):
         if self.settings['source'] == 'url':
             return
-        if self.settings['source'] == 'window':
+        if self.shared:
+            if self.overlay and self.overlay.popup:
+                return
             if (self.enabled and self.window_state == 'ready' and not self.frame_pending
-                    and self.settings['areas'] and not (self.job or self.worker_stopping)
-                    and (self.queued or self.settings['auto'])):
+                    and (self.desktop or self.settings['areas']) and not (self.job or self.worker_stopping)
+                    and (self.queued or self.remaining or self.settings['auto'])):
+                if self.desktop and self.queued:
+                    self.remaining = self.display_count
                 self.frame_pending = True
                 self.frame_revision = self.area_revision
-                self.window.write((json.dumps({'action': 'frame', 'force': self.queued,
+                self.window.write((json.dumps({'action': 'frame', 'force': bool(self.queued or self.remaining),
                                               'areas': self.settings['areas']}) + '\n').encode())
+                self.remaining = max(0, self.remaining - 1)
                 self.queued = False
             return
         if self.browser.state != 'ready' or self.browser.pending or self.image_request:
@@ -432,7 +453,7 @@ class MangaOcr(QObject):
 
     def scan_url(self, url):
         if not self.can_start():
-            self.set_status('Stop Game OCR before starting Manga OCR.')
+            self.set_status('Stop Game OCR before starting Screen OCR.')
             return
         if (not isinstance(url, str) or not url.strip() or len(url) > 8000
                 or self.job or self.image_request or self.worker_stopping):
@@ -459,7 +480,7 @@ class MangaOcr(QObject):
 
     def scan_clipboard_image(self, data):
         if not self.can_start():
-            self.set_status('Stop Game OCR before starting Manga OCR.')
+            self.set_status('Stop Game OCR before starting Screen OCR.')
             return
         if self.settings['source'] != 'url' or self.job or self.image_request or self.worker_stopping:
             return
@@ -478,10 +499,10 @@ class MangaOcr(QObject):
         if not self.can_start():
             return
         if len(image) > 24 * 1024 * 1024:
-            self.set_status('The manga image is too large. Zoom out or scan a smaller area.')
+            self.set_status('The image is too large. Zoom out or scan a smaller area.')
             return
         digest = hashlib.sha256(image.encode('ascii')).hexdigest()
-        if self.result and self.last_hash == digest:
+        if not self.desktop and self.result and self.last_hash == digest:
             self.overlay_pending = self.settings['overlay']
             return
         python = self.python_path()
@@ -496,6 +517,8 @@ class MangaOcr(QObject):
             self.worker.start(str(python), ['-u', str(ROOT / 'screen_ocr_engine.py'), str(os.getpid())])
         self.worker_timeout.start(90000)
         command = {'image': image, 'region': [0, 0, 1, 1], 'force': True, 'manual': True, 'overlay': True, 'furigana': 0}
+        if self.desktop:
+            command['overlay'] = False
         if self.settings['source'] == 'window':
             command['regions'] = self.settings['areas']
             command['viewport'] = [self.window_id, self.area_revision]
@@ -514,7 +537,7 @@ class MangaOcr(QObject):
     def finish_scan(self, response):
         self.worker_timeout.stop()
         (tab, page_id, digest, geometry, revision), self.job = self.job, None
-        if self.settings['source'] == 'url':
+        if self.settings['source'] == 'url' or (self.desktop and not self.settings['auto'] and not self.remaining):
             self.stop_ocr_worker()
         if not self.enabled or tab != self.tab or page_id != self.page_id or revision != self.area_revision:
             self.status = 'Ready to scan.' if self.enabled else ''
@@ -536,6 +559,17 @@ class MangaOcr(QObject):
             self.last_hash = digest
             self.result = {'id': digest, 'lines': lines, 'geometry': geometry,
                            'image': response.get('screenshot', '')}
+            if self.desktop:
+                self.desktop_lines[self.monitor_index] = lines
+                self.result['lines'] = [line for i in sorted(self.desktop_lines) for line in self.desktop_lines[i]]
+                self.result['id'] = hashlib.sha256(json.dumps(self.result['lines']).encode()).hexdigest()
+                if self.overlay:
+                    self.overlay.update_display(self.monitor_index, {'data': japanese})
+                self.status = f"{len(self.result['lines'])} lines across {self.display_count} displays." if self.display_count > 1 else f"{len(lines)} lines found."
+                self.changed.emit()
+                if self.remaining:
+                    self.tick()
+                return
             self.overlay_pending = self.settings['overlay']
             if self.overlay and self.settings['source'] == 'window':
                 self.overlay.update({**response, 'data': japanese})
@@ -551,7 +585,7 @@ class MangaOcr(QObject):
 
     def ocr_timed_out(self):
         if self.job:
-            self.finish_scan({'error': 'Manga OCR timed out.'})
+            self.finish_scan({'error': 'Screen OCR timed out.'})
         self.worker.kill()
 
     def worker_error(self, error):
@@ -575,12 +609,25 @@ class MangaOcr(QObject):
     def share_window(self):
         if self.window_state != 'closed':
             return
+        options = {'manga_window': True}
+        if self.desktop:
+            from screen_ocr import screen_bounds
+            selected = self.settings['monitor']
+            screens = [s for s in QGuiApplication.screens() if selected == 'all' or s.name() == selected]
+            if not screens:
+                self.set_status('Choose a connected display.')
+                return
+            wayland = self.overlay.mining.wayland if self.overlay else 'wayland' in QGuiApplication.platformName()
+            options = {'desktop': True, 'wayland': wayland,
+                       'displays': [screen_bounds(s) for s in screens],
+                       'bounds': [{k: round(v * s.devicePixelRatio()) for k, v in screen_bounds(s).items()}
+                                  for s in screens]}
         self.window_id += 1
         self.window_buffer = b''
         self.frame_pending = False
         self.window_state = 'opening'
         self.changed.emit()
-        self.window.start(native_capture_python(), ['-u', str(ROOT / 'screen_ocr_worker.py'), '{"manga_window":true}'])
+        self.window.start(native_capture_python(), ['-u', str(ROOT / 'screen_ocr_worker.py'), json.dumps(options)])
 
     def read_window(self):
         self.window_buffer += bytes(self.window.readAllStandardOutput())
@@ -595,14 +642,20 @@ class MangaOcr(QObject):
                 self.window_state = 'ready'
                 self.page_id = f'window:{self.window_id}'
                 self.enabled = True
+                if self.desktop:
+                    self.display_count = len(message['displays'])
+                    self.queued = True
+                    if self.overlay:
+                        self.overlay.set_monitors(message['displays'])
                 self.update_keyboard_observer()
                 self.update_overlay()
-                self.set_status('Browser window shared.' if self.settings['areas'] else 'Draw a scan area on the browser preview.')
+                self.set_status('Display sharing started.' if self.desktop else 'Browser window shared.' if self.settings['areas'] else 'Draw a scan area on the browser preview.')
                 self.timer.start()
                 self.tick()
             elif 'image' in message or message.get('unchanged'):
                 self.frame_pending = False
                 if self.enabled and 'image' in message and self.frame_revision == self.area_revision:
+                    self.monitor_index = message.get('monitor', 0)
                     self.scan('', self.page_id, message['image'], [0, 0, 1, 1])
             elif 'preview' in message:
                 self.preview.emit(message['preview'])
@@ -616,7 +669,7 @@ class MangaOcr(QObject):
 
     def update_overlay(self):
         if self.overlay:
-            self.overlay.set_enabled(self.window_state == 'ready' and self.enabled and self.settings['yomitan'])
+            self.overlay.set_enabled(self.window_state == 'ready' and self.enabled and self.settings['desktop_overlay' if self.desktop else 'yomitan'])
 
     def window_key(self, code, pressed):
         key = code.removeprefix('KEY_')

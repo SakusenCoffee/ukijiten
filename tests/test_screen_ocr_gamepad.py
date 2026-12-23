@@ -24,6 +24,23 @@ class OverlayGamepadTests(unittest.TestCase):
         self.pad.close()
         self.directory.cleanup()
 
+    @unittest.skipUnless(evdev, "Linux input backend")
+    def test_mouse4_and_modified_key_emit_one_edge_per_press_and_release(self):
+        codes = evdev.ecodes
+        changes = []
+        self.pad.shortcut_changed.connect(changes.append)
+        self.pad.configure_shortcut('Mouse4')
+        for value in (True, True, False, False):
+            self.pad.shortcut_event(codes.BTN_SIDE, value)
+        self.assertEqual(changes, [True, False])
+        self.pad.configure_shortcut('Ctrl+F10')
+        self.pad.shortcut_event(codes.KEY_RIGHTCTRL, True)
+        self.pad.shortcut_event(codes.KEY_F10, True)
+        self.pad.shortcut_event(codes.KEY_LEFTCTRL, True)
+        self.pad.shortcut_event(codes.KEY_RIGHTCTRL, False)
+        self.pad.shortcut_event(codes.KEY_F10, False)
+        self.assertEqual(changes, [True, False, True, False])
+
     def test_keyboard_hold_gates_movement_and_lookup(self):
         self.pad.set_session(True)
         self.messages.clear()

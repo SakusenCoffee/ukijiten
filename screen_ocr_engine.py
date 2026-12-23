@@ -11,8 +11,12 @@ from time import monotonic
 import unicodedata
 from uuid import uuid4
 
-OCR_MODELS = {"meiki": "MeikiOCR", "screenai": "ScreenAI"}
+OCR_MODELS = {"meiki": "MeikiOCR", "screenai": "ScreenAI", "vision": "Local vision model"}
+OCR_SCRIPTS = {"auto": "", "ja": "[ぁ-ゖァ-ヺ一-鿿]", "zh": "[一-鿿]", "ko": "[가-힣ㄱ-ㅎ]",
+               "latin": "[A-Za-zÀ-ɏ]", "cyrillic": "[Ѐ-ӿ]", "arabic": "[؀-ۿ]", "devanagari": "[ऀ-ॿ]"}
 OCR_DEFAULTS = {
+    "vision_provider": "ollama", "vision_url": "http://127.0.0.1:11434", "vision_model": "",
+    "ocr_preprocess": "off", "ocr_script": "auto",
     "ocr_model": "meiki", "ocr_two_pass": False, "ocr_stability_model": "meiki",
     "ocr_stability_seconds": 0.35, "ocr_crop_second_pass": True, "ocr_scan_scale": 100,
 }
@@ -223,6 +227,7 @@ def screenai_reading_order(lines):
 class ScreenRecognition:
     def __init__(self):
         self.engines = {}
+        self.options = OCR_DEFAULTS
         self.key = None
         self.reset()
 
@@ -236,7 +241,7 @@ class ScreenRecognition:
         import numpy as np
         from PIL import Image
 
-        if model not in self.engines:
+        if model != "vision" and model not in self.engines:
             self.engines[model] = ocr_engine(model)
         left, top = origin
         if crop:
@@ -253,7 +258,10 @@ class ScreenRecognition:
         else:
             image_scale = (1, 1)
         minimum = round(furigana * image_scale[1])
-        if model == "meiki":
+        if model == "vision":
+            from vision_ocr import recognize
+            found = recognize(image, self.options, minimum)
+        elif model == "meiki":
             detected = self.engines[model].run_ocr(np.asarray(image), punct_conf_factor=0.2)
             found = meiki_lines(detected, minimum)
         else:
@@ -263,7 +271,10 @@ class ScreenRecognition:
             found = result[2] or []
         pixels = np.asarray(image.convert("L"))
         lines = []
+        script = OCR_SCRIPTS[self.options["ocr_script"]]
         for line in found:
+            if script and not re.search(script, line["text"]):
+                continue
             line = omit_excluded_words(line, masks) if masks else line
             if line:
                 line = strip_advance_marker(line, pixels)
@@ -277,6 +288,7 @@ class ScreenRecognition:
         import numpy as np
 
         options = OCR_DEFAULTS | {key: command[key] for key in OCR_DEFAULTS if key in command}
+        self.options = options
         force = command["force"]
         manual = command.get("manual", False)
         scan_image = image.copy() if masks else image
@@ -293,6 +305,14 @@ class ScreenRecognition:
             if any(np.count_nonzero(np.abs(fingerprint - frame) >= 8) < threshold for frame in self.known_frames):
                 return {"unchanged": True}
 
+        if options["ocr_preprocess"] != "off":
+            from PIL import ImageFilter, ImageOps
+            scan_image = scan_image.convert("L")
+            if options["ocr_preprocess"] == "sharp":
+                scan_image = ImageOps.autocontrast(scan_image).filter(ImageFilter.UnsharpMask())
+            scan_image = scan_image.convert("RGB")
+            for mask in masks:
+                scan_image.paste((0, 0, 0), mask)
         model = options["ocr_model"]
         scale = options["ocr_scan_scale"]
         furigana = command["furigana"]

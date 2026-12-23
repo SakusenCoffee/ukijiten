@@ -7,10 +7,15 @@
 | Read an area of an X11 desktop | Game → desktop capture | GStreamer with `ximagesrc` and a compositor for transparent overlays |
 | Read an area of a Wayland monitor | Game → screen share | A working ScreenCast portal, PipeWire and GStreamer with `pipewiresrc` |
 | Capture a running game through OBS | Game → OBS | OBS WebSocket server on the same computer |
-| Read an existing browser session | Manga → Existing browser window | Window sharing through the ScreenCast portal, PipeWire and GStreamer |
-| Choose a specific browser tab | Manga → Dedicated reading window | Brave or Firefox executable available on the system path |
-| Read a complete page from its image URL | Manga → Image link or clipboard | An accessible HTTP or HTTPS image |
+| Read one or all displays | Screen → Entire screen | X11 capture or a Wayland ScreenCast portal with monitor sharing |
+| Read an existing browser session | Screen → Existing browser window | Window sharing through the ScreenCast portal, PipeWire and GStreamer |
+| Choose a specific browser tab | Screen → Dedicated reading window | Brave or Firefox executable available on the system path |
+| Read a complete page from its image URL | Screen → Image link or clipboard | An accessible HTTP or HTTPS image |
 | Paste or drop an image | Dictionary search | Tesseract and Japanese horizontal and vertical language data |
+
+### Scan without recording reading stats
+
+Under **Game**, choose **Pause stat collection** before or during capture. OCR, the lookup overlay and **Scanned text** still work. Ukijiten stops adding characters, reading time and lines to reading history for both OBS and desktop capture. This choice stays in effect across restarts. Choose **Resume stat collection** to count new text again. Scans from the paused period stay excluded.
 
 ### Python environments
 
@@ -33,7 +38,7 @@ gst-inspect-1.0 pipewiresrc  # Screen share and shared browser windows
 gst-inspect-1.0 ximagesrc    # X11 desktop capture
 ```
 
-Use `tesseract --list-langs` to check for `jpn` and `jpn_vert`. Pasted images go through a one-shot Tesseract process. A clipboard image in Manga uses this same path. A direct image URL uses the OCR model and releases the worker once the scan finishes.
+Use `tesseract --list-langs` to check for `jpn` and `jpn_vert`. Pasted images go through a one-shot Tesseract process. A clipboard image in Screen uses this same path. A direct image URL uses the OCR model and releases the worker once the scan finishes.
 
 ## Game capture
 
@@ -46,6 +51,16 @@ Use `tesseract --list-langs` to check for `jpn` and `jpn_vert`. Pasted images go
 **Auto** checks for changed frames at the selected scan interval. Two-pass recognition waits for stable text before the final scan. The stability model, delay and second-pass crop are configurable. For a slowly animated dialogue box, try a slightly longer stability delay. For static text, one pass has lower latency.
 
 **Pause** suspends scanning and releases the inference process while keeping the capture session available. **Stop capture** closes the session. Moving to another page in Ukijiten leaves an active capture running.
+
+### Game OCR models
+
+Choose **MeikiOCR** for Japanese or **ScreenAI** with a compatible runtime. For a local model server choose **Local vision model**, then select Ollama, LM Studio or a local OpenAI-compatible server. Enter the server address and click **Load models** or type the model ID. Use the Ollama root URL or the compatible API base ending in `/v1`. The list may include text-only models.
+
+The server receives a PNG of the scan area for each recognition request. Only local HTTP loopback addresses are accepted. Use a trusted server and a local model. The model must accept images and return JSON with a `lines` array. Each item needs `text` and a `box` of left, top, right and bottom coordinates from 0 to 1000. Accuracy and placement depend on the model. Server memory and unloading are managed separately from the built-in OCR worker.
+
+**Advanced OCR** includes text-speed presets for the scan interval, grayscale or contrast and sharpening, a script filter for detected lines, the similarity threshold for duplicate reading lines and optional clipboard output. Changing the filter cannot add languages to a model. **Scan now** runs one pass with the main model during capture.
+
+Click **Hold to disable** to switch to **Toggle to disable**. The button beside it records the shortcut. Hold temporarily disables lookups. Toggle disables them until the next press. Both keep OCR running. The built-in shortcut listener requires read access to the corresponding Linux input device.
 
 ### When OCR works but lookups are missing
 
@@ -83,9 +98,13 @@ Choose **Gamepad → Input device**. The Linux input backend uses `evdev` and re
 
 Click any binding and hold the keys or buttons together. Release all inputs, review the combination and click the checkmark. Cancel to keep the previous binding. Activation and lookup support hold and toggle modes.
 
-Movement normally hides the lookup. **Auto-hide** keeps it open until the chosen time expires or another lookup replaces it. Automatic lookup opens the selected word as you move and takes precedence over manual lookup and the timer. The last position is saved relative to the scan area. Game controls apply only to an active, unpaused overlay. The Manga scan shortcut is separate.
+Movement normally hides the lookup. **Auto-hide** keeps it open until the chosen time expires or another lookup replaces it. Automatic lookup opens the selected word as you move and takes precedence over manual lookup and the timer. The last position is saved relative to the scan area. Game controls apply only to an active, unpaused overlay. The Screen scan shortcut is separate.
 
-## Manga
+## Screen and manga
+
+Choose **Entire screen**, select a monitor or **All displays** and click **Share screen…**. On Wayland, approve the same full displays in the system picker. If the picker supports only one monitor or omits the positions of identical displays, choose a single monitor. A manual scan reads each selected display once. **Auto scan** cycles through them with a single MeikiOCR worker. The interactive lookup overlay follows the pointer between displays.
+
+Whole-display capture can see every visible window. Keep the Ukijiten transcript outside the capture area to avoid rescanning it. Desktop scans do not add to reading statistics. Choose **Stop sharing** to end capture.
 
 For an existing browser session, choose **Share browser window…**, select the window, then **Draw scan areas…**. The app sees the visible pixels. For direct tab selection use the dedicated reading window with its own profile. Use **Visible tab area** for a canvas-based reader. When available, **Align overlay…** links a shared window to the display coordinates of the browser.
 

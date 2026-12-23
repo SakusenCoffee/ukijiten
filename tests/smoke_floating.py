@@ -1131,7 +1131,59 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!document.getElementById('capture-tab-ocr')"))
         js("document.getElementById('capture-tab-ocr').click();document.getElementById('capture-configuration-tab-window').click()")
         assert js("""[...document.querySelectorAll('.capture-configuration-tabs button')]
-            .slice(0,2).map(tab=>tab.textContent).join(',')==='Game,Manga'""")
+            .slice(0,2).map(tab=>tab.textContent).join(',')==='Game,Screen'""")
+        # Stats can be disabled before capture. Text and overlay lookups still work.
+        ocr = window.screen_ocr
+        mode = "document.getElementById('capture-passthrough-mode')"
+        assert js(mode+'.textContent') == 'Hold to disable'
+        js(mode+'.click()')
+        wait_until(lambda:ocr.settings['passthrough_toggle'] and js(mode+'.textContent')=='Toggle to disable')
+        js(mode+'.click()')
+        wait_until(lambda:not ocr.settings['passthrough_toggle'])
+        def set_ocr_field(field, value):
+            js(f"""(()=>{{const item=document.querySelector('[data-capture-setting={field}]');
+                item.value='{value}';item.dispatchEvent(new Event('change'))}})()""")
+            wait_until(lambda:ocr.settings[field]==value)
+        set_ocr_field('ocr_model','vision')
+        wait_until(lambda:js("!document.getElementById('capture-vision').hidden"))
+        set_ocr_field('vision_provider','lmstudio')
+        assert ocr.settings['vision_url']=='http://127.0.0.1:1234/v1'
+        set_ocr_field('vision_model','test-model')
+        set_ocr_field('ocr_model','meiki')
+        wait_until(lambda:js("document.getElementById('capture-vision').hidden"))
+        toggle = "document.getElementById('capture-toggle-stats')"
+        assert js(toggle+'.textContent') == 'Pause stat collection'
+        js(toggle+'.click()')
+        wait_until(lambda:ocr.stats_paused and js(toggle+'.textContent')=='Resume stat collection')
+        assert json.loads(ocr.config.read_text())['pause_stats']
+        with patch.object(window.stats_store,'record_game_ocr') as record:
+            ocr.state = 'running'
+            ocr.reset_reading()
+            ocr.notify()
+            wait_until(lambda:js("document.querySelector('#capture-stats-activity strong').textContent==='Paused'"))
+            assert ocr.capture_active and not ocr.collecting_stats
+            ocr.record_recognized_lines('青い空')
+            assert ocr.transcript[-1]['text']=='青い空'
+            ocr.pending_sample = ('赤い花',ocr.scan_epoch,ocr.reading_id)
+            ocr.reading_sample.start(5000)
+            js(toggle+'.click()')
+            wait_until(lambda:not ocr.stats_paused and js(toggle+'.textContent')=='Pause stat collection')
+            assert ocr.collecting_stats and ocr.transcript[-1]['text']=='赤い花'
+            ocr.record_recognized_lines('赤い花')
+            record.assert_not_called()
+            ocr.record_recognized_lines('日本語の本')
+            assert record.call_args.args[1:4]==('日本語の本',0.0,5)
+            js(toggle+'.click()')
+            wait_until(lambda:ocr.stats_paused)
+            assert ocr.capture_active and ocr.reading_until is None and ocr.pending_seconds==0
+            record.reset_mock()
+            ocr.record_recognized_lines('山の向こう')
+            ocr.reading_tick()
+            record.assert_not_called()
+            js(toggle+'.click()')
+            wait_until(lambda:ocr.collecting_stats)
+            assert not json.loads(ocr.config.read_text())['pause_stats']
+            ocr.reset_reading()
         js("document.getElementById('capture-configuration-tab-manga').click()")
         window.screen_ocr.state = 'running'
         window.screen_ocr.paused = True
@@ -1146,6 +1198,12 @@ with tempfile.TemporaryDirectory() as directory:
         window.screen_ocr.paused = False
         window.screen_ocr.notify()
         wait_until(lambda:js("!document.querySelector('#manga-ocr [data-action=open]').disabled"))
+        assert js("!document.querySelector('#manga-ocr [data-monitors]').hidden")
+        assert js("document.querySelector('#manga-ocr [data-action=areas_preview]').hidden")
+        js("""(()=>{const source=document.querySelector('#manga-ocr [data-key=source]');
+            source.value='window';source.onchange()})()""")
+        wait_until(lambda:js("!document.querySelector('#manga-ocr [data-action=areas_preview]').hidden"))
+        assert js("document.querySelector('#manga-ocr [data-monitors]').hidden")
         window.manga_ocr.enabled = True
         window.manga_ocr.window_state = 'ready'
         window.manga_ocr.changed.emit()

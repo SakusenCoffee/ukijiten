@@ -106,7 +106,7 @@ function renderNavbarIcon(id, side) {
   button.style.setProperty('--navbar-icon-hue', 100 + (84 + iconIndex * 103) % 247);
   button.draggable = navbarEditing;
   const action = navbarButtons.get(icon.action);
-  const title = icon.action === 'command' ? 'Run command' : icon.action === 'manga-ocr-button' ? 'Manga tab' :
+  const title = icon.action === 'command' ? 'Run command' : icon.action === 'manga-ocr-button' ? 'Screen tab' :
     action?.getAttribute('aria-label') || action?.title || 'Custom icon';
   button.title = navbarEditing ? `${title} · Right-click to edit` : title;
   button.setAttribute('aria-label', title);

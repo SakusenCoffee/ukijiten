@@ -14,6 +14,7 @@
   gap: 1.4rem;
   margin-top: 1rem;
 }
+.manga-ocr-preview[hidden] + .manga-ocr-transcript { grid-column:1/-1; }
 .manga-ocr-preview { position: relative; align-self: start; }
 .manga-ocr-preview canvas { display: block; width: 100%; border-radius: .35rem; }
 .manga-ocr-preview [data-boxes] { position: absolute; inset: 0; pointer-events: none; }

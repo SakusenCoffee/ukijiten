@@ -183,6 +183,25 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   field('automatic', 'Auto', 'checkbox', {}, ocrSettings.firstElementChild).className = 'capture-auto-setting';
   field('ocr_model', 'Model', 'select', state.ocr_models);
   field('ocr_two_pass', 'Two-pass OCR', 'checkbox');
+  const vision = document.createElement('div');
+  vision.id = 'capture-vision';
+  vision.className = 'capture-fields';
+  fields.append(vision);
+  const provider = field('vision_provider', 'Provider', 'select', {
+    ollama:'Local model · Ollama', lmstudio:'Local model · LM Studio', compatible:'Local OpenAI-compatible server'
+  }, vision).lastElementChild;
+  provider.onchange = () => save({vision_provider: provider.value, vision_url:state.vision_servers[provider.value], vision_model:''});
+  field('vision_url', 'Server URL', 'text', {required:true, maxLength:300}, vision);
+  const model = field('vision_model', 'Vision model', 'text', {placeholder:'Enter model ID', maxLength:300}, vision);
+  const choices = document.createElement('select');
+  choices.id = 'capture-model-choices';
+  choices.setAttribute('aria-label', 'Installed models');
+  choices.onchange = () => { if (choices.value) save({vision_model:choices.value}); };
+  model.append(choices);
+  button(model, 'capture-model-load', 'Load models', () => app.screen_ocr_action('vision_models'));
+  const info = document.createElement('small');
+  info.id = 'capture-model-info';
+  vision.append(info);
   field('ocr_stability_model', 'Stability model', 'select', state.ocr_models).className = 'capture-two-pass-field';
   field('ocr_stability_seconds', 'Stability delay (s)', 'number', {min: 0, max: 3, step: 0.05, required: true})
     .className = 'capture-two-pass-field';
@@ -207,12 +226,12 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   overlayRow.append('Overlay', overlayActions);
   const gestures = document.createElement('div');
   gestures.className = 'capture-overlay-gestures';
-  gestures.hidden = Boolean(state.local_overlay);
+
   const hotkey = document.createElement('button');
   hotkey.type = 'button';
   hotkey.id = 'capture-passthrough-key';
   hotkey.title = 'Passes clicks through overlayed text';
-  hotkey.setAttribute('aria-label', 'Change Hold to disable shortcut');
+  hotkey.setAttribute('aria-label', 'Change overlay shortcut');
   let recordingKey = false;
   const finishKey = key => {
     recordingKey = false;
@@ -260,14 +279,47 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   };
   const shortcut = document.createElement('span');
   shortcut.className = 'capture-passthrough-shortcut';
-  shortcut.append('Hold to disable ', hotkey);
+  button(shortcut, 'capture-passthrough-mode', 'Hold to disable', () =>
+    save({passthrough_toggle: !screenOcrState.settings.passthrough_toggle}));
+  shortcut.append(hotkey);
   gestures.append(shortcut);
   field('double_click_lookup', 'Double-click lookup', 'checkbox', {}, gestures);
   field('triple_click_passthrough', 'Triple-click passthrough', 'checkbox', {}, gestures);
+  if (state.local_overlay) gestures.querySelectorAll('label').forEach(row => row.hidden = true);
   overlayRow.append(gestures);
   field('afk_seconds', 'AFK timeout (s)', 'number', {min: 1, max: 86400, required: true});
   ocrSettings.querySelector('#capture-recognition-section').append(fields);
-  ocrSettings.append(captureReadingFilters(save));
+  const advanced = document.createElement('details');
+  advanced.className = 'capture-advanced';
+  advanced.innerHTML = '<summary class="capture-section-title">Advanced OCR</summary>';
+  const extra = document.createElement('div');
+  extra.className = 'capture-fields capture-ocr-fields';
+  advanced.append(extra);
+  const speed = document.createElement('select');
+  speed.id = 'capture-speed';
+  for (const [name, seconds] of [['Custom',''],['Instant',0.2],['Normal',0.5],['Slow',0.8],['Very slow',1]]) {
+    speed.add(new Option(name, seconds));
+  }
+  speed.onchange = () => {
+    if (speed.value) save({interval:Number(speed.value)});
+    else {
+      const interval = fields.querySelector('[data-capture-setting=interval]');
+      interval.focus();
+      interval.select();
+    }
+  };
+  const speedRow = document.createElement('label');
+  speedRow.append('Text speed', speed);
+  extra.append(speedRow);
+  field('ocr_preprocess', 'Image cleanup', 'select', {off:'Off', gray:'Grayscale',sharp:'Grayscale + contrast + sharpen'}, extra);
+  field('ocr_script', 'Script filter', 'select', {auto:'All detected', ja:'Japanese', zh:'Chinese', ko:'Korean',
+    latin:'Latin', cyrillic:'Cyrillic', arabic:'Arabic', devanagari:'Devanagari'}, extra)
+    .title = 'Filters recognized lines. MeikiOCR is designed for Japanese.';
+  field('repeat_similarity', 'Reading similarity (%)', 'number', {min:50,max:100,required:true}, extra)
+    .title = 'Ignore near-duplicate lines in reading stats. Lower values ignore more variations.';
+  field('copy_ocr', 'Copy text to clipboard', 'checkbox', {}, extra);
+  field('copy_lines', 'Keep line breaks', 'checkbox', {}, extra);
+  ocrSettings.append(advanced, captureReadingFilters(save));
 
   function button(container, id, label, action) {
     const item = document.createElement('button');
@@ -295,7 +347,9 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   button(scanning, 'capture-start', 'Start capture', () => app.screen_ocr_action('start'));
   button(scanning, 'capture-stop', 'Stop sharing', () => app.screen_ocr_action('stop'));
   button(scanning, 'capture-pause', 'Pause', () => app.screen_ocr_action('pause'));
-  button(scanning, 'capture-resume-stats', 'Resume reading stats', () => app.screen_ocr_action('resume_stats'));
+  button(scanning, 'capture-toggle-stats', 'Pause stat collection', () =>
+    app.screen_ocr_action(screenOcrState.stats_paused ? 'resume_stats' : 'pause_stats'));
+  button(scanning, 'capture-manual-scan', 'Scan now', () => app.screen_ocr_action('scan'));
   button(scanning, 'capture-match-window', 'Match game window…', () => app.screen_ocr_action('match_obs_window'));
   const reading = document.createElement('section');
   reading.className = 'stats-card capture-timer';
@@ -383,7 +437,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   };
   captureConfigurationTabs(configuration, [
     ['window', 'Game', controls],
-    ['manga', 'Manga', mangaHost],
+    ['manga', 'Screen', mangaHost],
     ['mining', 'Mined', history],
     ['scanned', 'Scanned text', output],
     ['gamepad', 'Gamepad', gamepad],
@@ -767,6 +821,26 @@ function updateScreenOcr(state) {
     if (control.type === 'checkbox') control.checked = Boolean(value);
     else if (control !== document.activeElement) control.value = value ?? '';
   }
+  const settings = state.settings;
+  const speed = document.getElementById('capture-speed');
+  speed.value = String(settings.interval);
+  if (speed.selectedIndex === -1) speed.value = '';
+  document.querySelector('[data-capture-setting=copy_lines]').disabled = !settings.copy_ocr;
+  const vision = document.getElementById('capture-vision');
+  vision.hidden = !(settings.ocr_model === 'vision' || (settings.ocr_two_pass && settings.ocr_stability_model === 'vision'));
+  const catalogState = state.vision_catalog || {};
+  document.getElementById('capture-model-load').disabled = Boolean(catalogState.loading);
+  const choices = document.getElementById('capture-model-choices');
+  const names = catalogState.names || [];
+  if (choices.dataset.names !== JSON.stringify(names)) {
+    choices.dataset.names = JSON.stringify(names);
+    choices.replaceChildren(new Option('Choose…',''), ...names.map(name => new Option(name,name)));
+    choices.hidden = !names.length;
+  }
+  choices.value = names.includes(settings.vision_model) ? settings.vision_model : '';
+  document.getElementById('capture-model-info').textContent = catalogState.error ||
+    (catalogState.loading ? 'Loading models…' : catalogState.names && !names.length ? 'No models found.' :
+    'The local server receives each scan image. Choose a vision model that returns text coordinates.');
   for (const row of document.querySelectorAll('.capture-two-pass-field')) row.hidden = !state.settings.ocr_two_pass;
   document.getElementById('capture-source').disabled = !idle;
   for (const row of document.querySelectorAll('.capture-obs-field')) {
@@ -789,6 +863,9 @@ function updateScreenOcr(state) {
   const pick = document.getElementById('capture-pick-window');
   pick.hidden = obs || !state.can_pick_window || state.shared_region;
   pick.disabled = !available;
+  const manualScan = document.getElementById('capture-manual-scan');
+  manualScan.hidden = !running;
+  manualScan.disabled = !available;
   start.hidden = running;
   start.disabled = !available;
   const stop = document.getElementById('capture-stop');
@@ -810,9 +887,10 @@ function updateScreenOcr(state) {
   quickStop.disabled = stop.hidden || stop.disabled;
   quickStop.title = idle ? 'Stop capture' : stop.textContent;
   quickStop.setAttribute('aria-label', quickStop.title);
-  const resumeStats = document.getElementById('capture-resume-stats');
-  resumeStats.hidden = !shared || !state.stats_paused;
-  resumeStats.disabled = !available;
+  const statsToggle = document.getElementById('capture-toggle-stats');
+  statsToggle.textContent = state.stats_paused ? 'Resume stat collection' : 'Pause stat collection';
+  statsToggle.setAttribute('aria-pressed', String(state.stats_paused));
+  statsToggle.disabled = state.selecting || state.picking_window;
   const match = document.getElementById('capture-match-window');
   match.hidden = !obs || !shared || !state.settings.overlay || !state.can_pick_window;
   match.disabled = !available;
@@ -835,6 +913,8 @@ function updateScreenOcr(state) {
   reset.hidden = state.shared_region;
   const overlay = document.getElementById('capture-overlay-toggle');
   const hotkey = document.getElementById('capture-passthrough-key');
+  document.getElementById('capture-passthrough-mode').textContent =
+    state.settings.passthrough_toggle ? 'Toggle to disable' : 'Hold to disable';
   if (!hotkey.dataset.recording) hotkey.textContent = state.passthrough_hotkey || 'F10';
   overlay.textContent = state.settings.overlay ? 'Disable overlay' : 'Enable overlay';
   const monitor = document.getElementById('capture-monitor');
@@ -849,14 +929,16 @@ function updateScreenOcr(state) {
     overlayHint = state.can_pick_window
       ? 'Use Match game window to place the overlay, or select the game’s capture input directly.'
       : 'Select the game’s capture input directly, or use Match monitor if the OBS image fills the screen.';
+  } else if (state.passthrough_disabled) {
+    overlayHint = 'Lookups disabled by the overlay shortcut.';
   } else if (state.overlay_active && state.recognized) {
     overlayHint = state.local_overlay ? 'Hold Shift over text to look it up in Ukijiten.' :
       'Yomitan is ready over the game text.';
   }
   document.getElementById('capture-status').textContent = captureLocks.manga && idle
-    ? 'Stop Manga OCR before starting Game OCR.' : state.paused
+    ? 'Stop Screen OCR before starting Game OCR.' : state.paused
     ? (obs ? 'OCR paused.' : 'OCR paused. Screen sharing is still active.')
-    : [state.stats_paused ? 'Reading stats paused after switching game profiles.' : state.status, overlayHint].filter(Boolean).join(' ');
+    : [state.profile_pause ? 'Reading stats paused after switching game profiles.' : state.status, overlayHint].filter(Boolean).join(' ');
   if (!state.selecting) document.getElementById('capture-preview-host').replaceChildren();
 }
 
@@ -872,12 +954,13 @@ function updateCaptureIndicators(state, shared) {
     state.state === 'stopping' ? ['Stopping', 'waiting'] :
     state.paused ? ['Paused', 'waiting'] :
     state.selecting ? ['Selecting area', 'waiting'] :
+    state.passthrough_disabled ? ['Disabled', 'waiting'] :
     state.overlay_active && state.recognized ? ['Running', 'active'] :
     state.state === 'starting' ? ['Starting', 'waiting'] :
     !shared || (state.state === 'ready' && !state.overlay_status) ? ['Stopped', 'idle'] :
     state.overlay_failed || !state.overlay_located ? ['Unavailable', 'waiting'] : ['Waiting for text', 'waiting'];
-  const stats = state.state !== 'running' ? ['Stopped', 'idle'] :
-    state.paused || state.stats_paused ? ['Paused', 'waiting'] : state.afk ? ['AFK', 'waiting'] :
+  const stats = state.stats_paused ? ['Paused', 'waiting'] : state.state !== 'running' ? ['Stopped', 'idle'] :
+    state.paused ? ['Paused', 'waiting'] : state.afk ? ['AFK', 'waiting'] :
     state.reading_active ? ['Collecting', 'active'] : ['Ready', 'waiting'];
   set('overlay', ...overlay);
   set('stats', ...stats);

@@ -60,7 +60,8 @@ def scan_devices(known):
             device = evdev.InputDevice(path)
             codes = set(device.capabilities(absinfo=False).get(evdev.ecodes.EV_KEY, []))
             kind = ('controller' if {evdev.ecodes.BTN_SOUTH, evdev.ecodes.BTN_TRIGGER} & codes
-                    else 'keyboard' if {evdev.ecodes.KEY_A, evdev.ecodes.KEY_SPACE} <= codes else '')
+                    else 'keyboard' if {evdev.ecodes.KEY_A, evdev.ecodes.KEY_SPACE} <= codes
+                    else 'mouse' if evdev.ecodes.BTN_LEFT in codes else '')
             if kind:
                 identity = aliases.get(path) or '|'.join((device.name or '', device.uniq or '', device.phys or path))
                 found[path] = (device, (hashlib.sha256(identity.encode()).hexdigest()[:20], kind))
@@ -76,6 +77,7 @@ def scan_devices(known):
 
 class OverlayGamepad(QObject):
     changed = Signal()
+    shortcut_changed = Signal(bool)
 
     def __init__(self, directory, send, parent=None):
         super().__init__(parent)
@@ -101,6 +103,9 @@ class OverlayGamepad(QObject):
         self.discovery_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='ocr-input')
         self.discovery_timer = QTimer(self, interval=16)
         self.discovery_timer.timeout.connect(self.finish_discovery)
+        self.shortcut = ""
+        self.shortcut_groups = []
+        self.shortcut_down = set()
         self.selected = []
         self.down = set()
         self.held_chords = set()
@@ -108,6 +113,7 @@ class OverlayGamepad(QObject):
         self.axis_buttons = {}
         self.active = False
         self.connected = False
+        self.suspended = False
         self.keyboard_observer = None
         self.listening = ""
         self.chord = []
@@ -248,6 +254,9 @@ class OverlayGamepad(QObject):
                 self.error = "The input device disconnected."
         for path in removed:
             self.devices.pop(path)[0].close()
+        if removed and self.shortcut_down:
+            self.shortcut_down.clear()
+            self.shortcut_changed.emit(False)
         self.device_signatures = signatures
         self.devices.update(devices)
         changed = self.select_devices(reset=selected_removed) or bool(removed or devices)
@@ -272,6 +281,43 @@ class OverlayGamepad(QObject):
             self.axis_buttons.clear()
             return True
         return False
+
+    def configure_shortcut(self, shortcut):
+        if self.shortcut == shortcut:
+            return
+        self.shortcut = shortcut
+        self.shortcut_down.clear()
+        self.shortcut_groups = []
+        if not shortcut or not evdev:
+            return
+        codes = evdev.ecodes
+        aliases = {"ESCAPE": "ESC", "ARROWUP": "UP", "ARROWDOWN": "DOWN",
+                   "ARROWLEFT": "LEFT", "ARROWRIGHT": "RIGHT", "CONTROL": "CTRL"}
+        mouse = {f"MOUSE{i}": getattr(codes, "BTN_" + key) for i, key in
+                 enumerate(("LEFT", "RIGHT", "MIDDLE", "SIDE", "EXTRA"), 1)}
+        for part in shortcut.upper().split("+"):
+            key = aliases.get(part, part)
+            if key in ("CTRL", "SHIFT", "ALT", "META"):
+                group = {getattr(codes, "KEY_" + side + key) for side in ("LEFT", "RIGHT")}
+            else:
+                group = {mouse.get(key, getattr(codes, "KEY_" + key, None))}
+            self.shortcut_groups.append(group)
+        # Do not replay events queued while the overlay was off.
+        for device, (_, kind) in self.devices.values():
+            if kind in ("keyboard", "mouse"):
+                try:
+                    tuple(device.read())
+                except OSError:
+                    pass
+
+    def shortcut_event(self, code, pressed):
+        if not any(code in group for group in self.shortcut_groups):
+            return
+        before = all(group & self.shortcut_down for group in self.shortcut_groups)
+        (self.shortcut_down.add if pressed else self.shortcut_down.discard)(code)
+        after = all(group & self.shortcut_down for group in self.shortcut_groups)
+        if before != after:
+            self.shortcut_changed.emit(after)
 
     def drain_inputs(self):
         for path in self.selected:
@@ -379,7 +425,7 @@ class OverlayGamepad(QObject):
                     self.timer.stop()
                 self.changed.emit()
             return
-        if not self.connected:
+        if not self.connected or self.suspended:
             return
         bindings = self.bindings[self.kind]
         previous = self.held_chords
@@ -451,10 +497,14 @@ class OverlayGamepad(QObject):
         mining = set(self.selected) if self.connected or self.listening else set()
         keyboards = {path for path, (_, (_, kind)) in self.devices.items()
                      if self.keyboard_observer and kind == "keyboard"}
-        for path in mining | keyboards:
+        shortcuts = {path for path, (_, (_, kind)) in self.devices.items()
+                     if self.connected and self.shortcut_groups and kind in ("keyboard", "mouse")}
+        for path in mining | keyboards | shortcuts:
             device = self.devices[path][0]
             try:
                 for event in device.read():
+                    if path in shortcuts and event.type == evdev.ecodes.EV_KEY and event.value in (0, 1):
+                        self.shortcut_event(event.code, bool(event.value))
                     self.read_input(device, event, mining=path in mining and not self.pending, keyboard=path in keyboards)
             except BlockingIOError:
                 pass

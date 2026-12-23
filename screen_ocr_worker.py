@@ -70,7 +70,7 @@ def place_region_result(result, region):
                 box[key] = x + value * width if key.startswith("x") else y + value * height
 
 
-def portal_capture(Gio, GLib, displays, token_path=None, choose_new=False, source_type=1):
+def portal_capture(Gio, GLib, displays, token_path=None, choose_new=False, source_type=1, monitors=None):
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     sender = bus.get_unique_name().lstrip(":").replace(".", "_")
     flags = Gio.DBusCallFlags.NONE
@@ -115,6 +115,8 @@ def portal_capture(Gio, GLib, displays, token_path=None, choose_new=False, sourc
         except GLib.Error:
             token_path = None
     options = {"types": GLib.Variant("u", source_type)}
+    if monitors and len(monitors) > 1:
+        options["multiple"] = GLib.Variant("b", True)
     if token_path:
         options["persist_mode"] = GLib.Variant("u", 2)
         if not choose_new:
@@ -139,14 +141,12 @@ def portal_capture(Gio, GLib, displays, token_path=None, choose_new=False, sourc
         except OSError:
             pass
     streams = started["streams"]
-    node, properties = streams[0]
     send({"stage": "connecting", "status": "Connecting to the shared screen…"})
-    reply, fds = bus.call_with_unix_fd_list_sync(
-        PORTAL, PORTAL_PATH, SCREENCAST, "OpenPipeWireRemote",
-        GLib.Variant("(oa{sv})", (session, {})), GLib.VariantType.new("(h)"),
-        flags, 8000, None, None,
-    )
-    fd = fds.get(reply.unpack()[0])
+    if monitors:
+        return bus, [(open_portal_stream(bus, GLib, flags, session, node, props), display)
+                     for node, props, display in match_monitors(streams, monitors)]
+    node, properties = streams[0]
+    source, fd = open_portal_stream(bus, GLib, flags, session, node, properties)
     position = properties.get("position")
     size = properties.get("size")
     display = dict(zip(DISPLAY_KEYS, (*position, *size))) if position and size else None
@@ -155,10 +155,39 @@ def portal_capture(Gio, GLib, displays, token_path=None, choose_new=False, sourc
     overlay_region = None
     if shared_region:
         display, overlay_region = kwin_region(node, properties, displays)
+    return source, display, shared_region, overlay_region, (bus, fd)
+
+
+def match_monitors(streams, monitors):
+    """Use portal desktop coordinates, never assume PipeWire and Qt share an order."""
+    unmatched = monitors.copy()
+    matches = []
+    for node, props in streams:
+        position, size = props.get("position"), props.get("size")
+        candidates = [m for m in unmatched if position is None or tuple(position) == (m["x"], m["y"])]
+        if len(candidates) > 1 and size:
+            candidates = [m for m in candidates if tuple(size) == (m["width"], m["height"])]
+        if len(candidates) != 1:
+            raise RuntimeError("Could not match the shared displays. Select one monitor and share that full display.")
+        display = candidates[0]
+        unmatched.remove(display)
+        matches.append((node, props, display))
+    if unmatched:
+        raise RuntimeError("Share each selected display in the system picker, or select one display in Screen.")
+    return matches
+
+
+def open_portal_stream(bus, GLib, flags, session, node, properties):
+    reply, fds = bus.call_with_unix_fd_list_sync(
+        PORTAL, PORTAL_PATH, SCREENCAST, "OpenPipeWireRemote",
+        GLib.Variant("(oa{sv})", (session, {})), GLib.VariantType.new("(h)"),
+        flags, 8000, None, None,
+    )
+    fd = fds.get(reply.unpack()[0])
     target = (f'target-object={properties["pipewire-serial"]}'
               if properties.get("pipewire-serial") is not None else f"path={node}")
     # Keep the portal connection and descriptor alive for the duration of the stream.
-    return f"pipewiresrc fd={fd} {target} always-copy=true", display, shared_region, overlay_region, (bus, fd)
+    return f"pipewiresrc fd={fd} {target} always-copy=true", fd
 
 
 def capture_pipeline(Gst, source, rate=12):
@@ -410,7 +439,16 @@ def scan(options, pull, commands, cleanup, first_frame_source, shared_region, di
                 raise RuntimeError("OCR stopped. See the screen-ocr.log file.")
             result = json.loads(response)
             if result.get("error"):
-                raise RuntimeError(result["error"])
+                if "vision" not in (settings["ocr_model"], settings["ocr_stability_model"] if settings["ocr_two_pass"] else ""):
+                    raise RuntimeError(result["error"])
+                # Keep the grant while the user corrects a vision server or model.
+                send({"status": result["error"]})
+                cleanup.close()
+                engine = None
+                force = manual = refresh = frame_pending = pending = False
+                previous_frame = None
+                next_scan = monotonic() + max(5, settings["interval"])
+                continue
             pending = bool(result.get("pending"))
             if not pending and not result.get("unchanged"):
                 left, top, width, height = overlay_region or (0, 0, 1, 1)
@@ -858,7 +896,7 @@ def run_obs(options):
 
 def main(options):
     manga_window = options.get("manga_window")
-    if not manga_window and options["settings"]["source"] == "obs":
+    if not manga_window and not options.get("desktop") and options["settings"]["source"] == "obs":
         run_obs(options)
         return
     try:
@@ -875,6 +913,8 @@ def main(options):
     for element in (capture_element, "videorate", "videoconvert", "appsink"):
         if Gst.ElementFactory.find(element) is None:
             raise RuntimeError(f"The GStreamer {element} plugin is missing.")
+    if options.get("desktop"):
+        return run_desktop(options, Gst, Gio, GLib)
     if use_portal:
         token_path = Path(options["portal_token"]) if options.get("portal_token") else None
         source, display, shared_region, overlay_region, portal = portal_capture(
@@ -914,6 +954,61 @@ def main(options):
         pipeline.set_state(Gst.State.NULL)
         if portal:
             os.close(portal[1])
+
+
+def run_desktop(options, Gst, Gio, GLib):
+    from PIL import ImageChops
+
+    commands = SimpleQueue()
+    Thread(target=read_commands, args=(commands,), daemon=True).start()
+    with ExitStack() as cleanup:
+        streams = []
+        if options["wayland"]:
+            _bus, sources = portal_capture(Gio, GLib, [], monitors=options["displays"])
+            for (_, fd), _ in sources:
+                cleanup.callback(os.close, fd)
+        else:
+            sources = []
+            for rect, display in zip(options["bounds"], options["displays"]):
+                x, y, w, h = (rect[k] for k in DISPLAY_KEYS)
+                source = (f"ximagesrc use-damage=false show-pointer=false startx={x} starty={y}"
+                          f" endx={x+w-1} endy={y+h-1}")
+                sources.append(((source, None), display))
+        for (source, _), display in sources:
+            pipeline = capture_pipeline(Gst, source, rate=4)
+            cleanup.callback(pipeline.set_state, Gst.State.NULL)
+            if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError("Could not start screen capture.")
+            streams.append((pipeline, pipeline.get_by_name("frames")))
+        samples = [first_frame(Gst, *stream) for stream in streams]
+        previous = [None] * len(streams)
+        send({"state": "ready", "displays": [display for _, display in sources]})
+        index = -1
+        while True:
+            try:
+                command = commands.get(timeout=.25)
+            except Empty:
+                # Detect revoked portal grants even during manual scanning.
+                for pipeline, _ in streams:
+                    if pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR | Gst.MessageType.EOS):
+                        raise RuntimeError("Screen sharing ended.")
+                continue
+            if command["action"] == "stop":
+                return
+            if command["action"] != "frame":
+                continue
+            # Keep a single OCR model and at most one image in flight across monitors.
+            index = (index + 1) % len(streams)
+            samples[index] = capture_frame(Gst, *streams[index]) or samples[index]
+            image = NativeFrame(samples[index]).pixels()
+            thumb = image.convert("L").resize((480, 270))
+            if (not command.get("force") and previous[index] is not None and
+                    sum(ImageChops.difference(previous[index], thumb).histogram()[8:]) < 8):
+                send({"unchanged": True, "monitor": index})
+            else:
+                previous[index] = thumb
+                send({"image": encode_frame(image), "monitor": index})
+            del image
 
 
 def run_manga_window(Gst, pipeline, frames, sample):
