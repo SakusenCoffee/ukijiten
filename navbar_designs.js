@@ -9,7 +9,8 @@ const navbarAlternates = {
   'navbar-search':['M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0','M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M15 11a4 4 0 1 1-8 0 4 4 0 1 1 8 0m-1 3 3 3'],
   'reading-stats-button':['M3 4v16h18M6 14l5-5 4 3 6-7','M10 3a9 9 0 1 0 11 11H10ZM14 3v7h7a9 9 0 0 0-7-7Z'],
   'translation-button':['M2 5h11M7 3v2m-3 3q2 5 7 7M11 5q-1 7-8 11M14 10h7v10h-7Zm0 5h7','M2 12h20M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M12 2q-9 10 0 20 9-10 0-20'],
-  'screen-ocr-button':['M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 9h8m-4 0v7','M3 6h18v12H3Zm5 15h8m-4-3v3M7 10h10M7 14h6'],
+  'screen-ocr-button':['M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 9h8m-4 0v7','M3 6h18v12H3Zm5 15h8m-4-3v3M7 10h10M7 14h6',
+    'M7 5.5h10c2.1 0 3.4 1.5 3.9 4l1.3 6.3c.6 3.2-2.1 4.5-4.2 2.4L15 15H9l-3 3.2c-2.1 2.1-4.8.8-4.2-2.4l1.3-6.3c.5-2.5 1.8-4 3.9-4ZM5.6 10.4h4m-2-2v4m7.2-.8h.3m2-2.5h.3'],
   pin:['M15 3l6 6-3 1-4 5-1 4-8-8 4-1 5-4ZM9 15l-6 6','M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 11v10'],
   'pane-stay-visible':['M2 12Q12-2 22 12 12 26 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0','M2 10q10 12 20 0M5 13l-2 3m6-1-1 4m7-4 1 4m3-6 2 3'],
   'navbar-hide':['M3 5h18v5H3Zm4 13 5-5 5 5','M3 4h18v16H3ZM7 8h10M9 13l3 3 3-3'],
@@ -17,7 +18,8 @@ const navbarAlternates = {
   'rotate-panes':['M20 10a8 8 0 1 0 0 5M20 4v6h-6','M18 8a8 8 0 0 0-14 1m0-5v5h5m-3 7a8 8 0 0 0 14-1m0 5v-5h-5'],
   swap:['M3 8h17l-4-4m5 12H4l4 4','M2 12h20m-5-5 5 5-5 5M7 7l-5 5 5 5'],
   'avatar-position':['M8 3v17l-4-4m12 5V4l4 4','M12 2v20m-5-5 5 5 5-5M7 7l5-5 5 5'],
-  'toolbar-tools-toggle':['M4 6h16M4 12h16M4 18h16','M12 5h.3M12 12h.3M12 19h.3','M5 6l6 6-6 6m8-12 6 6-6 6'],
+  'toolbar-tools-toggle':['M4 6h16M4 12h16M4 18h16','M12 5h.3M12 12h.3M12 19h.3','M5 6l6 6-6 6m8-12 6 6-6 6',
+    'M19 6l-6 6 6 6M11 6l-6 6 6 6','M15 6l-6 6 6 6','M9 6l6 6-6 6'],
   'lookup-split':['M3 4h8v16H3ZM14 12h8m-4-4v8','M3 4h7v16H3Zm11 0h7v16h-7Z'],
   'lookup-add-row':['M4 3h16v8H4ZM12 14v8m-4-4h8','M4 3h16v7H4Zm0 11h16v7H4Z'],
   'lookup-close-extras':['M4 4l16 16M4 20 20 4','M3 5h18v14H3Zm5 4 8 6m0-6-8 6'],
@@ -95,7 +97,8 @@ function navbarDesignGrid(id,grid,save) {
   };
   navbarPictures(id).forEach((symbol,index) => {
     const title = isNavbarDivider(id) ? ['Line','Double','Dashed','Diamond','Dot','Whitespace'][index] :
-      index ? 'Alternate '+index : 'Original';
+      isNavbarMore(id) ? ['Original','Menu','Vertical dots','Double right','Double left','Left','Right'][index] :
+      id==='screen-ocr-button' && index===3 ? 'Game controller' : index ? 'Alternate '+index : 'Original';
     const b = add(title,!current.image && index===(current.variant||0));
     b.dataset.variant = index;
     b.innerHTML = symbol;

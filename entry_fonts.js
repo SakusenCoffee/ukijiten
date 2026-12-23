@@ -1,3 +1,25 @@
+// Shared by the WebEngine popup and the script-free preview in Popup settings.
+function paintPopup(doc, values) {
+  const root = doc.documentElement;
+  const color = values.background_color || '#141414';
+  const rgb = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
+  const light = rgb[0]*.2126 + rgb[1]*.7152 + rgb[2]*.0722 > 150;
+  const opacity = (values.opacity ?? 100) / 100;
+  root.style.backgroundColor = 'transparent';
+  root.style.colorScheme = light ? 'light' : 'dark';
+  root.style.setProperty('--text',light ? '#15191b' : '#eee');
+  root.style.setProperty('--muted',light ? '#44525c' : '#aeb5c5');
+  doc.body.style.backgroundColor = 'rgba('+rgb.join(',')+','+opacity+')';
+  doc.body.style.color = 'var(--text)';
+  const image = doc.getElementById('popup-background');
+  const visible = values.background_show_popup !== false && values.background_url;
+  const strength = opacity * (values.dictionary_image_opacity ?? 100)/100 * (100-(values.image_dim ?? 82))/100;
+  image.style.backgroundImage = visible && strength ? 'url('+JSON.stringify(values.background_url)+')' : 'none';
+  image.style.opacity = strength;
+  image.style.filter = 'blur('+(values.image_blur ?? values.dictionary_image_blur ?? 0)+'px)';
+  image.style.transform = 'scale('+(values.background_mirror_x?-1:1)+','+(values.background_mirror_y?-1:1)+')';
+}
+
 // Use the same font stack in main entries, split lookups and the scan popup.
 function applyEntryFonts(values) {
   document.documentElement.classList.toggle('vertical-entries',!!values.vertical_entries);
@@ -11,7 +33,9 @@ function applyEntryFonts(values) {
   }
   for(const part of ['headword','reading','definition','example','frequency','pitch']){
     const name='--entry-color-'+part;
-    if(values['entry_override_'+part])root.setProperty(name,values['entry_color_'+part]||'#ffffff');else root.removeProperty(name);
+    const value = values['entry_override_'+part] ? values['entry_color_'+part] || '#ffffff' : '';
+    root.setProperty(name,value);
+    root.setProperty('--personal-'+part,values.entry_override_theme ? value : '');
   }
   if (typeof values.font_family === 'string') {
     if (values.font_family) {

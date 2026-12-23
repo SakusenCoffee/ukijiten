@@ -1520,6 +1520,11 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js("getComputedStyle(document.querySelector('#toolbar')).fontFamily").startswith('Yomogi')
         window.open_popup_settings()
         wait_until(lambda:js("!!document.getElementById('popup-background_color')"))
+        js("document.querySelector('[data-section=popup-popup]').open=true")
+        wait_until(lambda:js("!!document.querySelector('.popup-sample iframe')?.contentDocument?.querySelector('#popup-background')"))
+        js("const dimmer=document.getElementById('popup-image_dim');dimmer.value=75;dimmer.dispatchEvent(new Event('input'))")
+        wait_until(lambda:window.popup_config.values['image_dim']==75)
+        assert js("Number(document.querySelector('.popup-sample iframe').contentDocument.querySelector('#popup-background').style.opacity)<=.25")
         js("const popupColor=document.getElementById('popup-background_color');popupColor.value='#d9efd8';popupColor.dispatchEvent(new Event('change'))")
         wait_until(lambda:window.popup_config.values['background_color']=='#d9efd8')
         js("document.getElementById('popup-background_color').click()")
@@ -2150,6 +2155,12 @@ with tempfile.TemporaryDirectory() as directory:
         js(f"document.getElementById('{first}').click()")
         wait_until(marker.exists)
         assert marker.read_text()=='ok'
+        with patch.object(window, 'navbar_commands',return_value={first:'bash'}), \
+             patch.object(floating.shutil,'which', side_effect=lambda name: '/usr/bin/'+name if name in ('bash','konsole') else None), \
+             patch.object(floating.QProcess,'startDetached',return_value=(True,123)) as launch:
+            js(f"document.getElementById('{first}').click()")
+            wait_until(lambda:launch.called)
+            launch.assert_called_once_with('/usr/bin/konsole',['-e','/usr/bin/bash'],str(Path.home()))
         wait_until(lambda:js("!!document.querySelector('.theme-picker option')"))
         def select_theme(key):
             js("""(() => {
@@ -2182,6 +2193,13 @@ with tempfile.TemporaryDirectory() as directory:
             });
         })()"""))
         assert all(tavern_checks.values()),tavern_checks
+        assert js("document.querySelector('.entry-writing-mode').textContent") == 'Vertical'
+        assert js("getComputedStyle(document.querySelector('#appearance-settings-tabs button')).color===getComputedStyle(document.querySelector('button.settings-preview-heading')).color")
+        js("setPersonalColors(false)")
+        wait_until(lambda:not window.settings['entry_override_theme'])
+        entry_colors = """JSON.stringify(['h3','.reading','.definition','.example-sentence','.frequency-value','.pitch-row'].map(s=>getComputedStyle(document.querySelector('.settings-font-example '+s)).color))"""
+        tavern_palette = json.loads(js(entry_colors))
+        assert len(set(tavern_palette)) == 6, tavern_palette
         js("navbarEditToggle.click();paletteToggle.click()")
         assert js("""(() => {
             const colors = [...colorSamples.children].map(b=>b.title);
@@ -2203,6 +2221,7 @@ with tempfile.TemporaryDirectory() as directory:
             wait_until(lambda:js("document.querySelector('[data-scope=%s]').ariaPressed==='true'" % scope))
         select_view('dictionary','parchment')
         wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Parchment')"))
+        assert all(a!=b for a,b in zip(tavern_palette, json.loads(js(entry_colors))))
         select_view('popup','midnight')
         wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Midnight')"))
         assert js("getComputedStyle(document.querySelector('.searchbar')).getPropertyValue('--ui-panel').trim()==='#f0e1c2'")
@@ -2210,11 +2229,21 @@ with tempfile.TemporaryDirectory() as directory:
         window.show_hover_results('',[('先生','せんせい','[\"Teacher\"]',1,'Word fixture')],'')
         wait_until(lambda:window.popup_ready and window.hover_popup.isVisible())
         wait_until(lambda:popup_js("getComputedStyle(document.querySelector('#close')).backgroundImage.includes('48, 57, 91')"))
+        assert popup_js("getComputedStyle(document.querySelector('#content article h2')).color") not in tavern_palette
         window.hide_hover_popup()
         select_view('dictionary','follow')
         select_view('popup','follow')
         js("document.querySelector('[data-scope=source]').click()")
         wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Tavern')"))
+        def edit_buttons(enabled):
+            return js("Array.from(document.querySelectorAll('.theme-actions > button')).every(b=>b.disabled===%s)" % ('false' if enabled else 'true'))
+        assert edit_buttons(False)
+        assert not js("!!document.querySelector('.theme-help button')")
+        js("const editorCode=document.querySelector('.theme-code');const originalCode=editorCode.value;editorCode.value+=' ';editorCode.dispatchEvent(new Event('input'))")
+        assert edit_buttons(True)
+        js("editorCode.value=originalCode;editorCode.dispatchEvent(new Event('input'))")
+        assert edit_buttons(False)
+        js("editorCode.value+=' ';editorCode.dispatchEvent(new Event('input'))")
         js("document.querySelector('.theme-actions [data-do=save]').click()")
         assert js("document.activeElement === document.querySelector('.theme-name input')")
         js("document.querySelector('.theme-name [data-do=cancel]').click()")
@@ -2233,6 +2262,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.settings['avatar']!=str(image_path)
         wait_until(lambda:js("document.querySelector('.theme-picker select').value==='user/Fixture'"))
         assert window.themes.active == 'Fixture'
+        assert edit_buttons(False)
         js("document.querySelector('.theme-reset').click()")
         wait_until(lambda:not window.themes.current['enabled'] and not window.avatar.css_values)
         assert 'Fixture' in window.themes.presets

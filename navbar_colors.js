@@ -5,9 +5,12 @@ paletteToggle.type = 'button';
 paletteToggle.className = 'navbar-palette-toggle';
 paletteToggle.title = paletteToggle.ariaLabel = 'Navbar colors';
 paletteToggle.innerHTML = navbarPath('M12 3a9 9 0 1 0 0 18q3 0 2-2.5T16 15h2c6 0 3-12-6-12ZM7 12h.4M10 8h.4M15 8h.4M18 11h.4');
-paletteToggle.hidden = true;
-paletteToggle.onclick = () => setPaletteEditing(navbarColors.hidden);
-navbarEditCancel.after(paletteToggle);
+paletteToggle.setAttribute('aria-pressed','false');
+paletteToggle.onclick = () => {
+  if (!navbarEditing) setNavbarEditing(true);
+  if (navbarEditing) setPaletteEditing(navbarColors.hidden);
+};
+navbarEditToggle.before(paletteToggle);
 const navbarColors = document.createElement('section');
 navbarColors.className = 'navbar-colors';
 navbarColors.hidden = true;
@@ -43,7 +46,6 @@ const colorControl = action => navbarColors.querySelector('[data-do="'+action+'"
 const colorHistory = [];
 let colorUnits = [], colorSelection = null, colorPointer = null, previewPalette = null;
 function setPaletteEditing(open) {
-  paletteToggle.hidden = !navbarEditing;
   paletteToggle.setAttribute('aria-pressed',String(open));
   navbarColors.hidden = !open;
   if (!navbarEditing) colorHistory.length = 0;

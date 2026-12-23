@@ -157,6 +157,92 @@ let scannerConfig = {};
 let scanHotkeyListening=false;
 let cancelScanHotkeyCapture=()=>{};
 function setPopupPreferences(values) { Object.assign(settingsSectionState,values.section_states||{});scannerConfig = values; window.dispatchEvent(new Event('popup-preferences')); }
+function setupPopupAppearance(area, values, save) {
+  const section = area.querySelector('[data-section=popup-popup]');
+  section.querySelector('summary').textContent = 'Appearance';
+  const grid = document.createElement('div');
+  grid.className = 'popup-appearance';
+  const controls = document.createElement('div');
+  const theme = document.createElement('select');
+  theme.id = 'popup-theme';
+  const label = document.createElement('label');
+  label.className = 'settings-row';
+  label.append('Lookup theme', theme);
+  controls.append(label,...section.querySelectorAll('.settings-row'));
+  const sample = document.createElement('div');
+  sample.className = 'popup-sample';
+  grid.append(controls,sample);
+  section.append(grid);
+  const field = key => controls.querySelector('#popup-'+key);
+  const blur = field('image_blur');
+  const follow = field('follow_blur');
+  const syncBlur = () => {
+    blur.disabled = follow.checked;
+    if (follow.checked) {
+      blur.value = motion.dictionary_image_blur || 0;
+      blur.nextElementSibling.textContent = blur.value+'px';
+    }
+  };
+  follow.checked = values.image_blur == null;
+  follow.onchange = () => {
+    syncBlur();
+    save('image_blur', follow.checked ? null : Number(blur.value));
+  };
+  syncBlur();
+  let frame, style;
+  function preview() {
+    const doc = frame?.contentDocument;
+    if (!doc?.getElementById('popup-background')) return;
+    const css = (currentThemeStyles.popupBase ?? currentThemeStyles.base)+'\n'+currentThemeStyles.popup;
+    if (style.textContent !== css) style.textContent = css;
+    doc.documentElement.style.cssText = document.documentElement.style.cssText;
+    paintPopup(doc,{...motion,...scannerConfig,background_url:lookupPaneFrame ? parent.document.querySelector('.pane-background-layer')?.src : configuredBackground});
+  }
+  sample.refresh = preview;
+  function togglePreview() {
+    if (!section.open) {
+      frame?.remove();
+      frame = style = null;
+      return;
+    }
+    if (frame) return;
+    app.popup_sample(html => {
+      if (!section.isConnected || !section.open || frame) return;
+      const pane = document.createElement('iframe');
+      pane.setAttribute('sandbox','allow-same-origin');
+      pane.title = 'Popup preview';
+      pane.tabIndex = -1;
+      pane.onload = () => {
+        if (pane !== frame) return;
+        style = pane.contentDocument.createElement('style');
+        pane.contentDocument.head.append(style);
+        preview();
+      };
+      pane.srcdoc = html;
+      frame = pane;
+      sample.append(pane);
+    });
+  }
+  section.addEventListener('toggle',togglePreview);
+  if (!Object.hasOwn(settingsSectionState,'popup-popup')) section.open = true;
+  if (section.open) togglePreview();
+  theme.disabled = true;
+  themeCommand('state').then(state => {
+    const view = state.current.views?.popup;
+    theme.add(new Option('Match main','follow'));
+    for (const [id,title] of Object.entries(state.themes)) theme.add(new Option(title,id));
+    for (const title of state.presets) theme.add(new Option(title,'user/'+title));
+    theme.value = view?.preset ? 'user/'+view.preset : view?.selected || 'follow';
+    theme.disabled = false;
+    theme.onchange = async () => {
+      theme.disabled = true;
+      try { await themeCommand('select',{scope:'popup',name:theme.value}); }
+      catch (error) { wordNotice(error.message); }
+      finally { theme.disabled = false; }
+    };
+  }).catch(error => wordNotice(error.message));
+}
+
 function showPopupSettings(values, dictionaries) {
   closeSettings();
   setPopupPreferences(values);
@@ -164,7 +250,11 @@ function showPopupSettings(values, dictionaries) {
   const back=document.createElement('button');back.textContent='← Dictionaries';back.onclick=()=>app.dictionaries();const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);area.append(navigation);
   const title=document.createElement('h2');title.textContent='Popup settings';area.append(title);
   function section(title){const h=document.createElement('h3');h.textContent=title;area.append(h);}
-  function save(key,value){scannerConfig[key]=value;app.popup_preference(key,JSON.stringify(value));}
+  function save(key,value){
+    scannerConfig[key]=value;
+    area.querySelector('.popup-sample')?.refresh();
+    app.popup_preference(key,JSON.stringify(value));
+  }
   function row(title,key,type,min,max){
     const label=document.createElement('label');label.className='settings-row settings-'+type;
     const caption=document.createElement('span');caption.textContent=title;label.append(caption);
@@ -172,7 +262,17 @@ function showPopupSettings(values, dictionaries) {
     if(type==='color')connectColorPicker(input,'popup');
     if(min!==undefined){input.min=min;input.max=max;}
     input.onchange=()=>{if(!input.checkValidity())return;save(key,type==='checkbox'?input.checked:['number','range'].includes(type)?Number(input.value):input.value);};
-    label.append(input);if(type==='range'){const output=document.createElement('span');output.textContent=input.value+'%';input.oninput=()=>{output.textContent=input.value+'%';save(key,Number(input.value));};label.append(output);}area.append(label);return input;
+    label.append(input);
+    if(type==='range'){
+      const output=document.createElement('span');
+      const unit=key==='image_blur'?'px':'%';
+      output.textContent=input.value+unit;
+      input.oninput=()=>{output.textContent=input.value+unit;save(key,Number(input.value));};
+      input.onchange=null;
+      label.append(output);
+    }
+    area.append(label);
+    return input;
   }
   section('Scanning');
   row('Enable hover scanning','enabled','checkbox');
@@ -206,7 +306,14 @@ function showPopupSettings(values, dictionaries) {
   clear.onclick=()=>{cancelScanHotkeyCapture();save('scan_hotkey',[]);display();};
   hotkeyButtons.append(record,clear);hotkeyRow.append(hotkeyLabel,hotkeyButtons);area.append(hotkeyRow);
   row('Scan delay (ms)','scan_delay','number',0,2000);row('Scan length (characters)','scan_length','number',1,48);
-  section('Popup');row('Background color','background_color','color');row('Opacity (%)','opacity','range',0,100);row('Width (px)','popup_width','number',280,1200);row('Height (px)','popup_height','number',180,1000);
+  section('Popup');
+  row('Background color','background_color','color');
+  row('Background opacity','opacity','range',0,100);
+  row('Image dimming','image_dim','range',0,100);
+  row('Match main blur','follow_blur','checkbox');
+  row('Image blur','image_blur','range',0,40);
+  row('Width (px)','popup_width','number',280,1200);
+  row('Height (px)','popup_height','number',180,1000);
   appendMetadataSelectors(area,values,dictionaries,'',save);
   section('Dictionaries');
   const dictionaryOptions=document.createElement('div');dictionaryOptions.id='popup-dictionary-options';
@@ -241,6 +348,7 @@ function showPopupSettings(values, dictionaries) {
   }
   appendCharacterSelectors(area,values,dictionaries,false);
   collapseSettingsSections(area,'popup');
+  setupPopupAppearance(area,values,save);
 }
 
 function updateDictionaryGroupControls(groups, error='') {

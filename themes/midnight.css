@@ -1,5 +1,13 @@
 /* Midnight. Smoked blue surfaces and violet highlights. */
 :root {
+  --ui-heading-font:var(--font,sans-serif);
+  --ui-heading:light-dark(#364884,#c6caff);
+  --ui-entry-headword:light-dark(#313f91,#c5cbff);
+  --ui-entry-reading:light-dark(#195b95,#a8dbff);
+  --ui-entry-frequency:light-dark(#6b389a,#c8b3fb);
+  --ui-entry-pitch:light-dark(#0c626c,#84dbea);
+  --ui-entry-definition:light-dark(#172549,#eaf0ff);
+  --ui-entry-example:light-dark(#374f84,#b4c8ee);
   --ui-panel:#121528; --ui-fg:#edf2ff; --ui-quiet:#b8c4e6;
   --ui-stroke:#526498; --ui-corner:8px; --ui-card-corner:14px;
   --ui-active:#b5bcff; --ui-focus:#ced6ff; --ui-on:#131b38; --ui-mark:#a9bfff;

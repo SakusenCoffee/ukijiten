@@ -46,7 +46,7 @@ function rebaseThemeRules(rules, dictionary) {
 }
 function applyThemeStyles(styles, popup = false) {
   currentThemeStyles = styles;
-  const target = '(#lookup-area, .recording-menu, .search-history-popup, #back-to-top)';
+  const target = '(#lookup-area, .settings-font-example, .recording-menu, .search-history-popup, #back-to-top)';
   const separate = !popup && styles.dictionary !== undefined;
   const base = popup ? styles.popupBase ?? styles.base : styles.base;
   const layers = [
@@ -70,6 +70,8 @@ function applyThemeStyles(styles, popup = false) {
   // Re-enabling a theme always puts its CSS before the personal overrides.
   const custom = document.head.querySelector('[data-ukijiten-style="custom"]');
   if (custom && document.head.lastElementChild !== custom) document.head.append(custom);
+  if (!popup) document.querySelector('.popup-sample')?.refresh();
+  if (!popup && typeof syncThemeColorControl === 'function') syncThemeColorControl();
   if (popup || window.parent !== window) return;
   syncAvatarCSS();
   if (typeof paintNavbarColors === 'function') paintNavbarColors();
@@ -126,7 +128,6 @@ function appendThemeSettings(area) {
         <label>Lookup popup<textarea data-extra="popup" class="theme-extra" spellcheck="false"></textarea></label>
       </details>
       <details class="theme-help"><summary>CSS examples and shortcuts</summary>
-        <div class="controls-row theme-examples"></div>
         <p>Click a section name to edit its CSS. Match main follows the main theme until you edit that section.</p>
         <p>Ctrl+Enter applies changes. Ctrl+Alt+0 restores Main and disables extra CSS. Saved themes are kept.</p>
         <p>Use <code>#toolbar</code> and <code>#inline-settings</code> in Main, <code>.searchbar</code> and <code>.entry</code> in Dictionary, and <code>#content article</code> in Lookup popup.</p>
@@ -155,10 +156,19 @@ function appendThemeSettings(area) {
   const enabled = get('.theme-enabled'), override = get('.theme-override');
   const code = get('.theme-code'), editor = get('.theme-editor');
   const save = get('[data-do=save]'), naming = get('.theme-name'), name = naming.querySelector('input');
+  const editActions = [...editor.querySelectorAll('[data-do]:not([data-do=cancel])')];
   const feedback = text => get('.theme-feedback').textContent = text;
   let scope = 'source', state, draft, confirm = '', pending = false, revision = 0;
   quick.inert = editor.inert = true;
 
+  function syncEditActions() {
+    const base = state.current;
+    const changed = ['source','main','popup','enabled','override'].some(key => draft[key] !== base[key]) ||
+      ['dictionary','popup'].some(key => draft.views[key]?.source !== base.views?.[key]?.source);
+    for (const button of editActions) button.disabled = pending || !changed;
+    if (!changed && !naming.hidden) setNaming(false);
+    return changed;
+  }
   function showEditor() {
     const source = draft.views[scope]?.source ?? draft.source;
     if (code.value !== source) code.value = source;
@@ -170,6 +180,7 @@ function appendThemeSettings(area) {
     enabled.checked = draft.enabled;
     override.checked = draft.override;
     override.disabled = !enabled.checked;
+    return syncEditActions();
   }
   function setNaming(on) {
     naming.hidden = !on;
@@ -235,6 +246,8 @@ function appendThemeSettings(area) {
   async function change(action, id = '') {
     const request = ++revision;
     pending = true;
+    editor.inert = quick.inert = true;
+    syncEditActions();
     try {
       const values = action === 'save' || action === 'apply' ? draft : undefined;
       const next = await themeCommand(action, {name:id, values, scope});
@@ -243,15 +256,22 @@ function appendThemeSettings(area) {
       readState(next,action==='select');
       feedback(({save:'Saved',remove:'Deleted',apply:'Applied',reset:'Main restored'})[action] || '');
     } catch (error) {
-      readState(state,true);
+      if (action !== 'apply' && action !== 'save') readState(state,true);
       revealEditor();
       report(error);
     } finally {
-      if (request === revision) pending = false;
+      if (request === revision) {
+        pending = editor.inert = quick.inert = false;
+        syncEditActions();
+      }
     }
   }
   function edited() {
     if (scope==='source') draft.source = code.value;
+    else if (!state.current.views?.[scope] && code.value === draft.source) {
+      delete draft.views[scope];
+      pickers.find(el=>el.dataset.scope===scope).nextElementSibling.value = 'follow';
+    }
     else {
       if (!draft.views[scope]) {
         draft.views[scope] = {selected:draft.selected};
@@ -259,16 +279,8 @@ function appendThemeSettings(area) {
       }
       draft.views[scope].source = code.value;
     }
-    showEditor();
     confirm = '';
-    feedback('Unapplied changes');
-  }
-  function appendCSS(css) {
-    code.value = [code.value.trimEnd(),css].filter(Boolean).join('\n\n');
-    edited();
-    code.focus({preventScroll:true});
-    code.setSelectionRange(code.value.length,code.value.length);
-    code.scrollTop = code.scrollHeight;
+    feedback(showEditor() ? 'Unapplied changes' : '');
   }
   for (const button of pickers) {
     const theme = button.nextElementSibling;
@@ -287,9 +299,8 @@ function appendThemeSettings(area) {
   }
   for (const input of extras) input.oninput = () => {
     draft[input.dataset.extra] = input.value;
-    draft.enabled = true;
-    showEditor();
-    feedback('Unapplied changes');
+    draft.enabled = extras.some(el => el.value !== state.current[el.dataset.extra]) || state.current.enabled;
+    feedback(showEditor() ? 'Unapplied changes' : '');
   };
   reset.onclick = () => change('reset');
   remove.onclick = () => {
@@ -307,8 +318,7 @@ function appendThemeSettings(area) {
   for (const input of [enabled,override]) input.onchange = () => {
     draft.enabled = enabled.checked;
     draft.override = override.checked;
-    showEditor();
-    feedback('Unapplied changes');
+    feedback(showEditor() ? 'Unapplied changes' : '');
   };
   code.oninput = edited;
   code.onkeydown = event => {
@@ -328,16 +338,6 @@ function appendThemeSettings(area) {
     event.stopPropagation();
     get(event.key === 'Enter' ? '[data-do=confirm]' : '[data-do=cancel]').click();
   };
-  get('.theme-help').ontoggle = event => {
-    const examples = get('.theme-examples');
-    if (!event.target.open || examples.childElementCount) return;
-    for (const [key, title] of Object.entries(state.samples)) {
-      const button = document.createElement('button');
-      button.dataset.sample = key;
-      button.textContent = title;
-      examples.append(button);
-    }
-  };
   editor.onclick = async event => {
     const button = event.target.closest('button');
     if (!button) return;
@@ -355,9 +355,5 @@ function appendThemeSettings(area) {
       return change('save', title);
     }
     if (action === 'revert') { readState(state); feedback('Restored'); }
-    if (button.dataset.sample) {
-      try { appendCSS((await themeCommand('sample', {name:button.dataset.sample})).css); }
-      catch (error) { report(error); }
-    }
   };
 }

@@ -5,21 +5,39 @@
   const context = id => el(id).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
   const select = selector => navbarIconMenu.querySelector(selector).click();
   const layout = () => motion.navbar_layout;
-  const before = JSON.stringify(layout());
   try {
-    navbarEditToggle.click();
     const icon = layout().icon_order[0];
+    context(icon);
+    if (!navbarIconMenu.querySelector('.navbar-icon-highlight input').checked) select('.navbar-icon-highlight input');
+    select('[data-highlight-style=border]');
+    verify(el(icon).dataset.highlightStyle==='border','image style');
+    closeNavbarIconMenu();
+    const before = JSON.stringify(layout());
+    verify(paletteToggle.nextElementSibling===navbarEditToggle && !paletteToggle.hidden,'palette before pencil');
+    paletteToggle.click();
+    verify(navbarEditing && !navbarColors.hidden,'palette starts editing with colors');
+    navbarEditCancel.click();
+    verify(!navbarEditing && navbarColors.hidden && !paletteToggle.hidden,'palette remains accessible');
+    navbarEditToggle.click();
+    verify(navbarEditing && navbarColors.hidden,'pencil starts editing without colors');
     context('pane-stay-visible');
     const toggle = el('pane-stay-visible');
     const pressed = toggle.getAttribute('aria-pressed');
     const highlight = navbarIconMenu.querySelector('.navbar-icon-highlight input');
     verify(highlight.checked,'toggle highlights by default');
+    for (const style of ['border','full','bottom']) {
+      select('[data-highlight-style="'+style+'"]');
+      verify(toggle.dataset.highlightStyle===style && navbarStyle(toggle.id).highlight_style===style,'style '+style);
+    }
     highlight.click();
+    verify(navbarIconMenu.querySelector('[data-highlight-style=bottom]:disabled[aria-pressed=true]'),'remember disabled style');
     verify(!toggle.classList.contains('navbar-highlighted') && toggle.getAttribute('aria-pressed')===pressed,
       'disabling highlight leaves the action unchanged');
     closeNavbarIconMenu();
     context('screen-ocr-button');
     verify(!navbarIconMenu.querySelector('[data-action]'),'native action locked');
+    select('[title="Game controller"]');
+    verify(navbarStyle('screen-ocr-button').variant===3,'controller symbol');
     select('[data-variant="2"]');
     select('[data-image="'+icon+'"]');
     verify(el('screen-ocr-button').querySelector('img'),'uploaded skin');
@@ -35,6 +53,8 @@
     select('[data-action="settings"]');
     select('.navbar-icon-highlight input');
     verify(el('navbar-label-1').classList.contains('navbar-highlighted'),'label uses assigned page state');
+    select('[data-highlight-style=bottom]');
+    verify(el('navbar-label-1').dataset.highlightStyle==='bottom','text style');
     verify(navbarStyle('navbar-label-1').action==='settings','label action');
     closeNavbarIconMenu();
     context('navbar-divider-1');
@@ -43,6 +63,11 @@
     closeNavbarIconMenu();
     navbarMoreTool.click();
     context('navbar-more-1');
+    for (const title of ['Double left','Left','Right']) {
+      select('[title="'+title+'"]');
+      const selected = navbarIconMenu.querySelector('[data-variant][aria-pressed=true]');
+      verify(selected.title===title && el('navbar-more-1').innerHTML===selected.innerHTML,'more design '+title);
+    }
     const direction = navbarIconMenu.querySelector('select');
     direction.value='right';
     direction.dispatchEvent(new Event('change'));

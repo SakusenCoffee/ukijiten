@@ -18,9 +18,9 @@ Choose a theme from each dropdown. For example, use **Tavern** for Main, **Parch
 
 Selecting a theme applies it and loads its CSS. Click a section name beside its dropdown to switch editors. **Main** controls the window, navbar and settings. **Dictionary** covers the search panes, history and entries. **Lookup popup** controls the separate lookup window. Editing a view set to **Match main** creates an independent copy.
 
-1. Edit the CSS or open **CSS examples and shortcuts** and choose a snippet to append it to the active tab.
-2. Choose **Apply CSS** or press **Ctrl+Enter**. **Revert edits** discards changes made since you last applied the CSS.
-3. Choose **Save as theme**, type a name beside the button and press **✓** or **Enter**. **×** cancels naming and keeps your draft. The new theme appears under **Saved themes** in all three dropdowns. Choosing a saved theme in Main restores the combination. Choosing it for Dictionary or Lookup popup loads just that part.
+1. Edit the CSS. The editor enables **Apply CSS**, **Save as theme** and **Revert edits** while there are unapplied changes.
+2. To use the edits without naming a theme, choose **Apply CSS** or press **Ctrl+Enter**. **Revert edits** discards changes made since the last application.
+3. To keep the edits as a reusable theme, choose **Save as theme** before applying, type a name and press **✓** or **Enter**. **×** cancels naming and keeps your draft. The new theme appears under **Saved themes** in all three dropdowns. Choosing a saved theme in Main restores the combination. Choosing it for Dictionary or Lookup popup loads just that part.
 4. To update a saved theme, save it under the same name and confirm. To delete it, select it and choose **Delete theme**, then **Confirm delete**.
 
 **Extra CSS** keeps the separate window and popup overrides from earlier versions. Enable **Use extra CSS** to apply them after the selected themes. **Replace themes** skips the selected themes and applies only the extra rules over the standard interface.
@@ -89,26 +89,34 @@ Enter local file URLs in the **Main** editor and choose **Apply CSS**. Remove th
 
 Use `contain` or `cover` for the fit, percentages between −100 and 100 for offsets, and a six-digit hex color for the native pane. The avatar accepts local PNG, JPEG, GIF, WebP and BMP images. Presets store file references. If you move the referenced image, update its path in the preset.
 
+The Dictionary theme also styles the search history panel. Edit `.search-history-headword` and `.search-history-term` to change its two columns separately.
+
+## Popup appearance
+
+Open **Dictionaries → Popup settings → Appearance**. Choose the popup theme, background color, opacity and window size. **Image dimming** starts at 82%. Raising it to 100% hides the image behind the text. Turn off **Match main blur** to adjust the popup image blur independently. The preview shows a sample entry using the current appearance.
+
 ## Entry color presets
 
-In **Settings → Font and Color**, select **Save color preset** beside **縦書き**. Each swatch shows a gradient of the six entry colors. Ukijiten also remembers which color switches were on. Loading a swatch leaves fonts, sizes, writing direction, images and layout alone.
+Tavern, Midnight, Parchment and Evergreen include colors for headwords, readings, definitions, examples, frequencies and pitch. Select **Theme colors** to switch between these and your personal overrides. Editing a color or loading a preset activates personal overrides. The CSS variables starting with `--ui-entry-` set each theme's entry colors for light and dark backgrounds.
+
+In **Settings → Font and Color**, select **Save color preset** beside **Vertical**. Each swatch shows a gradient of the six entry colors. Ukijiten also remembers which color switches were on. Loading a swatch leaves fonts, sizes, writing direction, images and layout alone.
 
 Click a swatch and choose **Load** or **Delete**. Drag a swatch left or right to change its position, or focus it and press **Alt+Left** or **Alt+Right**. The order is saved automatically.
 
 ## Navbar
 
-Open Settings from the navbar. If Settings is in a split pane, choose **Modify navbar** to enter full-page Settings. Click the pencil to begin editing.
+Open Settings from the navbar. If Settings is in a split pane, choose **Modify navbar** to enter full-page Settings. The pencil opens layout editing. The palette to its left opens layout editing with the color strip visible.
 
 - Drop a button beside another to keep them together. Drop it in a gap to save its center as a fraction of the navbar width. On narrow windows the controls move together to avoid overlap.
-- Drag **|**, **…** or **Aa** from the settings row to add a divider, a tools menu or a text label. Each can be added more than once. Drop a button onto **…** to put it in that menu. Right-click **…** to choose which side it hides. Dividers separate menu groups.
-- Right-click a button on the navbar to change its design or mirroring. Built-in buttons keep their actions. Choose an alternate symbol or an uploaded image. Moving a button to **Disabled buttons** restores its last built-in design. Right-click a divider to choose a different line, ornament or blank space.
-- Use **+** to import a custom icon. Click it in the settings row to choose an action, set mirroring or remove it. Right-click it there to replace the image. On the navbar, right-click a custom icon or text label and choose **Function** to change its action. The terminal action runs a local shell command when clicked. Only assign commands you understand.
-- Choose **Highlight when active** below **Mirror on** to control the selected appearance of each button. Toggle actions follow the actual switch state. Page shortcuts follow the open page.
+- Drag **|**, **…** or **Aa** from the settings row to add a divider, a tools menu or a text label. Each can be added more than once. Drop a button onto **…** to put it in that menu. Right-click **…** to choose which side it hides. The `<<`, `<`, `>` and `>>` designs change the symbol independently of the direction. Dividers separate menu groups.
+- Right-click a button on the navbar to change its design or mirroring. Built-in buttons keep their actions. Choose an alternate symbol or an uploaded image. For example, right-click the mining pickaxe and select **Game controller**. Moving a button to **Disabled buttons** restores its last built-in design. Right-click a divider to choose a different line, ornament or blank space.
+- Use **+** to import a custom icon. Click it in the settings row to choose an action, set mirroring or remove it. Right-click it there to replace the image. On the navbar, right-click a custom icon or text label and choose **Function** to change its action. The terminal action runs a local shell command when clicked. On Linux, a bare shell name such as `bash` opens a terminal. A command such as `bash "$HOME/example.sh"` runs in your home directory without opening a terminal. Only assign commands you understand.
+- Choose **Highlight when active** below **Mirror on** to control the selected appearance of each button. Choose **Full**, **Border** or **Bottom** for that button. Toggle actions follow the actual switch state. Page shortcuts follow the open page.
 - Finish with the checkmark. **×** discards the layout edit. Uploaded icons remain in the library.
 
 ### Navbar colors
 
-Click the palette beside **×** in edit mode. The picker stays open below the strip. Select a cell or drag across a range. The hex field shows the saved color or a base shade from the button’s theme gradient. The first swatches come from the active theme, including custom button colors.
+Click the palette to open or close the color strip. The picker stays open below the strip. Select a cell or drag across a range. The hex field shows the saved color or a base shade from the button’s theme gradient. The first swatches come from the active theme, including custom button colors.
 
 Choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Use theme** to clear the selected range. **Apply** saves the current colors, including the preview, and leaves the editor open. Applied colors survive canceling a layout edit. **Undo** still works after Apply and leaves button order intact.
 

@@ -19,6 +19,19 @@ class MigrationTests(unittest.TestCase):
    settings.update('section_states',{'main-entry-text-size':True,'metadata-main_frequency':False,'popup-scanning':True})
    restored=PopupSettings(path,[])
    self.assertEqual(restored.values['section_states'],{'main-entry-text-size':True,'metadata-main_frequency':False,'popup-scanning':True})
+ def test_image_settings(self):
+  with tempfile.TemporaryDirectory() as directory:
+   path=Path(directory)/'popup.json'
+   settings=PopupSettings(path,[])
+   self.assertEqual(settings.values['image_dim'],82)
+   self.assertIsNone(settings.values['image_blur'])
+   settings.update('image_dim',112)
+   settings.update('image_blur',9)
+   restored=PopupSettings(path,[])
+   self.assertEqual(restored.values['image_dim'],100)
+   self.assertEqual(restored.values['image_blur'],9)
+   settings.update('image_blur',None)
+   self.assertIsNone(PopupSettings(path,[]).values['image_blur'])
  def test_popup_color_validation_and_persistence(self):
   with tempfile.TemporaryDirectory() as directory:
    path=Path(directory)/'popup.json';settings=PopupSettings(path,[])

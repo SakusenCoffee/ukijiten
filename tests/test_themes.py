@@ -22,6 +22,17 @@ class ThemesTest(unittest.TestCase):
             if name != 'main':
                 self.assertIn('--ui-control:', css)
 
+    def test_palette_tracks_both_reading_views(self):
+        self.assertFalse(self.library.has_entry_palette())
+        self.library.change('select', {'name': 'library'})
+        self.assertTrue(self.library.has_entry_palette())
+        for key in ('dictionary', 'popup'):
+            self.library.change('select', {'scope': key, 'name': 'main'})
+        self.assertFalse(self.library.has_entry_palette())
+        self.library.change('select', {'scope': 'dictionary', 'name': 'midnight'})
+        self.assertTrue(self.library.has_entry_palette())
+        self.assertIn('.search-history-headword', self.library.styles()['dictionary'])
+
     def test_layered_presets_reset_preserves_custom_css(self):
         values = {'selected': 'midnight', 'main': '.panel{color:#777}', 'popup': 'article{color:red}', 'enabled': True}
         self.library.change('save', {'name': '夜', 'values': values})

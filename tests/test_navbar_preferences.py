@@ -7,15 +7,15 @@ class NavbarSettings(unittest.TestCase):
     def test_designs_survive_restart_without_remapping_builtin_actions(self):
         icon = 'navbar-icon-' + 'a' * 32
         data = navbar_layout({
-            'icons': {icon: {'file': 'b' * 32 + '.png', 'action': 'pin', 'highlight': True}},
+            'icons': {icon: {'file': 'b' * 32 + '.png', 'action': 'pin', 'highlight': True, 'highlight_style': 'border'}},
             'left': ['navbar-label-1', 'navbar-divider-6', 'navbar-more-1', 'swap'],
             'labels': {'navbar-label-1': '戻る'},
             'designs': {
-                'navbar-label-1': {'action': 'dictionaries', 'highlight': False},
+                'navbar-label-1': {'action': 'dictionaries', 'highlight': False, 'highlight_style': 'bottom'},
                 'navbar-more-1': {'direction': 'right', 'variant': 2},
                 'navbar-divider-6': {'variant': 5},
                 'swap': {'image': icon, 'variant': 1, 'action': 'command', 'mirror': True},
-                'pin': {'image': 'missing', 'direction': 'right'},
+                'pin': {'image': 'missing', 'direction': 'right', 'highlight_style': 'invalid'},
                 'missing': {'variant': 1},
             },
             'palette': {'divisions': 4, 'blend': True, 'bands': [[0.1, 0.25, '#11aa33']]},
@@ -25,6 +25,8 @@ class NavbarSettings(unittest.TestCase):
         self.assertEqual(data['designs']['navbar-label-1']['action'], 'dictionaries')
         self.assertFalse(data['designs']['navbar-label-1']['highlight'])
         self.assertTrue(data['icons'][icon]['highlight'])
+        self.assertEqual(data['icons'][icon]['highlight_style'], 'border')
+        self.assertEqual(data['designs']['navbar-label-1']['highlight_style'], 'bottom')
         self.assertEqual(data['designs']['navbar-more-1']['direction'], 'right')
         self.assertEqual(data['designs']['navbar-divider-6']['variant'], 5)
         self.assertNotIn('pin', data['designs'])

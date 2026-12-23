@@ -1,5 +1,13 @@
 /* Evergreen. Forest green, sage and mint. */
 :root {
+  --ui-heading-font:"Zen Maru Gothic",var(--font,sans-serif);
+  --ui-heading:light-dark(#14553e,#a5edc8);
+  --ui-entry-headword:light-dark(#125337,#9ef0bf);
+  --ui-entry-reading:light-dark(#506417,#d6df95);
+  --ui-entry-frequency:light-dark(#126460,#9ad8c9);
+  --ui-entry-pitch:light-dark(#784612,#f4d591);
+  --ui-entry-definition:light-dark(#193a2a,#e3f8e9);
+  --ui-entry-example:light-dark(#345b41,#b3d9bf);
   --ui-panel:#102521; --ui-fg:#e7fff4; --ui-quiet:#a2cbbf;
   --ui-stroke:#558678; --ui-corner:15px; --ui-card-corner:18px;
   --ui-active:#98e7c5; --ui-focus:#b1f8d8; --ui-on:#12332a; --ui-mark:#94dbc0;

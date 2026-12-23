@@ -33,6 +33,15 @@ NAVBAR_ACTIONS = {
 }
 
 
+def highlight_settings(style):
+    result = {}
+    if isinstance(style.get('highlight'), bool):
+        result['highlight'] = style['highlight']
+    if style.get('highlight_style') in ('full', 'border', 'bottom'):
+        result['highlight_style'] = style['highlight_style']
+    return result
+
+
 def navbar_styles(value, layout):
     """Only labels can be reassigned. Images on native controls are decoration."""
     designs = value.get('designs')
@@ -44,8 +53,7 @@ def navbar_styles(value, layout):
         if key in layout['icons'] or not isinstance(style, dict):
             continue
         clean = {flag: True for flag in ('mirror', 'flipped') if style.get(flag) is True}
-        if isinstance(style.get('highlight'), bool):
-            clean['highlight'] = style['highlight']
+        clean.update(highlight_settings(style))
         variant = style.get('variant')
         if type(variant) is int and 0 < variant <= 6:
             clean['variant'] = variant
@@ -121,8 +129,7 @@ def navbar_layout(value):
             was_flipped = mirrored and isinstance(right, list) and key in right
             icons[key] = {'file': filename, 'action': action if isinstance(action, str) and (action in NAVBAR_ACTIONS or action == 'command') else '',
                           'mirror': mirrored, 'flipped': bool(icon.get('flipped', was_flipped))}
-            if isinstance(icon.get('highlight'), bool):
-                icons[key]['highlight'] = icon['highlight']
+            icons[key].update(highlight_settings(icon))
     available.update(icons)
     layout = {side: [] for side in DEFAULT_NAVBAR_LAYOUT}
     for side, buttons in layout.items():

@@ -197,6 +197,8 @@ function syncNavbarHighlights() {
     const target = navbarButtons.get(action);
     const active = target?.getAttribute('aria-pressed')==='true' || node.getAttribute('aria-expanded')==='true' ||
       (action===navbarTitleId ? !page : !!page && pages[action]===page);
+    if (style.highlight_style) node.dataset.highlightStyle = style.highlight_style;
+    else delete node.dataset.highlightStyle;
     node.classList.toggle('navbar-highlighted',active && navbarHighlightEnabled(id,style));
   }
 }
@@ -241,6 +243,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     const select = () => {
       save({action});
       highlight.checked = navbarHighlightEnabled(id,{...current,...motion.navbar_layout[key]?.[id],action});
+      updateHighlightStyles();
       for (const item of grid.children) item.setAttribute('aria-pressed', String(item === button));
     };
     button.onclick = () => {
@@ -266,8 +269,38 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   const highlight = document.createElement('input');
   highlight.type = 'checkbox';
   highlight.checked = navbarHighlightEnabled(id,current);
-  highlight.onchange = () => save({highlight:highlight.checked});
   highlightRow.append('Highlight when active',highlight);
+  const styles = document.createElement('div');
+  styles.className = 'navbar-highlight-styles';
+  styles.setAttribute('role','group');
+  styles.setAttribute('aria-label','Highlight style');
+  const painted = document.getElementById(id)?.classList.contains('has-navbar-paint');
+  let selected = current.highlight_style || (painted ? 'border' :
+    getComputedStyle(navbar).getPropertyValue('--navbar-default-highlight').trim() || 'full');
+  function updateHighlightStyles() {
+    for (const button of styles.children) {
+      button.disabled = !highlight.checked;
+      button.setAttribute('aria-pressed',String(button.dataset.highlightStyle === selected));
+    }
+  }
+  highlight.onchange = () => {
+    updateHighlightStyles();
+    save({highlight:highlight.checked});
+  };
+  for (const [value,label,title] of [['full','Full','Full button'],['border','Border','Border only'],['bottom','Bottom','Bottom border only']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = button.ariaLabel = title;
+    button.dataset.highlightStyle = value;
+    button.textContent = label;
+    button.onclick = () => {
+      selected = value;
+      updateHighlightStyles();
+      save({highlight_style:value});
+    };
+    styles.append(button);
+  }
+  updateHighlightStyles();
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'navbar-icon-remove';
@@ -313,7 +346,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     menu.append(choice);
   }
   menu.append(mirrorRow);
-  if (!isNavbarDivider(id)) menu.append(highlightRow);
+  if (!isNavbarDivider(id)) menu.append(highlightRow,styles);
   if (!compact && isNavbarIcon(id)) menu.append(remove);
   navbarIconMenu = menu;
   if (navbar.contains(anchor)) revealNavbar();

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Transparent, always-on-top avatar dictionary using the existing Yomitan index."""
 import html
-from navbar_preferences import NAVBAR_ACTIONS, navbar_layout
+from navbar_preferences import NAVBAR_ACTIONS, highlight_settings, navbar_layout
 from entry_metadata import sources as metadata_sources, MetadataCache
 from concurrent.futures import ThreadPoolExecutor
 from reading_stats import ReadingStats, japanese_characters
@@ -50,6 +50,7 @@ from PySide6.QtGui import QShortcut, QKeySequence
 from entry_fonts import font_choices, normalize_font, normalize_entry_order
 from lookup_layout import layout_settings, pane_views, slot_queries, slot_sizes, slot_views, valid_grid, weights
 import subprocess
+import shutil
 import sqlite3
 import sys
 from uuid import uuid4
@@ -257,6 +258,7 @@ def load_settings():
             'navbar_layout': navbar_layout(data.get('navbar_layout')),
             **layout_settings(data),
             'lookup_ratio': max(.15,min(.85,float(data.get('lookup_ratio',.5)))),
+            'entry_override_theme':bool(data.get('entry_override_theme',False)),
             **{'entry_override_'+part:bool(data.get('entry_override_'+part,False)) for part in ENTRY_COLOR_PARTS},
             **{'entry_color_'+part:data.get('entry_color_'+part,'#ffffff') if re.fullmatch(r'#[0-9a-fA-F]{6}',str(data.get('entry_color_'+part,'#ffffff'))) else '#ffffff' for part in ENTRY_COLOR_PARTS},
             'vertical_entries':bool(data.get('vertical_entries',False)),
@@ -729,6 +731,8 @@ class Bridge(QObject):
         try:
             result = color_preset(CONFIG_DIR, self.owner.settings, action, identifier, before)
             if 'values' in result:
+                if self.owner.themes.has_entry_palette():
+                    result['values']['entry_override_theme'] = True
                 self.owner.settings.update(result['values'])
                 self.owner.save_preferences()
                 self.owner.update_popup_appearance()
@@ -833,6 +837,16 @@ class Bridge(QObject):
     def popup_settings(self):
         self.owner.open_popup_settings()
 
+    @Slot(result=str)
+    def popup_sample(self):
+        # Share the popup's styles without starting a second Qt WebChannel or lookup worker.
+        head = (ROOT / 'popup_page.html').read_text().split('</style>', 1)[0]
+        return head + popup_styles() + """</style></head><body>
+          <div id="popup-background"></div><header><span id="popup-title">Dictionary lookup</span>×</header>
+          <main id="content"><article><small>JMdict</small><h2>読む</h2>
+          <div class="reading">よむ</div><div class="definition">to read<blockquote>本を読む。</blockquote></div>
+          </article></main></body></html>"""
+
     @Slot()
     def collapse_settings(self):
         self.owner.open_collapse_settings()
@@ -846,6 +860,8 @@ class Bridge(QObject):
     @Slot(str, str)
     def popup_preference(self, key, value):
         self.owner.popup_config.update(key, json.loads(value))
+        if key in ('popup_width', 'popup_height') and self.owner.popup_requested and self.owner.hover_popup:
+            self.owner.update_popup_content()
         self.owner.update_popup_appearance()
         self.owner.web.page().runJavaScript('updateLookupViews("setPopupPreferences",' + json.dumps(self.owner.popup_config.values) + ')')
         if key == 'main_collapsed_paths':
@@ -2397,7 +2413,7 @@ class FloatingDictionary(QWidget):
             self._popup_style = None
             markup = (ROOT/'popup_page.html').read_text().replace('/* ENTRY_FONT_JS */', entry_scripts())
             scripts = '\n'.join((ROOT/file).read_text() for file in ('character_links.js', 'word_actions.js', 'theme_editor.js'))
-            styles = '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css'))
+            styles = popup_styles()
             markup = markup.replace('/* CHARACTER_LINKS_JS */', scripts).replace('</style>', styles + '</style>', 1)
             self.hover_popup.setHtml(markup, QUrl.fromLocalFile(str(ROOT)+'/'))
         else:
@@ -2407,7 +2423,8 @@ class FloatingDictionary(QWidget):
         if not self.hover_popup or not getattr(self,'popup_ready',False):return
         values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
         values['background_color']=self.popup_config.values['background_color']
-        values['opacity']=self.popup_config.values['opacity']
+        for key in ('opacity', 'image_dim', 'image_blur'):
+            values[key] = self.popup_config.values[key]
         values.update(background_url=self.background_url(),background_show_popup=self.settings.get('background_show_popup',True),dictionary_image_blur=self.settings.get('dictionary_image_blur',0),dictionary_image_opacity=self.settings.get('dictionary_image_opacity',100),background_mirror_x=self.settings.get('background_mirror_x',False),background_mirror_y=self.settings.get('background_mirror_y',False))
         if self._popup_style != values:
             self._popup_style = values
@@ -2614,6 +2631,7 @@ class FloatingDictionary(QWidget):
                 self.color_dialog.raise_();self.color_dialog.activateWindow();return
             self.color_dialog.reject()
         original_mode=self.settings['text_color_mode']
+        original_palette=self.settings['entry_override_theme']
         original = self.settings['entry_color_'+scope[6:]] if scope.startswith('entry:') else self.settings['custom_text_color'] if scope=='text' else self.settings['avatar_background_color'] if scope=='avatar' else self.settings['panel_color'] if scope == 'dictionary' else self.popup_config.values['background_color']
         opacity_key = {'avatar': 'avatar_background_opacity', 'dictionary': 'panel_darkness'}.get(scope)
         original_opacity = self.settings.get(opacity_key)
@@ -2631,6 +2649,8 @@ class FloatingDictionary(QWidget):
             value = dialog.currentColor().name() if result == QDialog.DialogCode.Accepted else original
             self.preview_color(scope, value, original_opacity if result != QDialog.DialogCode.Accepted else None)
             if scope.startswith('entry:'):
+                self.settings['entry_override_theme'] = original_palette or (
+                    result == QDialog.DialogCode.Accepted and value != original and self.themes.has_entry_palette())
                 self.update_preference('entry_color_'+scope[6:],value)
             elif scope=='text':
                 self.settings['text_color_mode']=original_mode if result!=QDialog.DialogCode.Accepted else 'custom'
@@ -2760,8 +2780,7 @@ class FloatingDictionary(QWidget):
                 layout = copy.deepcopy(previous)
                 layout['icons'][identifier] = {'file': filename, 'action': action.currentData(),
                                                'mirror': editor.auto_sides.isChecked(), 'flipped': icon.get('flipped', False)}
-                if 'highlight' in icon:
-                    layout['icons'][identifier]['highlight'] = icon['highlight']
+                layout['icons'][identifier].update(highlight_settings(icon))
                 self.settings['navbar_layout'] = navbar_layout(layout)
                 try:
                     self.save_preferences()
@@ -2883,6 +2902,21 @@ class FloatingDictionary(QWidget):
             return
         shell = os.environ.get('COMSPEC', 'cmd.exe') if os.name == 'nt' else '/bin/sh'
         arguments = ['/d', '/c', command] if os.name == 'nt' else ['-c', command]
+        # A bare interactive shell has no input in a detached desktop process.
+        # Keep scripts and commands with arguments on the original /bin/sh path.
+        if os.name == 'posix' and re.fullmatch(r'(?:/(?:usr/)?bin/)?(?:bash|sh|zsh|fish|dash|ksh)', command):
+            program = shutil.which(command)
+            if not program:
+                QMessageBox.warning(self, 'Navbar command', 'The selected shell is not installed.')
+                return
+            for terminal, option in [('xdg-terminal-exec', '--'), ('x-terminal-emulator', '-e'),
+                                     ('konsole', '-e'), ('gnome-terminal', '--'), ('xfce4-terminal', '-x'),
+                                     ('kitty', ''), ('alacritty', '-e'), ('foot', ''), ('xterm', '-e')]:
+                executable = shutil.which(terminal)
+                if executable and QProcess.startDetached(executable, [option, program] if option else [program], str(Path.home()))[0]:
+                    return
+            QMessageBox.warning(self, 'Navbar command', 'Could not open a terminal. Enter a terminal command such as konsole -e bash.')
+            return
         started, _ = QProcess.startDetached(shell, arguments, str(Path.home()))
         if not started:
             QMessageBox.warning(self, 'Navbar command', 'Could not start the shell.')
@@ -2903,6 +2937,7 @@ class FloatingDictionary(QWidget):
         if key == 'avatar_reveal_hover':value=bool(value)
         allowed.update(('font_family','lookup_grid','lookup_pane_views','lookup_slot_views','lookup_column_weights','lookup_row_weights'))
         allowed.update(('avatar_fill_pane','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','background_auto_mirror_sides','background_auto_mirror_vertical'))
+        allowed.add('entry_override_theme')
         allowed.update('entry_'+kind+'_'+part for kind in ('color','override') for part in ENTRY_COLOR_PARTS)
         if key.startswith('entry_color_') and not re.fullmatch(r'#[0-9a-fA-F]{6}',str(value)):return
         if key.startswith('entry_override_'):value=bool(value)
@@ -3458,6 +3493,10 @@ class FloatingDictionary(QWidget):
     def remember_closed_view(self, encoded):
         if not self.isVisible() and isinstance(encoded, str):
             self.closed_view = json.loads(encoded)
+
+
+def popup_styles():
+    return '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css'))
 
 
 def entry_scripts():

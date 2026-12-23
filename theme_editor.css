@@ -35,7 +35,8 @@
 #inline-settings .theme-feedback,.theme-help p { color:var(--muted);font-size:13px; }
 #inline-settings .theme-help pre { overflow:auto; }
 #inline-settings .theme-help summary { cursor:pointer;padding:5px 0; }
-#inline-settings .theme-editor button[data-do=apply] { border-color:var(--accent); }
+#inline-settings .theme-editor button[data-do=apply]:enabled { border-color:var(--accent); }
+#inline-settings .theme-actions button:disabled { opacity:.45;cursor:default; }
 #inline-settings .theme-help code { color:var(--text); }
 @media (prefers-reduced-motion:no-preference) {
   #toolbar button:not([draggable=true]), #inline-settings .controls-row button, #inline-settings .settings-section-tabs button {

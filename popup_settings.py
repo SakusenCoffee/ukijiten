@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-DEFAULTS=dict(section_states={},main_collapsed_paths=[],opacity=100,background_color='#141414',enabled=True,scan_delay=60,scan_length=24,scan_hotkey=[],
+DEFAULTS=dict(section_states={},main_collapsed_paths=[],opacity=100,image_dim=82,image_blur=None,background_color='#141414',enabled=True,scan_delay=60,scan_length=24,scan_hotkey=[],
               popup_width=480,popup_height=410,disabled_paths=[],dictionary_order=[],frequency_paths=[],pitch_paths=[],main_frequency_paths=[],main_pitch_paths=[],frequency_order=[],pitch_order=[],main_frequency_order=[],main_pitch_order=[])
 
 class PopupSettings:
@@ -30,6 +30,9 @@ class PopupSettings:
                     mapping={'ctrl':'Control','shift':'Shift','alt':'Alt','meta':'Meta','mouse0':'Mouse0','mouse1':'Mouse1','mouse2':'Mouse2','mouse3':'Mouse3','mouse4':'Mouse4'}
                     saved['scan_hotkey']=[mapping.get(k,k) for k in inputs[0].get('include','').split()]
         self.values={**DEFAULTS,**{k:v for k,v in saved.items() if k in DEFAULTS}}
+        for key, limit in [('image_dim', 100), ('image_blur', 40)]:
+            value = self.values[key]
+            self.values[key] = max(0, min(limit, value)) if type(value) is int else DEFAULTS[key]
         if 'dictionary_order' not in saved:self.values['dictionary_order']=[p for _,_,p,_ in dictionaries]
         if 'disabled_paths' not in saved:self.values['disabled_paths']=[p for _,_,p,enabled in dictionaries if not enabled]
         if 'scan_hotkey' not in saved:self.values['scan_hotkey']=['Shift'] if saved.get('shift_required') else []
@@ -59,7 +62,8 @@ class PopupSettings:
             low,high={'scan_delay':(0,2000),'scan_length':(1,48),'popup_width':(280,1200),'popup_height':(180,1000)}[key]
             self.values[key]=max(low,min(high,int(value)))
         elif key=='section_states' and isinstance(value,dict):self.values[key]={k:v for k,v in value.items() if isinstance(k,str) and isinstance(v,bool)}
-        elif key=='opacity':self.values[key]=max(0,min(100,int(value)))
+        elif key in ('opacity','image_dim'):self.values[key]=max(0,min(100,int(value)))
+        elif key=='image_blur':self.values[key]=None if value is None else max(0,min(40,int(value)))
         elif key=='background_color' and re.fullmatch(r'#[0-9a-fA-F]{6}',str(value)):self.values[key]=value
         elif key=='enabled':self.values[key]=bool(value)
         else:return

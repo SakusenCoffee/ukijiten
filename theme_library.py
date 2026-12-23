@@ -9,8 +9,6 @@ from urllib.parse import urlsplit, unquote
 ROOT = Path(__file__).resolve().parent/'themes'
 THEMES = {'main': 'Main', 'library': 'Tavern',
           'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
-SAMPLES = {'focus': 'Focus rings', 'ink': 'Ink underlines', 'frost': 'Frosted images',
-           'rounded': 'Round controls'}
 MAX_CSS = 1024 * 1024
 VIEWS = ('dictionary', 'popup')
 
@@ -99,6 +97,19 @@ class ThemeLibrary:
             except (ValueError, OSError):
                 pass
 
+    def has_entry_palette(self):
+        current = self.current
+        if current['enabled'] and current['override']:
+            return False
+        for key in VIEWS:
+            view = current.get('views', {}).get(key, current)
+            if 'source' in view:
+                if '--ui-entry-headword' in view['source']:
+                    return True
+            elif view['selected'] != 'main':
+                return True
+        return False
+
     def styles(self):
         values = self.current
         enabled = values['enabled']
@@ -118,7 +129,7 @@ class ThemeLibrary:
             current['views'] = {key: dict(view, source=view_css(view, editing=True))
                                 for key, view in current['views'].items()}
         return {'current': current, 'active': self.active, 'presets': list(self.presets),
-                'themes': THEMES, 'samples': SAMPLES}
+                'themes': THEMES}
 
     def change(self, action, payload):
         presets = self.presets.copy()
@@ -128,10 +139,6 @@ class ThemeLibrary:
         scope = payload.get('scope')
         if action == 'source':
             return {'css': editor_source(name)}
-        if action == 'sample':
-            if name not in SAMPLES:
-                raise ValueError('Unknown CSS sample.')
-            return {'css': (ROOT/'presets'/f'{name}.css').read_text(encoding='utf8')}
         if action in ('save', 'apply'):
             current = validated(payload['values'])
             if current.get('source') == editor_source(current['selected']):

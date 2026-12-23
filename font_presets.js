@@ -1,8 +1,26 @@
 // Entry palettes have no layout, font or image preferences.
+function syncThemeColorControl() {
+  const button = document.querySelector('.entry-theme-colors');
+  if (!button) return;
+  const styles = currentThemeStyles;
+  button.hidden = ![styles.dictionary ?? styles.base,styles.popupBase ?? styles.base]
+    .some(css => css.includes('--ui-entry-headword'));
+  button.setAttribute('aria-pressed',String(!motion.entry_override_theme));
+}
+function setPersonalColors(enabled) {
+  motion.entry_override_theme = enabled;
+  applyEntryFonts(motion);
+  syncThemeColorControl();
+  app.preference('entry_override_theme', JSON.stringify(enabled));
+}
+function usePersonalColorsIfThemed() {
+  if (!motion.entry_override_theme && document.querySelector('.entry-theme-colors:not([hidden])')) setPersonalColors(true);
+}
 function updateColorPresets(data) {
   if (data.values) {
     Object.assign(motion, data.values);
     applyEntryFonts(motion);
+    syncThemeColorControl();
     for (const input of document.querySelectorAll('[data-entry-color]')) {
       const part = input.dataset.entryColor;
       const check = input.parentElement.querySelector('.entry-color-toggle');

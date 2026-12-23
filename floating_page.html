@@ -175,7 +175,8 @@ function showPaneColorOpacity(key, value) {
 }
 function applyColorPreview(scope,color,opacity){
   if(scope.startsWith('entry:')){
-    const part=scope.slice(6);motion['entry_color_'+part]=color;applyEntryFonts(motion);
+    const part=scope.slice(6);motion['entry_color_'+part]=color;
+    applyEntryFonts({...motion,entry_override_theme:true});
     const picker=document.querySelector('[data-entry-color="'+part+'"]');if(picker)picker.value=color;
   } else if(scope==='text'){
     motion.custom_text_color=color;motion.text_color_mode='custom';applyTextContrast(motion.panel_color);
@@ -190,6 +191,7 @@ function applyColorPreview(scope,color,opacity){
     const input=document.querySelector('[data-setting=avatar_background_color] input');if(input)input.value=color||'#000000';
   } else {
     scannerConfig.background_color=color;
+    document.querySelector('.popup-sample')?.refresh();
     const input=document.getElementById('popup-background_color');if(input)input.value=color;
   }
 }
@@ -202,6 +204,8 @@ function applyPreferences(values) {
   applyBackgroundAppearance();
   document.querySelectorAll('.image-picker-control').forEach(group=>updateImagePicker(group,values));
   applyLookupLayout();applyEntryFonts(values);
+  syncThemeColorControl();
+  document.querySelector('.popup-sample')?.refresh();
   for(const key of ['auto_fade','fade_avatar','blur_px','avatar_fill_pane','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','background_auto_mirror_sides','background_auto_mirror_vertical']){
     const input=document.querySelector('[data-setting="'+key+'"] input');if(input)input.checked=!!motion[key];
   }
@@ -349,10 +353,16 @@ function showSettings(values) {
   }
   fontSelect.value=values.font_family||'';
   fontSelect.onchange=()=>{motion.font_family=fontSelect.value;applyEntryFonts(motion);app.preference('font_family',JSON.stringify(fontSelect.value));};
-  const verticalButton=document.createElement('button');verticalButton.type='button';verticalButton.className='entry-writing-mode';verticalButton.textContent='縦書き';verticalButton.title='Vertical text';verticalButton.setAttribute('aria-label','Vertical text');verticalButton.setAttribute('aria-pressed',String(!!values.vertical_entries));
+  const verticalButton=document.createElement('button');verticalButton.type='button';verticalButton.className='entry-writing-mode';verticalButton.textContent='Vertical';verticalButton.title='Vertical text';verticalButton.setAttribute('aria-label','Vertical text');verticalButton.setAttribute('aria-pressed',String(!!values.vertical_entries));
   verticalButton.onclick=()=>{motion[motion.vertical_entries?'entry_order_vertical':'entry_order_horizontal']=[...normalizedEntryOrder(motion.entry_order)];motion.vertical_entries=!motion.vertical_entries;values.vertical_entries=motion.vertical_entries;motion.entry_order=[...normalizedEntryOrder(entryOrderFor(motion))];values.entry_order=motion.entry_order;verticalButton.setAttribute('aria-pressed',String(motion.vertical_entries));refreshColumnGrip();syncEntryRows(orderedEntryParts(motion.entry_order,motion.vertical_entries));applyEntryFonts(motion);app.preference('vertical_entries',JSON.stringify(motion.vertical_entries));};
   const colorControls=createColorPresetControls();
-  colorControls.prepend(verticalButton);
+  const themeColors=document.createElement('button');
+  themeColors.type='button';
+  themeColors.className='entry-theme-colors';
+  themeColors.textContent='Theme colors';
+  themeColors.title='Use the Dictionary and Lookup popup palettes instead of saved entry colors';
+  themeColors.onclick=()=>setPersonalColors(!motion.entry_override_theme);
+  colorControls.prepend(verticalButton,themeColors);
   fontRow.append(fontLabel,fontSelect,colorControls);area.append(fontRow);
   for(const [key,title] of [['font_headword','Headword'],['font_reading','Reading'],['font_definition','Definition'],['font_example','Example sentence'],['font_frequency','Frequency'],['font_pitch','Pitch accent']]){
     const row=document.createElement('div');row.className='settings-row';row.dataset.setting=key;
@@ -362,8 +372,8 @@ function showSettings(values) {
     const part=key.slice(5),picker=document.createElement('input'),enabled=document.createElement('input');
     enabled.type='checkbox';enabled.className='entry-color-toggle';enabled.checked=!!values['entry_override_'+part];enabled.setAttribute('aria-label','Override '+title.toLowerCase()+' color');
     picker.type='color';picker.dataset.entryColor=part;picker.value=values['entry_color_'+part]||'#ffffff';picker.disabled=!enabled.checked;picker.setAttribute('aria-label',title+' color');connectColorPicker(picker,'entry:'+part);
-    enabled.oninput=()=>{motion['entry_override_'+part]=enabled.checked;picker.disabled=!enabled.checked;applyEntryFonts(motion);app.preference('entry_override_'+part,JSON.stringify(enabled.checked));};
-    picker.oninput=()=>{motion['entry_color_'+part]=picker.value;applyEntryFonts(motion);app.preference('entry_color_'+part,JSON.stringify(picker.value));};
+    enabled.oninput=()=>{usePersonalColorsIfThemed();motion['entry_override_'+part]=enabled.checked;picker.disabled=!enabled.checked;applyEntryFonts(motion);app.preference('entry_override_'+part,JSON.stringify(enabled.checked));};
+    picker.oninput=()=>{usePersonalColorsIfThemed();motion['entry_color_'+part]=picker.value;applyEntryFonts(motion);app.preference('entry_color_'+part,JSON.stringify(picker.value));};
     row.append(text,enabled,picker,input);area.append(row);
   }
   const image = document.createElement('button'); image.textContent = 'Choose image…';
@@ -596,7 +606,7 @@ function showSettings(values) {
   function syncEntryRows(next){for(const part of next)fontControls.append(fontControls.querySelector('[data-setting=font_'+part+']'));}
   syncEntryRows(order);
   for(const row of fontControls.querySelectorAll('.settings-row')){
-    const grip=document.createElement('span');grip.className='entry-order-grip';grip.textContent='⠿';grip.draggable=true;grip.title='Drag to reorder';row.firstElementChild.prepend(grip);
+    const grip=document.createElement('span');grip.className='entry-order-grip';grip.setAttribute('aria-hidden','true');grip.draggable=true;grip.title='Drag to reorder';row.firstElementChild.prepend(grip);
     grip.ondragstart=event=>{draggedRow=row;event.dataTransfer.setData('text/plain',row.dataset.setting);event.dataTransfer.effectAllowed='move';row.classList.add('entry-order-dragging');};
     grip.ondragend=()=>{row.classList.remove('entry-order-dragging');draggedRow=null;app.preference('entry_order',JSON.stringify(normalizedEntryOrder(motion.entry_order)));};
     row.ondragover=event=>{if(!draggedRow||row===draggedRow)return;event.preventDefault();const after=event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2;const current=[...fontControls.querySelectorAll('.settings-row')].map(item=>item.dataset.setting.slice(5));motion.entry_order=moveEntryPart(current,draggedRow.dataset.setting.slice(5),row.dataset.setting.slice(5),after,!!motion.vertical_entries);syncEntryRows(motion.entry_order);values.entry_order=motion.entry_order;const orderKey=motion.vertical_entries?'entry_order_vertical':'entry_order_horizontal';motion[orderKey]=[...motion.entry_order];values[orderKey]=[...motion.entry_order];applyEntryOrder(motion);};
@@ -631,6 +641,7 @@ function showSettings(values) {
   const finishEntryDrag=event=>{if(!entryDrag||event.pointerId!==entryDrag.id)return;const drag=entryDrag;entryDrag=null;if(example.hasPointerCapture(event.pointerId))example.releasePointerCapture(event.pointerId);if(drag.moved)app.preference(drag.key,JSON.stringify(motion[drag.key]));};
   example.addEventListener('pointerup',finishEntryDrag);example.addEventListener('pointercancel',finishEntryDrag);
   layout.append(fontControls,example);fontSection.append(layout);
+  syncThemeColorControl();
   appendThemeSettings(area);
   for(const section of [...area.querySelectorAll(':scope > .settings-section')])previewSettingsSection(section);
   const sectionTabs=document.createElement('nav');

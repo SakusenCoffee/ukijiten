@@ -9,7 +9,7 @@ html :is(#toolbar, #inline-settings, .searchbar, .recording-menu, #content, head
 html :is(#toolbar,.searchbar,header,.recording-menu) button,
 html #inline-settings button:not(:where(
   :disabled, .settings-preview-heading, .settings-section-divider, .settings-collapse-space,
-  .settings-section-tabs *, .capture-quick-controls *, .stats-collapse-rail, .stats-collapse-button,
+  .settings-section-tabs *, .capture-section-toggle, .capture-quick-controls *, .stats-collapse-rail, .stats-collapse-button,
   .game-chart-bars *, .game-word-edit, .game-hero-cover-button, .stats-heatmap *, .stats-legend *,
   .entry-column-height, [data-font-preset], .navbar-edit-label, .navbar-icon-dot, .navbar-icon-add,
   .stats-spark *, .stats-jump *, .stats-mini-chart *, .stats-section-toggle, .stats-cpm-plot *
@@ -93,7 +93,7 @@ html #inline-settings input[type=checkbox]:checked:not(:disabled) { background:v
 html #inline-settings input[type=checkbox]:checked:not(:disabled)::after { background:var(--ui-on); }
 html #inline-settings input[type=range] { accent-color:var(--ui-active); }
 html .searchbar:focus-within { border-bottom-color:var(--ui-focus); }
-html .dictionary > summary h2 { color:var(--ui-focus); }
+
 html ::selection { color:var(--ui-on); background:var(--ui-mark); }
 html #inline-settings button:is(.settings-section-divider,.settings-collapse-space,.stats-collapse-rail,.stats-heat-cell,.stats-heatmap-day),
 html #inline-settings :is(.stats-heatmap,.stats-legend) button { box-shadow:none; }
@@ -134,7 +134,7 @@ html #inline-settings .capture-quick-controls button:not(:disabled) { color:var(
 html #inline-settings .capture-quick-controls button:not(:disabled):is(:hover,:focus-visible) { color:var(--ui-focus); }
 /* Keep compound controls, fields and sliders on the same palette. */
 html #inline-settings :is(.settings-fade-panes,.settings-fade-top>.settings-row,.settings-transition-controls>.settings-row,.settings-image-rotation>.settings-row,
-  .settings-image-mirrors,.settings-text-color,.settings-color-controls,.settings-font-grid>.settings-row,
+  .settings-image-mirrors,.settings-text-color,.settings-color-controls,
   .settings-image-actions>.settings-row,.pane-corner-controls,.settings-reveal) {
   border-color:var(--ui-stroke);
   color:var(--ui-fg);
@@ -172,6 +172,79 @@ html .navbar-icon-menu {
 }
 html .navbar-icon-menu :is(button,select) { color:inherit; }
 html .navbar-icon-menu select { background:var(--ui-slot); }
-html .navbar-icon-menu button:is([aria-pressed=true],:hover,:focus-visible) {
+html .navbar-icon-menu button:is([aria-pressed=true],:hover,:focus-visible),
+html .navbar-icon-menu .navbar-icon-actions button:is([aria-pressed=true],:hover,:focus-visible) {
   background:var(--ui-selected);color:var(--ui-on);outline-color:var(--ui-stroke);
 }
+
+/* Section headings use the contrast of the surface they sit on. */
+html #inline-settings :is(.stats-card,.stats-surface,.translation-card) { color-scheme:var(--ui-scheme,dark); }
+html #inline-settings :is(h2,h3,h4):not(.entry *, .settings-font-example *),
+html #inline-settings :is(.settings-preview-heading,.settings-section-tabs button,
+  .settings-section > summary,.metadata-selector > summary,.theme-editor summary,.audio-mapping summary,
+  .capture-section-toggle,#reading-stats button.stats-section-toggle,.stats-source-name,.translation-editor-heading > span,
+  .game-breakdown > summary,.mokuro-provider > summary,
+  #capture-mining-history > summary,#kanji-grid-options > summary,.stats-card > span),
+html .dictionary > summary h2, html #popup-title, html #content article > small {
+  color:var(--ui-heading) !important;
+  font-family:var(--ui-heading-font) !important;
+  font-weight:700;
+  text-shadow:0 1px 2px light-dark(#fff4,#0007);
+}
+html #inline-settings :is(.settings-section-tabs button,button.settings-preview-heading,.metadata-selector > summary):hover {
+  text-decoration:underline;
+  text-underline-offset:.25em;
+}
+html #inline-settings .settings-font-grid {
+  background:var(--ui-paper,var(--ui-panel));color:var(--ui-fg);
+  border-color:var(--ui-stroke);border-radius:var(--ui-card-corner);--line:color-mix(in srgb,var(--ui-stroke) 65%,transparent);
+}
+html #inline-settings .entry-order-grip { color:var(--ui-quiet); }
+html #inline-settings .settings-font-grid .settings-row:hover { background:color-mix(in srgb,var(--ui-active) 9%,transparent); }
+
+.dictionary > summary::before { color:var(--ui-heading); }
+.dictionary .entry, #content article { border-color:color-mix(in srgb,var(--ui-heading) 35%,transparent); }
+.dictionary > .dictionary-collapse-rail::after {
+  background:linear-gradient(transparent,color-mix(in srgb,var(--ui-heading) 60%,transparent) 24px,
+    color-mix(in srgb,var(--ui-heading) 60%,transparent) calc(100% - 24px),transparent);
+}
+.dictionary > .dictionary-collapse-rail:is(:hover,:focus-visible)::after {
+  background:var(--ui-heading);box-shadow:0 0 4px var(--ui-heading);
+}
+/* Entry colors are independent of button fills and of the saved font sizes. */
+.entry, #content article {
+  --entry-color-headword:var(--personal-headword,var(--ui-entry-headword));
+  --entry-color-reading:var(--personal-reading,var(--ui-entry-reading));
+  --entry-color-definition:var(--personal-definition,var(--ui-entry-definition));
+  --entry-color-example:var(--personal-example,var(--ui-entry-example));
+  --entry-color-frequency:var(--personal-frequency,var(--ui-entry-frequency));
+  --entry-color-pitch:var(--personal-pitch,var(--ui-entry-pitch));
+}
+:is(.entry,#content article) .pitch-badge { background:var(--ui-selected);color:var(--ui-on); }
+:is(.entry,#content article) .frequency-value {
+  background:color-mix(in srgb,currentColor 7%,transparent);
+  border-color:color-mix(in srgb,currentColor 35%,transparent);
+}
+:is(.entry,#content article) .definition a { color:var(--entry-color-reading); }
+
+/* Search history shares the dictionary palette, even inside a split pane. */
+.search-history-popup {
+  --history-line:color-mix(in srgb,var(--ui-heading) 36%,transparent);
+  border-color:var(--history-line);
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ui-heading) 4%,transparent));
+}
+.search-history-header {
+  border-color:var(--history-line);
+  background:linear-gradient(0deg,color-mix(in srgb,var(--ui-heading) 9%,transparent),transparent);
+}
+.search-history-header .search-history-sort,.search-history-term-label {
+  color:var(--ui-heading);font-family:var(--ui-heading-font);font-weight:700;
+}
+.search-history-headword { color:var(--ui-entry-headword); }
+.search-history-term,.search-history-list p { color:var(--ui-entry-reading); }
+.search-history-list { scrollbar-color:var(--ui-stroke) transparent; }
+.search-history-popup button:is(:hover,:focus-visible) {
+  background:var(--ui-control);color:var(--ui-fg);box-shadow:var(--ui-relief);border-radius:var(--ui-corner);
+}
+.search-history-entry:is(:hover,:focus-visible) span { color:inherit; }
+.search-history-popup button:focus-visible { outline:2px solid var(--ui-active);outline-offset:-2px; }

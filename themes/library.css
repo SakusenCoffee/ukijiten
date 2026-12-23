@@ -1,8 +1,17 @@
 /* Tavern. Oxblood leather, brass edging, and dark green cloth. */
 :root {
+  --navbar-default-highlight:border;
   --ui-group:linear-gradient(165deg,#3b2920ec,#261913e8);
   --ui-thumb:linear-gradient(#ffe9ba,#b98548);
   --ui-thumb-on:linear-gradient(#583424,#281810);
+  --ui-heading-font:Georgia,"Noto Serif",serif;
+  --ui-heading:light-dark(#733316,#ffd598);
+  --ui-entry-headword:light-dark(#713618,#ffdb91);
+  --ui-entry-reading:light-dark(#8e3a31,#f3b6a4);
+  --ui-entry-frequency:light-dark(#20564b,#a6decb);
+  --ui-entry-pitch:light-dark(#825017,#f3c585);
+  --ui-entry-definition:light-dark(#40271b,#ffead0);
+  --ui-entry-example:light-dark(#684b2a,#e3c194);
   --ui-panel:#261c18;
   --ui-fg:#ffeac6;
   --ui-quiet:#d1b392;
@@ -49,9 +58,27 @@ html :is(#toolbar,#inline-settings) button.navbar-custom-icon {
   --ui-control:linear-gradient(160deg,hsl(var(--navbar-icon-hue,180) 36% 32%),
                hsl(var(--navbar-icon-hue,180) 38% 20%) 70%,hsl(var(--navbar-icon-hue,180) 35% 13%));
 }
-html #inline-settings .settings-preview-group > h3.settings-preview-heading,
-html #inline-settings .settings-preview-group > button.settings-preview-heading {
-  color:#ffd598 !important; text-shadow:0 1px 3px #1b0c05; font-family:Georgia, "Noto Serif", serif;
-}
 html #inline-settings .stats-card strong { color:#fbd596; }
 html .toolbar-divider { background:linear-gradient(transparent,#d9ae73,transparent); }
+
+/* A brass rule with a small diamond set into the existing divider. */
+.dictionary .entry, #content article {
+  --brass-rule:linear-gradient(90deg,transparent,#ad7f46aa 15%,#edc180 46%,transparent 49% 51%,#edc180 54%,#ad7f46aa 85%,transparent);
+  border-color:transparent !important;
+  background:
+    conic-gradient(from 135deg at top, #f2ca85 90deg,transparent 0) center 0/6px 3px no-repeat,
+    conic-gradient(from -45deg at bottom,#cd9149 90deg,transparent 0) center 3px/6px 3px no-repeat,
+    var(--brass-rule) center 2px/100% 1px no-repeat;
+}
+#content article { background-position:center bottom 3px,center bottom,center bottom 2px; }
+.dictionary > button.dictionary-collapse-rail::after {
+  background:linear-gradient(#ffe3a4,#c18b4d 24px,#895530 72%,#e0ad65 98%,transparent);
+  box-shadow:1px 0 #311809,-1px 0 #f0bb6a33;
+}
+.dictionary > .dictionary-collapse-rail {
+  --rail-marker:"";--rail-marker-color:#e9bd79;--rail-marker-edge:#704328;
+}
+.search-history-popup {
+  border-image:linear-gradient(transparent,#dba65f 32px,#976438 88%,transparent) 1;
+}
+.search-history-header { border-image:linear-gradient(90deg,transparent,#dba65f,transparent) 1; }
