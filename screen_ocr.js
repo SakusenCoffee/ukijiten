@@ -42,21 +42,31 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   activity.className = 'capture-live-indicators';
   const quickCapture = document.createElement('div');
   quickCapture.className = 'capture-quick-controls';
-  quickCapture.append('Capture');
+  quickCapture.append('OCR');
   button(quickCapture, 'capture-quick-toggle', '▶', () => {
     const action = screenOcrState.state === 'running' ? 'capture-pause' : 'capture-start';
     document.getElementById(action).click();
   });
   button(quickCapture, 'capture-quick-stop', '×', () => document.getElementById('capture-stop').click());
   activity.append(quickCapture);
-  for (const [id, label] of [['overlay', 'Overlay'], ['stats', 'Reading stats']]) {
-    const badge = document.createElement('span');
-    badge.className = 'capture-live-indicator';
-    badge.id = `capture-${id}-activity`;
-    badge.setAttribute('role', 'status');
-    badge.append(label, document.createElement('strong'));
-    activity.append(badge);
-  }
+  const quickStats = document.createElement('div');
+  quickStats.className = 'capture-quick-controls';
+  quickStats.append('Stats');
+  button(quickStats, 'capture-quick-stats', '❚❚', () => document.getElementById('capture-toggle-stats').click());
+  const statsStatus = document.createElement('span');
+  statsStatus.className = 'capture-live-indicator';
+  statsStatus.id = 'capture-stats-activity';
+  statsStatus.setAttribute('role', 'status');
+  statsStatus.append(document.createElement('strong'));
+  quickStats.append(statsStatus);
+  activity.append(quickStats);
+
+  const overlayStatus = document.createElement('span');
+  overlayStatus.className = 'capture-live-indicator';
+  overlayStatus.id = 'capture-overlay-activity';
+  overlayStatus.setAttribute('role', 'status');
+  overlayStatus.append('Overlay', document.createElement('strong'));
+  activity.append(overlayStatus);
   const title = document.createElement('h2');
   title.textContent = 'OCR Capture';
 
@@ -891,6 +901,12 @@ function updateScreenOcr(state) {
   statsToggle.textContent = state.stats_paused ? 'Resume stat collection' : 'Pause stat collection';
   statsToggle.setAttribute('aria-pressed', String(state.stats_paused));
   statsToggle.disabled = state.selecting || state.picking_window;
+  const quickStats = document.getElementById('capture-quick-stats');
+  quickStats.textContent = state.stats_paused ? '▶' : '❚❚';
+  quickStats.title = statsToggle.textContent;
+  quickStats.setAttribute('aria-label', quickStats.title);
+  quickStats.disabled = statsToggle.disabled;
+
   const match = document.getElementById('capture-match-window');
   match.hidden = !obs || !shared || !state.settings.overlay || !state.can_pick_window;
   match.disabled = !available;

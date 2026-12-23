@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, QProcess, QTimer, QUrl, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 
-from manga_browser import BROWSERS, MangaBrowser, browser_path
+from manga_browser import BROWSERS, MangaBrowser
 from desktop_support import native_capture_python
 from image_ocr import ImageOcr
 
@@ -87,6 +87,10 @@ class MangaOcr(QObject):
         self.tab = ''
         self.enabled = False
         self.status = ''
+        application = QGuiApplication.instance()
+        if isinstance(application, QGuiApplication):
+            application.screenAdded.connect(self.changed)
+            application.screenRemoved.connect(self.changed)
 
     def reset_tab(self):
         self.desktop_lines = {}
@@ -110,11 +114,13 @@ class MangaOcr(QObject):
         return self.settings['source'] in ('window', 'desktop')
 
     def payload(self):
+        screens = QGuiApplication.screens() if isinstance(QGuiApplication.instance(), QGuiApplication) else []
+        monitors = [
+            {'id': screen.name(), 'label': screen.model().strip() or screen.manufacturer().strip() or screen.name()}
+            for screen in screens if screen.name()
+        ]
         return {'settings': self.settings, 'browser_state': self.source_state,
-                   'monitors': [s.name() for s in QGuiApplication.screens()] if isinstance(QGuiApplication.instance(), QGuiApplication) else [],
-                   'browsers': [{'id': key, 'label': label, 'installed': bool(browser_path(key))}
-                                for key, (label, _) in BROWSERS.items()],
-                   'tabs': self.tabs, 'tab': self.tab, 'enabled': self.enabled,
+                   'monitors': monitors, 'enabled': self.enabled,
                    'busy': bool(self.job or self.image_request or self.worker_stopping), 'status': self.status,
                    'overlay_status': self.overlay.status if self.overlay else '',
                    'local_overlay': bool(self.overlay and self.overlay.mining.local_overlay),
@@ -148,8 +154,15 @@ class MangaOcr(QObject):
         self.changed.emit()
 
     def save_option(self, key, value, persist=True):
-        if key == 'source' and value in ('desktop', 'window', 'browser', 'url'):
-            pass
+        changes = {}
+        if key == 'source' and isinstance(value, str):
+            if value.startswith('display:') and 8 < len(value) <= 208:
+                changes['monitor'] = value.removeprefix('display:')
+                value = 'desktop'
+            if value == 'browser' and not persist:
+                value = 'window'
+            if value not in ('desktop', 'window', 'url'):
+                return
         elif key == 'monitor' and isinstance(value, str) and 0 < len(value) <= 200:
             pass
         elif key == 'browser' and isinstance(value, str) and value in BROWSERS:
@@ -168,12 +181,14 @@ class MangaOcr(QObject):
             pass
         else:
             return
-        self.settings[key] = value
+        changes[key] = value
+        settings = self.settings | changes
         if persist:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             temp = self.path.with_suffix('.tmp')
-            temp.write_text(json.dumps(self.settings), encoding='utf-8')
+            temp.write_text(json.dumps(settings), encoding='utf-8')
             temp.replace(self.path)
+        self.settings.update(changes)
 
     def command(self, request):
         action = request.get('action')
@@ -183,22 +198,12 @@ class MangaOcr(QObject):
             return
         if action == 'scan_url' and self.settings['source'] == 'url':
             self.scan_url(request.get('url'))
-        elif action == 'open':
+        elif action == 'open' and self.shared:
             self.status = ''
-            if self.shared:
-                self.share_window()
-            else:
-                self.browser.start(self.settings['browser'])
-        elif action == 'close':
+            self.share_window()
+        elif action == 'close' and self.shared:
             self.status = ''
-            if self.shared:
-                self.stop_window()
-            else:
-                self.browser.stop()
-        elif action == 'tab':
-            tab = request.get('tab')
-            if any(item['id'] == tab for item in self.tabs):
-                self.select_tab(tab)
+            self.stop_window()
         elif action == 'areas_preview' and self.window_state == 'ready':
             self.window.write(b'{"action":"preview"}\n')
         elif action == 'align_overlay' and self.overlay:

@@ -14,6 +14,7 @@
 .capture-live-indicator::before { content:'';width:6px;height:6px;flex:none;border-radius:50%;background:var(--indicator); }
 .capture-live-indicator strong { color:var(--indicator);font-weight:600; }
 .capture-live-indicator strong:empty { display:none; }
+#capture-stats-activity:has(strong:empty) { display:none; }
 .capture-live-indicator[data-tone=active] { --indicator:var(--stats-accent); }
 .capture-live-indicator[data-tone=waiting] { --indicator:#ebc39e; }
 .capture-dashboard { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start;margin-bottom:20px; }

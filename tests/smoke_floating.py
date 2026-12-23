@@ -1153,9 +1153,12 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("document.getElementById('capture-vision').hidden"))
         toggle = "document.getElementById('capture-toggle-stats')"
         assert js(toggle+'.textContent') == 'Pause stat collection'
-        js(toggle+'.click()')
+        quick_stats = "document.getElementById('capture-quick-stats')"
+        assert js(quick_stats+'.textContent') == '❚❚'
+        js(quick_stats+'.click()')
         wait_until(lambda:ocr.stats_paused and js(toggle+'.textContent')=='Resume stat collection')
         assert json.loads(ocr.config.read_text())['pause_stats']
+        assert js(quick_stats+'.textContent') == '▶'
         with patch.object(window.stats_store,'record_game_ocr') as record:
             ocr.state = 'running'
             ocr.reset_reading()
@@ -1198,12 +1201,24 @@ with tempfile.TemporaryDirectory() as directory:
         window.screen_ocr.paused = False
         window.screen_ocr.notify()
         wait_until(lambda:js("!document.querySelector('#manga-ocr [data-action=open]').disabled"))
-        assert js("!document.querySelector('#manga-ocr [data-monitors]').hidden")
+        assert js("document.querySelector('#manga-ocr [data-key=source]').value==='display:all'")
+        manga_payload = window.manga_ocr.payload
+        with patch.object(window.manga_ocr, 'payload') as payload:
+            payload.side_effect = lambda: manga_payload() | {'monitors': [
+                {'id':'HDMI-A-1','label':'Living Room TV'}, {'id':'DP-1','label':'Studio Monitor'}]}
+            window.manga_ocr.changed.emit()
+            wait_until(lambda:js("!!document.querySelector('#manga-ocr option[value=\"display:HDMI-A-1\"]')"))
+            assert js("Array.from(document.querySelector('#manga-ocr [data-key=source]').options).map(o=>o.textContent).join('|')") == (
+                'Living Room TV|Studio Monitor|All displays|Existing browser window|Image link or clipboard')
+            js('''document.querySelector('#manga-ocr [data-key=source]').value='display:DP-1';
+                document.querySelector('#manga-ocr [data-key=source]').onchange()''')
+            wait_until(lambda:window.manga_ocr.settings['monitor']=='DP-1')
+            assert window.manga_ocr.settings['source']=='desktop'
+
         assert js("document.querySelector('#manga-ocr [data-action=areas_preview]').hidden")
         js("""(()=>{const source=document.querySelector('#manga-ocr [data-key=source]');
             source.value='window';source.onchange()})()""")
         wait_until(lambda:js("!document.querySelector('#manga-ocr [data-action=areas_preview]').hidden"))
-        assert js("document.querySelector('#manga-ocr [data-monitors]').hidden")
         window.manga_ocr.enabled = True
         window.manga_ocr.window_state = 'ready'
         window.manga_ocr.changed.emit()

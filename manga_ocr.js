@@ -5,12 +5,9 @@ function createMangaOcr(state) {
   page.innerHTML = `
       <section class="stats-surface manga-ocr-controls">
         <div class="manga-ocr-row">
-          <label>Source <select data-key="source"><option value="desktop">Entire screen</option><option value="window">Existing browser window</option><option value="url">Image link or clipboard</option><option value="browser">Dedicated reading window</option></select></label>
-          <label data-monitors>Display <select data-key="monitor"></select></label>
-          <label data-browser-only>Browser <select data-key="browser"></select></label>
+          <label>Source <select data-key="source"></select></label>
           <button type="button" data-action="open">Share browser window…</button>
           <button type="button" data-action="close" hidden>Stop sharing</button>
-          <label data-browser-only>Tab <select data-tab aria-label="Manga tab"></select></label>
         </div>
         <form class="manga-ocr-row" data-image-only hidden>
           <label>Image address <input type="url" data-image-url required placeholder="https://"></label>
@@ -21,9 +18,7 @@ function createMangaOcr(state) {
           <label><input type="checkbox" data-enabled> Screen OCR</label>
           <button type="button" data-action="scan">Scan now</button>
           <button type="button" data-action="areas_preview" data-window-only>Draw scan areas…</button>
-          <label data-browser-only>Scan <select data-key="mode"><option value="image">Largest visible image</option><option value="area">Visible tab area</option></select></label>
           <label><input type="checkbox" data-key="auto"> Auto scan</label>
-          <label data-browser-only><input type="checkbox" data-key="overlay"> Show text on page</label>
         </div>
         <div class="manga-ocr-row">
           <label data-window-only><input type="checkbox" data-key="yomitan"> <span data-overlay-title>Yomitan overlay</span></label>
@@ -57,8 +52,7 @@ function createMangaOcr(state) {
     event.preventDefault();
     send('scan_url', {url: field('[data-image-url]').value});
   };
-  const browser = field('[data-key=browser]');
-  const tab = field('[data-tab]');
+  const source = field('[data-key=source]');
   const enabled = field('[data-enabled]');
   const bind = field('[data-bind]');
   const output = field('.manga-ocr-output');
@@ -69,15 +63,6 @@ function createMangaOcr(state) {
   const lookup = field('[data-lookup]');
   let current, recording = false, selected = '', resultId, requestedResult;
 
-  for (const entry of state.browsers) {
-    const option = new Option(entry.installed ? entry.label : entry.label + ' (unavailable)', entry.id);
-    option.disabled = !entry.installed;
-    browser.add(option);
-  }
-  if (!state.browsers.some(entry => entry.id === state.settings.browser && entry.installed)) {
-    const available = state.browsers.find(entry => entry.installed);
-    if (available) settings('browser', available.id);
-  }
   for (const control of page.querySelectorAll('[data-key]')) {
     control.onchange = () => settings(control.dataset.key, control.type === 'checkbox' ? control.checked : control.value);
   }
@@ -87,7 +72,6 @@ function createMangaOcr(state) {
     send(action.dataset.action);
   };
   field('[data-yomitan-options]').onclick = () => app.screen_ocr_action('yomitan');
-  tab.onchange = () => send('tab', {tab: tab.value});
   enabled.onchange = () => send('enable', {value: enabled.checked});
   bind.onclick = () => {
     recording = !recording;
@@ -245,7 +229,7 @@ function createMangaOcr(state) {
 
   page.update = next => {
     current = next;
-    for (const control of page.querySelectorAll('[data-key]')) {
+    for (const control of page.querySelectorAll('[data-key]:not([data-key=source])')) {
       const value = next.settings[control.dataset.key];
       if (control.type === 'checkbox') control.checked = value;
       else control.value = value;
@@ -254,43 +238,42 @@ function createMangaOcr(state) {
     const closed = next.browser_state === 'closed';
     const desktop = next.settings.source === 'desktop';
     const sharedWindow = desktop || next.settings.source === 'window';
-    field('[data-monitors]').hidden = !desktop;
-    const monitor = field('[data-key=monitor]');
     const monitors = next.monitors || [];
-    if (monitor.dataset.list !== JSON.stringify(monitors)) {
-      monitor.dataset.list = JSON.stringify(monitors);
-      monitor.replaceChildren(new Option('All displays','all'), ...monitors.map(name => new Option(name, name)));
+    const selectedSource = desktop ? 'display:' + next.settings.monitor : next.settings.source;
+    const disconnected = desktop && next.settings.monitor !== 'all' &&
+      !monitors.some(display => display.id === next.settings.monitor);
+    const sourceList = JSON.stringify([monitors, disconnected ? selectedSource : '']);
+    if (source.dataset.list !== sourceList) {
+      source.dataset.list = sourceList;
+      const counts = new Map();
+      for (const {label} of monitors) counts.set(label, (counts.get(label) || 0) + 1);
+      const displays = monitors.map(({id, label}) =>
+        new Option(counts.get(label) > 1 ? `${label} (${id})` : label, 'display:' + id));
+      if (disconnected) {
+        const option = new Option(next.settings.monitor + ' (disconnected)', selectedSource);
+        option.disabled = true;
+        displays.push(option);
+      }
+      source.replaceChildren(...displays, new Option('All displays', 'display:all'),
+        new Option('Existing browser window', 'window'), new Option('Image link or clipboard', 'url'));
     }
-    monitor.value = next.settings.monitor;
-    monitor.disabled = !closed;
+    source.value = selectedSource;
     const overlayControl = field('[data-key=yomitan], [data-key=desktop_overlay]');
     overlayControl.dataset.key = desktop ? 'desktop_overlay' : 'yomitan';
     overlayControl.checked = Boolean(next.settings[overlayControl.dataset.key]);
     const imageSource = next.settings.source === 'url';
-    for (const control of page.querySelectorAll('[data-browser-only]')) control.hidden = sharedWindow || imageSource;
     for (const control of page.querySelectorAll('[data-window-only]')) control.hidden = !sharedWindow;
     for (const control of page.querySelectorAll('[data-live-only]')) control.hidden = imageSource;
     field('[data-image-only]').hidden = !imageSource;
     const blocked = captureLocks.game;
     field('[data-scan-url]').disabled = field('[data-action=scan_clipboard]').disabled = next.busy || blocked;
-    field('[data-key=source]').disabled = !closed || next.busy;
-    browser.disabled = !closed;
-    field('[data-action=open]').textContent = desktop ? 'Share screen…' : sharedWindow ? 'Share browser window…' : 'Open reading window';
+    source.disabled = !closed || next.busy;
+    field('[data-action=open]').textContent = desktop ? 'Share screen…' : 'Share browser window…';
     field('[data-action=open]').hidden = !closed || imageSource;
-    field('[data-action=open]').disabled = blocked || (desktop && !monitor.value) || (!sharedWindow && !next.browsers.some(entry => entry.installed));
-    field('[data-action=close]').textContent = sharedWindow ? 'Stop sharing' : 'Close reading window';
+    field('[data-action=open]').disabled = blocked || disconnected;
     field('[data-action=close]').hidden = closed;
     field('[data-action=close]').disabled = next.browser_state === 'closing';
-    const fingerprint = JSON.stringify(next.tabs);
-    if (tab.dataset.tabs !== fingerprint) {
-      tab.dataset.tabs = fingerprint;
-      tab.replaceChildren(new Option('Select a tab', ''),
-        ...next.tabs.map(item => new Option(item.title || item.url, item.id)));
-      tab.options[0].disabled = true;
-    }
-    tab.value = next.tab;
-    tab.disabled = !ready || !next.tabs.length;
-    enabled.disabled = blocked || !ready || (!sharedWindow && !next.tab);
+    enabled.disabled = blocked || !ready;
     enabled.checked = next.enabled;
     field('[data-action=areas_preview]').hidden = desktop || !sharedWindow;
     field('[data-action=areas_preview]').disabled = blocked || !ready;
@@ -306,7 +289,7 @@ function createMangaOcr(state) {
     field('[data-overlay-status]').textContent = next.overlay_status || '';
     if (!recording) bind.textContent = mangaShortcutLabel(next.settings.hotkey);
     field('[data-status]').textContent = blocked ? 'Stop Game OCR before starting Screen OCR.' : next.status ||
-      ({opening: desktop ? 'Share the selected displays…' : sharedWindow ? 'Choose your browser window…' : 'Opening reading window…', closing: 'Stopping…'})[next.browser_state] || '';
+      ({opening: desktop ? 'Share the selected displays…' : 'Choose your browser window…', closing: 'Stopping…'})[next.browser_state] || '';
     if (!next.result_id) page.setResult(null);
     if (next.result_id !== requestedResult) {
       requestedResult = next.result_id;

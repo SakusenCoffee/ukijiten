@@ -7,15 +7,14 @@
 | Read an area of an X11 desktop | Game → desktop capture | GStreamer with `ximagesrc` and a compositor for transparent overlays |
 | Read an area of a Wayland monitor | Game → screen share | A working ScreenCast portal, PipeWire and GStreamer with `pipewiresrc` |
 | Capture a running game through OBS | Game → OBS | OBS WebSocket server on the same computer |
-| Read one or all displays | Screen → Entire screen | X11 capture or a Wayland ScreenCast portal with monitor sharing |
+| Read one or all displays | Screen → display name or All displays | X11 capture or a Wayland ScreenCast portal with monitor sharing |
 | Read an existing browser session | Screen → Existing browser window | Window sharing through the ScreenCast portal, PipeWire and GStreamer |
-| Choose a specific browser tab | Screen → Dedicated reading window | Brave or Firefox executable available on the system path |
 | Read a complete page from its image URL | Screen → Image link or clipboard | An accessible HTTP or HTTPS image |
 | Paste or drop an image | Dictionary search | Tesseract and Japanese horizontal and vertical language data |
 
 ### Scan without recording reading stats
 
-Under **Game**, choose **Pause stat collection** before or during capture. OCR, the lookup overlay and **Scanned text** still work. Ukijiten stops adding characters, reading time and lines to reading history for both OBS and desktop capture. This choice stays in effect across restarts. Choose **Resume stat collection** to count new text again. Scans from the paused period stay excluded.
+Use the play/pause button next to **Stats**, or choose **Pause stat collection** under **Game**, before or during capture. OCR, the lookup overlay and **Scanned text** still work. Ukijiten stops adding characters, reading time and lines to reading history for both OBS and desktop capture. This choice stays in effect across restarts. Choose **Resume stat collection** to count new text again. Scans from the paused period stay excluded.
 
 ### Python environments
 
@@ -102,11 +101,11 @@ Movement normally hides the lookup. **Auto-hide** keeps it open until the chosen
 
 ## Screen and manga
 
-Choose **Entire screen**, select a monitor or **All displays** and click **Share screen…**. On Wayland, approve the same full displays in the system picker. If the picker supports only one monitor or omits the positions of identical displays, choose a single monitor. A manual scan reads each selected display once. **Auto scan** cycles through them with a single MeikiOCR worker. The interactive lookup overlay follows the pointer between displays.
+Choose a display by name or select **All displays**, then click **Share screen…**. On Wayland, approve the same full displays in the system picker. If the picker supports only one monitor or omits the positions of identical displays, choose a single monitor. A manual scan reads each selected display once. **Auto scan** cycles through them with a single MeikiOCR worker. The interactive lookup overlay follows the pointer between displays.
 
 Whole-display capture can see every visible window. Keep the Ukijiten transcript outside the capture area to avoid rescanning it. Desktop scans do not add to reading statistics. Choose **Stop sharing** to end capture.
 
-For an existing browser session, choose **Share browser window…**, select the window, then **Draw scan areas…**. The app sees the visible pixels. For direct tab selection use the dedicated reading window with its own profile. Use **Visible tab area** for a canvas-based reader. When available, **Align overlay…** links a shared window to the display coordinates of the browser.
+For an existing browser session, choose **Share browser window…**, select the window, then **Draw scan areas…**. The app sees the visible pixels. When available, **Align overlay…** links a shared window to the display coordinates of the browser.
 
 The reader compares overlapping scans and tracks full-image digests to limit duplicate counts when scrolling. Recognition errors and changes in scale or cropping can still change the detected text. Use a full image URL or the original clipboard image for the most consistent page identity.
 
