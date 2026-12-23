@@ -405,6 +405,7 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
   const navigation=document.createElement('div');navigation.className='settings-source-buttons';
   const popup=document.createElement('button');popup.id='dictionary-popup-settings';popup.textContent='Popup settings';popup.onclick=()=>app.popup_settings();navigation.append(popup);
   const addButton=document.createElement('button');addButton.id='dictionary-add';addButton.textContent='Add dictionaries…';addButton.onclick=()=>app.dictionary_action('add','null');navigation.append(addButton);heading.append(navigation);page.append(heading);
+  const downloadButton=document.createElement('button');downloadButton.id='dictionary-download';downloadButton.textContent='Download dictionaries…';downloadButton.onclick=openDownloadDialog;navigation.append(downloadButton);
   const collapse=document.createElement('button');collapse.id='dictionary-collapse-settings';collapse.textContent='Collapse defaults…';collapse.onclick=()=>app.collapse_settings();navigation.append(collapse);
   const status=document.createElement('p');status.className='settings-intro';status.id='dictionary-import-status';status.textContent=notice;status.hidden=!notice||notice==='Ready';status.setAttribute('role','status');page.append(status);
   page.append(dictionaryGroupControls());

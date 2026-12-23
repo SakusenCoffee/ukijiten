@@ -53,18 +53,32 @@ class SearchTests(unittest.TestCase):
             (2, '料理', '', '["cooked with onion"]'),
             (3, '隠す', '', '["onion"]')])
         self.assertEqual([r[0] for r in search_entries(self.db,'/OnIoN')],
-                         ['玉ねぎ','スープ','例','料理'])
+                         ['料理','玉ねぎ','スープ','例'])
         self.assertEqual([r[0] for r in search_entries(self.db,'/%_')], ['記号'])
         self.assertEqual(search_entries(self.db,'/'), [])
         self.assertEqual(search_entries(self.db,'onion'), [])
         self.assertEqual(len(search_entries(self.db,'/definition')), 80)
         self.assertEqual(search_entries(self.db,'/onion soup')[0][0], 'スープ')
+    def test_definition_search_monolingual_and_user_order(self):
+        self.db.executemany('INSERT INTO entries VALUES(?,?,?,?)', [
+            (1, '浮く', 'うく', '["水面に浮かぶ"]'),
+            (2, '泡沫', 'うたかた', '[{"type":"structured-content","content":{"tag":"p","content":"水面に浮かぶ泡。"}}]'),
+            (3, '舟', 'ふね', '["水面に浮かぶ"]')])
+        self.assertEqual([r[0] for r in search_entries(self.db, '/水面に浮かぶ')], ['泡沫','浮く'])
+        self.db.execute('UPDATE dictionaries SET sort_order=0 WHERE id=1')
+        self.assertEqual([r[0] for r in search_entries(self.db, '/水面に浮かぶ')], ['浮く','泡沫'])
+
     def test_ranking_limit_and_order(self):
         rows=search_entries(self.db,'先')
         self.assertEqual(len(rows),80)
         self.assertEqual([r[3] for r in rows], [2]*40+[1]*40)
         self.assertEqual(rows[0][0],'先')
         self.assertEqual(search_entries(self.db,'sensei'),search_entries(self.db,'せんせい'))
+    def test_latin_headwords_and_romaji(self):
+        self.db.executemany('INSERT INTO entries VALUES(?,?,?,?)',[
+            (1,'網','あみ','["net"]'),(2,'ami','','["friend"]')])
+        self.assertEqual([r[0] for r in search_entries(self.db,'ami')], ['ami','網'])
+
     def test_wildcards_and_literal_escaping(self):
         self.assertEqual({r[0] for r in search_entries(self.db,'先?')},{'先生','先制'})
         self.assertEqual({r[0] for r in search_entries(self.db,'*方')},{'先生方'})

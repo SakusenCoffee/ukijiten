@@ -69,6 +69,12 @@
 .vertical-entries .entry .pitch-graph :is(polyline,path) { vector-effect:non-scaling-stroke; }
 
 .entry { position:relative;width:fit-content;max-width:100%;left:var(--entry-position,0%);translate:calc(-1 * var(--entry-position,0%)) 0; }
+/* Keep the rule full width. Position the reading column once per pane, so
+   a short gloss shares its left edge with the longest entry. */
+.dictionary .entry {
+  box-sizing:border-box;width:100%;left:auto;translate:none;
+  padding-inline-start:max(0px, calc((100% - 28em) * var(--entry-offset,0)));
+}
 .vertical-entries .entry-headword-stack :is(.metadata-source,.frequency-value,.pitch-badge,.pitch-word) { white-space:normal;overflow-wrap:anywhere;word-break:normal; }
 .vertical-entries .entry-headword-stack .pitch-word { display:block; }
 :is(.entry,#content article) .frequency-row :is(.metadata-source,.frequency-value) { font-size:var(--font-frequency,12px)!important; }
@@ -85,3 +91,6 @@
 .vertical-entries .entry { padding-inline:4px; }
 
 .vertical-entries .entry { flex-wrap:nowrap;min-width:min(100%,360px); }
+.vertical-entries .dictionary .entry {
+  padding-inline:4px max(4px, calc((100% - 360px) * (1 - var(--entry-offset,1))));
+}

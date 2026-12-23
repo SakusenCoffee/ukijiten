@@ -161,5 +161,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 function applyEntryPosition(values){
   const vertical=!!values.vertical_entries;
   const position=values[vertical?'entry_position_vertical':'entry_position_horizontal']??(vertical?100:0);
-  document.documentElement.style.setProperty('--entry-position',Math.max(0,Math.min(100,Number(position)))+'%');
+  const percent=Math.max(0,Math.min(100,Number(position)));
+  document.documentElement.style.setProperty('--entry-position',percent+'%');
+  document.documentElement.style.setProperty('--entry-offset',percent/100);
 }

@@ -1056,3 +1056,40 @@ html #toolbar#toolbar#toolbar#toolbar button.navbar-ignore-color.navbar-highligh
   box-shadow:inset var(--highlight-edge,0 0 0 2px) var(--ui-active,var(--accent))!important;
 }
 .has-navbar-paint > svg { filter:drop-shadow(0 0 1px #000); }
+
+#dictionary-downloads {
+  --edge:var(--ui-stroke,var(--line));color-scheme:var(--ui-scheme,dark);
+  scrollbar-width:thin;scrollbar-color:var(--ui-quiet,var(--muted)) transparent;
+  width:min(600px,95vw);max-height:92vh;padding:18px;overflow:auto;
+  border:1px solid var(--edge);border-radius:var(--ui-card-corner,14px);
+  background:var(--ui-panel,#191b22);color:var(--ui-fg,var(--text));
+  box-shadow:0 12px 40px #0007;font:14px var(--font);
+}
+#dictionary-downloads[open] { display:flex;flex-direction:column; }
+.download-list { overflow:auto;min-height:74px;scrollbar-width:thin; }
+#dictionary-downloads::backdrop { background:#0006; }
+.download-head,.download-progress,.download-filters { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+#download-title { flex:1;margin:0;font:700 20px var(--ui-heading-font,var(--font));color:var(--ui-heading,var(--text)); }
+#dictionary-downloads :is(button,select) {
+  width:auto;height:auto;min-height:30px;padding:4px 10px;font:13px var(--font);
+  background:var(--ui-control,#ffffff0b);color:inherit;box-shadow:var(--ui-relief,none);
+  border:1px solid var(--edge);border-radius:var(--ui-corner,6px);
+}
+#dictionary-downloads button:hover:enabled { border-color:var(--ui-focus,var(--accent)); }
+#dictionary-downloads button:disabled { opacity:.6;cursor:default; }
+#dictionary-downloads [hidden] { display:none; }
+.download-filters { margin:14px 0 10px;gap:14px; }
+.download-filters label { flex:1 1 150px;display:grid;gap:6px;min-width:0; }
+#dictionary-downloads select { min-width:0;background:var(--ui-slot,#252731); }
+#dictionary-downloads option { background:var(--ui-panel,#191b22); }
+.download-list>div { display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--edge); }
+.download-list [data-install] { grid-area:1/2/4/3; }
+#dictionary-downloads .download-license { background:none;box-shadow:none;border:none;min-height:0;text-align:left;padding:0;justify-self:start; }
+#dictionary-downloads .download-license:hover { text-decoration:underline; }
+#dictionary-downloads :is(small,.download-license,.download-filters label) { color:var(--ui-quiet,var(--muted));font-size:12px; }
+#dictionary-downloads .download-progress { justify-content:space-between;color:var(--ui-heading,var(--accent));font-size:13px; }
+.download-progress [role=status]:not(:empty) { margin:4px 0 10px;overflow-wrap:anywhere; }
+@media (max-width:380px) {
+  #dictionary-downloads { padding:10px; }
+  .download-list>div { display:flex;align-items:start;flex-direction:column;gap:6px; }
+}

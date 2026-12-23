@@ -22,19 +22,21 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 ### Add dictionaries
 
 1. Open **Dictionaries** using the book icon.
-2. Choose **Add dictionaries…** and select one or more Yomitan ZIPs. Leave the archives compressed. Include a term dictionary for word definitions.
+2. Choose **Download dictionaries…** and select a word language and a definition language. Click **Download** beside a dictionary to install it. For ZIPs you already have, use **Add dictionaries…** and leave them compressed.
 3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Save a dictionary group to switch between source lists.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
 You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
 
-Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Bring your own dictionaries and audio collections.
+Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Open **Download dictionaries…** regularly and select **Update** to get newer releases.
+
+The catalog includes JMdict, JMnedict and KANJIDIC from James William Breen and the Electronic Dictionary Research and Development Group, Jitendex, and multilingual Wiktionary downloads. See [dictionary sources, licenses and updates](docs/dictionary-sources.md).
 
 ### Search and compare entries
 
 | Action | How |
 | --- | --- |
-| Search definitions | Type `/onion` to find entries such as 玉ねぎ. This searches the visible text of enabled dictionaries, including examples, with direct definitions first. |
+| Search definitions | Type `/onion` to find entries such as 玉ねぎ. Results follow your dictionary order. Within each dictionary, direct definitions rank ahead of examples. This also works in monolingual dictionaries, e.g. `/水面`. |
 | Match any number of characters | Use `*`, as in `*方`. A leading wildcard can take longer. |
 | Match one character | Use `?`, as in `先?`. |
 | Look up a kanji | Click the character in a headword. |

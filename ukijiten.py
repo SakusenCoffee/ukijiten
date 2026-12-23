@@ -959,6 +959,14 @@ class Bridge(QObject):
     def dictionaries(self):
         self.owner.open_manager()
 
+    @Slot(str,str,result=str)
+    def download_catalog(self,source,target):
+        return json.dumps(self.owner.dictionary_downloads().state(source,target))
+
+    @Slot(str,str)
+    def download_action(self,action,key):
+        self.owner.dictionary_downloads().action(action,key)
+
     @Slot(str,str)
     def dictionary_action(self,action,payload):
         self.owner.dictionary_action(action,json.loads(payload))
@@ -1867,7 +1875,7 @@ class FloatingDictionary(QWidget):
         page_settings['avatar_right'] = self.settings['avatar_right']
         page_settings['split_orientation'] = self.settings['split_orientation']
         markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
-        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
+        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
@@ -3278,6 +3286,16 @@ class FloatingDictionary(QWidget):
             self.manager.statusBar().messageChanged.connect(self.refresh_dictionary_settings)
             self.manager.import_finished.connect(self.refresh_dictionary_searches)
             self.manager_web_connected=True
+
+    def dictionary_downloads(self):
+        self.ensure_dictionary_manager()
+        if not hasattr(self, 'downloads'):
+            from dictionary_downloads import DownloadManager
+            path = self.manager.db.execute('PRAGMA database_list').fetchone()[2]
+            self.downloads = DownloadManager(self.manager, Path(path).parent / 'downloads')
+            self.downloads.changed.connect(lambda: self.web.page().runJavaScript(
+                'updateLookupViews("updateDownloadDialog")'))
+        return self.downloads
 
     def open_manager(self):
         self.hover_worker.cancel();self.lookup_worker.cancel()

@@ -137,6 +137,15 @@ with tempfile.TemporaryDirectory() as directory:
         js("setQuery('先生');app.search(query.value);secondaryQuery.value='先制';secondaryQuery.dispatchEvent(new Event('input',{bubbles:true}))")
         wait_until(lambda:js("document.querySelector('#results .entry h3')?.textContent==='先生' && document.querySelector('#secondary-results .entry h3')?.textContent==='先制'"))
         assert window.query=='先生' and window.secondary_query=='先制'
+        assert js("""(() => {
+            const group = document.querySelector('#results .dictionary[open]');
+            const entries = [...group.querySelectorAll('.entry')].slice(0,2);
+            applyEntryPosition({entry_position_horizontal: 20});
+            const widths = entries.map(e => e.getBoundingClientRect().width);
+            const starts = entries.map(e => e.querySelector('h3').getBoundingClientRect().left);
+            applyEntryPosition(motion);
+            return widths.length === 2 && widths[0] === widths[1] && starts[0] === starts[1];
+        })()""")
         divider_center=json.loads(js("(()=>{const r=document.getElementById('lookup-divider').getBoundingClientRect();return JSON.stringify([r.x+r.width/2,r.y+30]);})()"))
         QTest.mousePress(window.web.focusProxy(),Qt.MouseButton.LeftButton,pos=QPoint(round(divider_center[0]),round(divider_center[1])))
         QTest.mouseMove(window.web.focusProxy(),QPoint(round(divider_center[0]-50),round(divider_center[1])))
@@ -1247,6 +1256,17 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!document.querySelector('#inline-settings[data-page=dictionaries]')"))
         assert js("document.querySelectorAll('#main-dictionary-list > div').length")==3
         assert js("document.getElementById('dictionary-add').previousElementSibling.id")=='dictionary-popup-settings'
+        from dictionary_downloads import Release
+        catalog = {code: Release(code, 'Wiktionary', 'Wiktionary', 'ja', code, '2026-01-01', '1 MB', '')
+                   for code in ('ja','en')}
+        with patch('dictionary_downloads.catalog', return_value=(catalog, [])):
+            js("document.getElementById('dictionary-download').click()")
+            wait_until(lambda:js("!!document.querySelector('#dictionary-downloads [data-install=en]')"))
+            js("""const language = document.querySelector('#dictionary-downloads [data-target]');
+                language.value='ja';language.dispatchEvent(new Event('change'))""")
+            wait_until(lambda:js("!!document.querySelector('#dictionary-downloads [data-install=ja]')"))
+            js("document.querySelector('#dictionary-downloads [data-close]').click()")
+            wait_until(lambda:js("!document.getElementById('dictionary-downloads')"))
 
         js("document.querySelector('[data-metadata-key=main_frequency_paths]').click();document.querySelector('[data-metadata-key=main_pitch_paths]').click()")
         wait_until(lambda:window.metadata_selection()==window.popup_metadata_selection())

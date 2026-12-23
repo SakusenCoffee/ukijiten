@@ -124,7 +124,8 @@ def search_patterns(query):
     def flush():
         nonlocal literal
         if literal:
-            variants = romaji_to_hiragana_variants(literal) or (literal,)
+            # A Latin headword (e.g. "ami") may also be valid romaji.
+            variants = (*romaji_to_hiragana_variants(literal), literal)
             parts.append([(v, False) for v in variants])
             literal = ''
     i = 0
@@ -189,18 +190,14 @@ def search_definitions(db, text):
         return []
     escaped = json.dumps(text, ensure_ascii=False)[1:-1]
     pattern = '%' + re.sub(r'([%_\\])', r'\\\1', escaped) + '%'
-    groups = []
+    results = []
+    # Keep the configured group order. Relevance only sorts entries inside a group.
     for did, title in db.execute('SELECT id,title FROM dictionaries WHERE enabled=1 ORDER BY sort_order,id'):
         rows = db.execute("""SELECT rowid,term,reading,glossary FROM entries
             WHERE dictionary_id=? AND glossary LIKE ? ESCAPE '\\'""", (did, pattern))
-        matches = nsmallest(40, _definition_matches(rows, text.casefold()))
-        if matches:
-            direct = sum(rank[:2] == (False, False) for (rank, *_), _ in matches)
-            best_rank = matches[0][0][0]
-            groups.append(((-direct, best_rank), [(*entry, did, title) for _, entry in matches]))
-    # Keep dictionaries together, using the user's sort order for equally good hits.
-    groups.sort(key=lambda group: group[0])
-    return [row for _, entries in groups for row in entries]
+        for _, entry in nsmallest(40, _definition_matches(rows, text.casefold())):
+            results.append((*entry, did, title))
+    return results
 
 
 def search_entries(db, query):

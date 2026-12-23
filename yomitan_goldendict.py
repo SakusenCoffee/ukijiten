@@ -38,17 +38,30 @@ class Importer(QObject):
     progress = Signal(str)
     finished = Signal(str)
 
-    def __init__(self, paths):
+    def __init__(self, paths, *, destination=None, revision=''):
         super().__init__()
         self.paths = paths
+        self.destination = destination
+        self.revision = revision
+        self.error = ''
 
     def run(self):
-        db = connect()
+        try:
+            db = connect()
+        except Exception as error:
+            self.error = str(error)
+            if self.destination:
+                self.paths[0].unlink(missing_ok=True)
+            self.finished.emit(self.error)
+            return
         imported, skipped, errors = 0, 0, []
         for path in self.paths:
+            target = self.destination or path
             try:
                 stamp = f'{path.stat().st_mtime_ns}:{path.stat().st_size}:metadata-1:kanji-1'
-                old = db.execute('SELECT id,stamp FROM dictionaries WHERE path=?', (str(path),)).fetchone()
+                if self.destination:
+                    stamp += ':release:' + self.revision
+                old = db.execute('SELECT id,stamp FROM dictionaries WHERE path=?', (str(target),)).fetchone()
                 if old and old[1] == stamp:
                     skipped += 1
                     continue
@@ -68,7 +81,7 @@ class Importer(QObject):
                             db.execute('DELETE FROM '+table+' WHERE dictionary_id=?', (did,))
                     else:
                         next_order = db.execute('SELECT COALESCE(MAX(sort_order),0)+1 FROM dictionaries').fetchone()[0]
-                        did = db.execute('INSERT INTO dictionaries(path,title,stamp,count,sort_order) VALUES(?,?,?,0,?)', (str(path), title, stamp, next_order)).lastrowid
+                        did = db.execute('INSERT INTO dictionaries(path,title,stamp,count,sort_order) VALUES(?,?,?,0,?)', (str(target), title, stamp, next_order)).lastrowid
                     count = 0
                     has_frequency=has_pitch=False
                     has_kanji=has_kanji_frequency=False
@@ -107,14 +120,36 @@ class Importer(QObject):
                         db.executemany('INSERT INTO dictionary_tags VALUES (?,?,?)',[(did,str(row[0]),str(row[3])) for row in rows if isinstance(row,list) and len(row)>=4])
                     has_kanji |= legacy_kanji and bool(names)
                     db.execute('UPDATE dictionaries SET title=?,stamp=?,count=?,has_frequency=?,has_pitch=?,has_kanji=?,has_kanji_frequency=? WHERE id=?', (title,stamp,count,int(has_frequency),int(has_pitch),int(has_kanji),int(has_kanji_frequency),did))
-                    db.commit()
+                    if self.destination:
+                        if not count:
+                            raise ValueError('No usable entries.')
+                        # Keep the old managed archive until all banks parse and commit succeeds.
+                        backup = path.with_suffix('.previous')
+                        if target.exists():
+                            os.link(target, backup)
+                        path.replace(target)
+                        try:
+                            db.commit()
+                        except Exception:
+                            if backup.exists():
+                                backup.replace(target)
+                            else:
+                                target.unlink()
+                            raise
+                        backup.unlink(missing_ok=True)
+                    else:
+                        db.commit()
                 imported += 1
             except Exception as e:
                 db.rollback()
-                errors.append(f'{path.name}: {e}')
+                errors.append(f'{target.name}: {e}')
+            finally:
+                if self.destination:
+                    path.unlink(missing_ok=True)
         db.close()
         result = f'Ready — {imported} imported, {skipped} already indexed.'
         if errors:
+            self.error = errors[0]
             result += ' Errors: ' + '; '.join(errors[:3])
         self.finished.emit(result)
 
@@ -186,6 +221,7 @@ class Window(QMainWindow):
         self.page.setStyleSheet('font-size: 17px;')
         self.entries = []
         self.import_thread = None
+        QApplication.instance().aboutToQuit.connect(self.wait_for_import)
         splitter = QSplitter()
         splitter.addWidget(self.results)
         splitter.addWidget(self.page)
@@ -335,7 +371,12 @@ class Window(QMainWindow):
             self.folder_config.write_text(json.dumps({'folder': folder}))
             self.import_paths(sorted(Path(folder).rglob('*.zip')))
 
-    def import_paths(self, paths):
+    def wait_for_import(self):
+        if self.import_thread is not None:
+            self.import_thread.quit()
+            self.import_thread.wait()
+
+    def import_paths(self, paths, **options):
         if not paths:
             return
         if self.import_thread is not None and self.import_thread.isRunning():
@@ -344,7 +385,7 @@ class Window(QMainWindow):
         self.import_thread = QThread(self)
         self.add_dictionary_button.setEnabled(False)
         self.statusBar().showMessage('Importing dictionaries…')
-        self.worker = Importer(paths)
+        self.worker = Importer(paths, **options)
         self.worker.moveToThread(self.import_thread)
         self.import_thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.statusBar().showMessage)
