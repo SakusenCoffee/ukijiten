@@ -99,8 +99,9 @@ Open **Stats settings** to choose reading sources, import history, set the day b
 ## Appearance and navigation
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
-- **Side pane**, **Main pane** and **Font and Color** control images, fonts, opacity and other display preferences.
-- **Themes** includes Main, Classic Library, Manga, Parchment, Evergreen and Midnight. You can layer CSS over a theme, edit a copy or save presets. **Ctrl+Alt+0** restores Main and disables custom CSS without deleting presets. See the [CSS guide](docs/appearance.md).
+- **Side pane** and **Main pane** control images, position and opacity.
+- In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
+- **Themes** includes Main, Tavern, Manga, Parchment, Evergreen and Midnight. Selecting a theme opens its CSS. Edit it and choose **Save as theme** to keep a copy in the same list. **Ctrl+Alt+0** restores Main and disables extra CSS while keeping saved themes. See the [CSS guide](docs/appearance.md).
 
 To compare three Settings layouts and three Stats layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
 

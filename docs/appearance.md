@@ -7,22 +7,26 @@ Open **Settings → Themes**. **Main** keeps the standard appearance. The other 
 | Theme | Appearance |
 | --- | --- |
 | Main | Standard controls and colors |
-| Classic Library | Dark wood tones, brass edges and cream text |
+| Tavern | Dark wood tones, brass edges and cream text |
 | Manga | Black ink, white controls and screen tones. Uses Wild Words where available, with local font fallbacks. |
 | Parchment | Warm paper and dark brown ink |
 | Evergreen | Deep green surfaces and light accents |
 | Midnight | Cool dark surfaces and pale highlights |
 
-**Custom CSS** adds your rules after the selected theme. **Replace theme** skips the built-in theme layer while custom CSS is active. Core styles remain in place so layout and controls still work. To modify a built-in theme, pick it and choose **Edit theme CSS**. This copies its source into the editor and leaves the original theme available.
+Choosing a theme applies it and loads its CSS into the editor. The **Main** editor shows the default palette. The other built-in themes include their control rules. You can edit a copy of any theme and save it under a new name. Existing Classic Library selections now appear as **Tavern**.
 
 ## CSS editor
 
-The dictionary and its lookup popup are separate web documents. Each has an editor. Saved presets include both stylesheets, the selected theme and the CSS switches. These editors affect Ukijiten's own interface. The external Yomitan overlay has its own appearance settings.
+The dictionary and its lookup popup are separate web documents. Use **Theme CSS** for shared rules. Use **Dictionary** or **Lookup popup** for changes specific to that view. The external Yomitan overlay has its own appearance settings.
 
-1. Choose **Dictionary** or **Lookup popup**. Enter CSS or load a sample such as **Focus rings**.
-2. Choose **Apply CSS** or press **Ctrl+Enter**. **Revert edits** discards the draft and restores the last applied values.
-3. Enter a name and click **Save preset**. Choose the preset and click **Load** to return to it. Overwriting and deleting a saved preset require a second click.
-4. If a rule makes the interface unusable, focus the main window and press **Ctrl+Alt+0**. This restores Main and disables custom CSS. The CSS and saved presets are retained.
+1. Edit the CSS or open **CSS examples and shortcuts** and choose a snippet to append it to the active tab.
+2. Choose **Apply CSS** or press **Ctrl+Enter**. **Revert edits** discards changes made since you last applied the CSS.
+3. Choose **Save as theme**, type a name beside the button and press **✓** or **Enter**. **×** cancels naming and keeps your draft. The new theme appears in the **Theme** list under **Saved themes**. Save your work before switching themes.
+4. To update a saved theme, save it under the same name and confirm. To delete it, select it and choose **Delete theme**, then **Confirm delete**.
+
+Editing **Dictionary** or **Lookup popup** enables **Use extra CSS**. Ukijiten applies those rules after the shared theme. Check **Replace theme** to skip the shared theme and use just the per-view rules over the standard interface. Choose **Apply CSS** to apply either switch. Saving a theme stores all three tabs and both switches.
+
+If a rule hides the controls, focus the main window and press **Ctrl+Alt+0**. This restores Main and disables extra CSS. Saved themes remain available.
 
 The editor accepts CSS, including variables, media queries, container queries, pseudo-elements and keyframes supported by Qt WebEngine. Each editor accepts up to 1 MiB. Use trusted stylesheets, particularly when they include external URLs. Scripts and native commands are separate from the CSS editor.
 
@@ -65,7 +69,7 @@ The editor accepts CSS, including variables, media queries, container queries, p
 
 ### Image overrides
 
-**Background image…** and **Avatar image…** insert a local file reference into the editor. Apply the CSS to preview it. Disable custom CSS to return to the configured images. A hidden side pane stays hidden until you enable it.
+**Background image…** and **Avatar image…** insert a local file reference into the editor. Apply the CSS to preview it. Remove the CSS rule and apply again to return to the configured images. A hidden side pane stays hidden until you enable it.
 
 The avatar is painted by Qt. Use the following variables on the dictionary's `:root` to control it from CSS.
 
@@ -87,6 +91,12 @@ The avatar is painted by Qt. Use the following variables on the dictionary's `:r
 ```
 
 Use `contain` or `cover` for the fit, percentages between −100 and 100 for offsets, and a six-digit hex color for the native pane. The avatar accepts local PNG, JPEG, GIF, WebP and BMP images. Presets store file references. If you move the referenced image, update its path in the preset.
+
+## Entry color presets
+
+In **Settings → Font and Color**, select **Save color preset** beside **縦書き**. Each swatch shows a gradient of the six entry colors. Ukijiten also remembers which color switches were on. Loading a swatch leaves fonts, sizes, writing direction, images and layout alone.
+
+Click a swatch and choose **Load** or **Delete**. Drag a swatch left or right to change its position, or focus it and press **Alt+Left** or **Alt+Right**. The order is saved automatically.
 
 ## Navbar
 

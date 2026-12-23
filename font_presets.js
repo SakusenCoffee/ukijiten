@@ -1,78 +1,186 @@
-function createFontPresetControls(values){
-  const bar=document.createElement('div');bar.className='font-presets';bar.setAttribute('aria-label','Appearance presets');
-  const status=document.createElement('span');status.className='font-preset-status';status.setAttribute('role','status');
-  let presets=values.font_presets||[],menu=null,events=null,trigger=null,busy=false;
-  function closeMenu(){events?.abort();events=null;menu?.remove();menu=null;trigger?.setAttribute('aria-expanded','false');}
-  function animate(button,adding){
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return Promise.resolve();
-    return button.animate(adding?[{opacity:0,transform:'scale(.35)'},{opacity:1,transform:'scale(1.08)',offset:.75},{opacity:1,transform:'scale(1)'}]:[{opacity:1,transform:'scale(1)'},{opacity:0,transform:'scale(.15)'}],{duration:adding?190:150,easing:'ease-out',fill:'forwards'}).finished.catch(()=>{});
+// Entry palettes have no layout, font or image preferences.
+function updateColorPresets(data) {
+  if (data.values) {
+    Object.assign(motion, data.values);
+    applyEntryFonts(motion);
+    for (const input of document.querySelectorAll('[data-entry-color]')) {
+      const part = input.dataset.entryColor;
+      const check = input.parentElement.querySelector('.entry-color-toggle');
+      check.checked = !!data.values['entry_override_' + part];
+      input.disabled = !check.checked;
+      input.value = data.values['entry_color_' + part];
+    }
   }
-  async function run(action,id='',groups=['color']){
-    if(busy)return;busy=true;closeMenu();
-    const deleted=action==='delete'?bar.querySelector('[data-font-preset="'+id+'"]'):null;
-    const shrinking=deleted?animate(deleted,false):Promise.resolve();
-    for(const button of bar.querySelectorAll('button'))button.disabled=true;
-    app.font_preset(action,id,JSON.stringify(groups),async response=>{
-      const data=JSON.parse(response);await shrinking;busy=false;if(!bar.isConnected)return;
-      if(data.error){status.textContent=data.error;render();return;}
-      const previous=new Set(presets.map(preset=>preset.id));presets=data.presets;motion.font_presets=presets;status.textContent='';
-      if(data.values){
-        const scroll=document.getElementById('inline-settings').scrollTop;
-        Object.assign(motion,data.values);applyPreferences(motion);closeSettings();showSettings(motion);
-        document.getElementById('inline-settings').scrollTop=scroll;return;
+  if (data.items) document.querySelector('.entry-palettes')?.renderItems(data.items);
+}
+
+function createColorPresetControls() {
+  const bar = document.createElement('div');
+  bar.className = 'entry-palettes';
+  bar.innerHTML =
+    '<button type="button" class="palette-save">Save color preset</button>' +
+    '<div class="palette-strip" role="group" aria-label="Saved entry colors"></div>' +
+    '<div class="palette-menu" popover="auto" role="menu" aria-label="Color preset">' +
+    '<button type="button" role="menuitem" data-command="load">Load</button>' +
+    '<button type="button" role="menuitem" data-command="delete">Delete</button></div>' +
+    '<span role="status"></span>';
+  const save = bar.querySelector('.palette-save');
+  const strip = bar.querySelector('.palette-strip');
+  const menu = bar.querySelector('.palette-menu');
+  const status = bar.querySelector('[role=status]');
+  let trigger, events, busy = false, drag = null, suppressClick = false;
+
+  function run(action, id = '', before = '') {
+    if (busy) return;
+    busy = true;
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    status.textContent = '';
+    const focusIndex = [...strip.children].indexOf(trigger);
+    app.entry_color_preset(action, id, before, raw => {
+      busy = false;
+      const result = JSON.parse(raw);
+      if (result.error) { status.textContent = result.error; return; }
+      if (action === 'list') bar.renderItems(result.items);
+      else window.parent.updateLookupViews('updateColorPresets', result);
+      if (!bar.isConnected) return;
+      if (action === 'save') {
+        strip.scrollLeft = strip.scrollWidth;
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          strip.lastElementChild.animate([{opacity:0, transform:'scale(.8)'}, {opacity:1, transform:'none'}],
+                                        {duration:150, easing:'ease-out'});
+        }
+      } else if (action === 'move') {
+        strip.querySelector('[data-font-preset="' + id + '"]')?.focus({preventScroll:true});
+      } else if (action === 'delete') {
+        (strip.children[focusIndex] || strip.lastElementChild || save).focus();
       }
-      render();for(const button of bar.querySelectorAll('[data-font-preset]'))if(!previous.has(button.dataset.fontPreset))animate(button,true);
     });
   }
-  function mountMenu(button,role){
-    closeMenu();trigger=button;button.setAttribute('aria-expanded','true');
-    menu=document.createElement('div');menu.className='font-preset-menu';menu.setAttribute('role',role);return menu;
+
+  bar.renderItems = items => {
+    cancelDrag();
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    const buttons = items.map((item, i) => {
+      const button = document.createElement('button');
+      const colors = defaultEntryOrder.map(part => item.values['entry_color_' + part]);
+      button.type = 'button';
+      button.dataset.fontPreset = item.id;
+      button.title = 'Color preset ' + (i + 1) + ' · Drag to reorder';
+      button.setAttribute('aria-label', 'Color preset ' + (i + 1));
+      button.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight');
+      button.setAttribute('aria-haspopup', 'menu');
+      button.setAttribute('aria-expanded', 'false');
+      button.style.setProperty('--palette', 'linear-gradient(115deg,' + colors.join(',') + ')');
+      return button;
+    });
+    strip.replaceChildren(...buttons);
+  };
+  save.onclick = () => run('save');
+
+  function openMenu(event) {
+    const button = event.target.closest('[data-font-preset]');
+    if (!button || busy || drag || (event.detail && suppressClick)) return;
+    event.preventDefault();
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    trigger = button;
+    button.setAttribute('aria-expanded', 'true');
+    menu.showPopover();
+    const rect = button.getBoundingClientRect();
+    menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - menu.offsetWidth - 6)) + 'px';
+    menu.style.top = Math.max(6, rect.bottom + menu.offsetHeight + 10 <= innerHeight ?
+      rect.bottom + 4 : rect.top - menu.offsetHeight - 4) + 'px';
+    events = new AbortController();
+    const dismiss = () => menu.hidePopover();
+    const options = {signal:events.signal};
+    document.addEventListener('scroll', dismiss, {...options, capture:true});
+    for (const type of ['resize', 'blur', 'ukijiten-dismiss-menus']) window.addEventListener(type, dismiss, options);
+    menu.firstElementChild.focus({preventScroll:true});
   }
-  function showMenu(button){
-    document.body.append(menu);
-    const rect=button.getBoundingClientRect(),size=menu.getBoundingClientRect();
-    menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-size.width-8))+'px';
-    menu.style.top=Math.max(8,rect.bottom+size.height+8<=innerHeight?rect.bottom+4:rect.top-size.height-4)+'px';
-    events=new AbortController();const options={signal:events.signal};
-    document.addEventListener('pointerdown',event=>{if(!menu?.contains(event.target)&&!button.contains(event.target))closeMenu();},options);
-    document.addEventListener('keydown',event=>{
-      if(event.key==='Escape'){event.stopPropagation();closeMenu();button.focus();}
-      else if(['ArrowDown','ArrowUp'].includes(event.key)&&menu){event.preventDefault();const items=[...menu.querySelectorAll('button,input')],index=items.indexOf(document.activeElement);items[(index+(event.key==='ArrowDown'?1:items.length-1))%items.length].focus();}
-    },options);
-    document.getElementById('inline-settings').addEventListener('scroll',closeMenu,options);
-    for(const event of ['resize','blur','ukijiten-dismiss-menus'])window.addEventListener(event,closeMenu,options);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)closeMenu();},options);
-    menu.querySelector('button,input').focus();
-  }
-  function openMenu(button,preset){
-    const popup=mountMenu(button,'menu');
-    for(const [action,label] of [['apply','Apply'],['delete','Delete']]){
-      const item=document.createElement('button');item.type='button';item.textContent=label;item.setAttribute('role','menuitem');item.onclick=()=>run(action,preset.id);popup.append(item);
+  menu.addEventListener('beforetoggle', event => {
+    if (event.newState === 'closed') {
+      trigger?.setAttribute('aria-expanded', 'false');
+      events?.abort();
     }
-    showMenu(button);
-  }
-  function openSave(button){
-    const popup=mountMenu(button,'dialog');popup.setAttribute('aria-label','Save preset');
-    const save=document.createElement('button');save.type='button';save.textContent='Save';save.className='font-preset-create-save';
-    for(const [group,title] of [['color','Color'],['avatar','Avatar'],['background','Background']]){
-      const row=document.createElement('label'),check=document.createElement('input');row.className='font-preset-option';check.type='checkbox';check.checked=true;check.value=group;
-      check.onchange=()=>{save.disabled=!popup.querySelector('input:checked');};row.append(check,document.createTextNode(title));popup.append(row);
+  });
+  menu.onclick = event => {
+    const action = event.target.dataset.command;
+    if (action) run(action, trigger.dataset.fontPreset);
+  };
+  menu.onkeydown = event => {
+    if (['ArrowUp','ArrowDown'].includes(event.key)) {
+      event.preventDefault();
+      (event.target === menu.firstElementChild ? menu.lastElementChild : menu.firstElementChild).focus();
     }
-    save.onclick=()=>run('save','',[...popup.querySelectorAll('input:checked')].map(check=>check.value));popup.append(save);showMenu(button);
-  }
-  function render(){
-    bar.replaceChildren();const add=document.createElement('button');add.type='button';add.textContent='+';add.className='font-preset-add';add.disabled=busy||presets.length>=10;add.title=presets.length>=10?'Ten presets saved':'Save preset';add.setAttribute('aria-label',add.title);add.setAttribute('aria-haspopup','dialog');add.onclick=()=>openSave(add);bar.append(add);
-    for(const preset of presets){const button=document.createElement('button');button.type='button';button.title=preset.label;button.setAttribute('aria-label',preset.label);
-      const colors=['headword','reading','definition','example','frequency','pitch'].map(part=>preset.values['entry_color_'+part]).map(color=>/^#[0-9a-f]{6}$/i.test(color||'')?color:'#ffffff');
-      button.style.setProperty('--preset-gradient','linear-gradient(120deg,'+colors.join(',')+')');button.dataset.fontPreset=preset.id;button.disabled=busy;button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.onclick=()=>openMenu(button,preset);button.oncontextmenu=event=>{event.preventDefault();openMenu(button,preset);};
-      if(preset.groups?.includes('avatar')&&preset.values.avatar){
-        button.classList.add('has-avatar');const image=document.createElement('img');image.alt='';const url=new URL('file:///');url.pathname=preset.values.avatar;image.src=url.href;
-        image.onerror=()=>{button.classList.remove('has-avatar');button.replaceChildren();};button.append(image);
-        if(preset.groups.includes('color')){const stripes=document.createElement('span');stripes.className='font-preset-stripes';for(const color of colors){const stripe=document.createElement('i');stripe.style.background=color;stripes.append(stripe);}button.append(stripes);}
-      }
-      bar.append(button);
+  };
+  strip.onclick = strip.oncontextmenu = openMenu;
+  strip.onkeydown = event => {
+    if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const item = event.target;
+    const left = event.key === 'ArrowLeft';
+    if (left ? !item.previousElementSibling : !item.nextElementSibling) return;
+    event.preventDefault();
+    const before = left ? item.previousElementSibling : item.nextElementSibling.nextElementSibling;
+    run('move', item.dataset.fontPreset, before?.dataset.fontPreset);
+  };
+
+  // Keep the DOM order fixed until release so motion never changes hit testing.
+  function cancelDrag() {
+    if (!drag) return;
+    cancelAnimationFrame(drag.frame);
+    drag.events.abort();
+    strip.classList.remove('sorting');
+    for (const item of strip.children) {
+      item.classList.remove('dragging');
+      item.style.removeProperty('transform');
     }
-    bar.append(status);
+    drag = null;
   }
-  render();return bar;
+  function move() {
+    if (!drag || !strip.isConnected) return cancelDrag();
+    const {item, x, start, step, scroll, index} = drag;
+    const rect = strip.getBoundingClientRect();
+    const last = strip.children.length - 1;
+    const previousScroll = strip.scrollLeft;
+    if (x < rect.left + 12) strip.scrollLeft -= 6;
+    else if (x > rect.right - 12) strip.scrollLeft += 6;
+    const delta = Math.max(-index * step, Math.min((last - index) * step, x - start + strip.scrollLeft - scroll));
+    drag.to = index + Math.round(delta / step);
+    for (const [i, button] of [...strip.children].entries()) {
+      const offset = button === item ? delta : i > index && i <= drag.to ? -step : i < index && i >= drag.to ? step : 0;
+      button.style.transform = 'translateX(' + offset + 'px)';
+    }
+    if (strip.scrollLeft !== previousScroll) drag.frame = requestAnimationFrame(move);
+  }
+  strip.onpointerdown = event => {
+    const item = event.target.closest('[data-font-preset]');
+    if (!item || busy || event.button !== 0 || !event.isPrimary) return;
+    suppressClick = false;
+    const index = [...strip.children].indexOf(item);
+    drag = {item, index, to:index, start:event.clientX, scroll:strip.scrollLeft, pointer:event.pointerId,
+            step:item.offsetWidth + parseFloat(getComputedStyle(strip).columnGap), events:new AbortController()};
+    item.setPointerCapture(event.pointerId);
+    const options = {signal:drag.events.signal};
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') cancelDrag(); }, options);
+    for (const type of ['blur','ukijiten-dismiss-menus']) window.addEventListener(type, cancelDrag, options);
+  };
+  strip.onpointermove = event => {
+    if (event.pointerId !== drag?.pointer) return;
+    drag.x = event.clientX;
+    if (!suppressClick && Math.abs(drag.x - drag.start) < 4) return;
+    suppressClick = true;
+    strip.classList.add('sorting');
+    drag.item.classList.add('dragging');
+    cancelAnimationFrame(drag.frame);
+    move();
+  };
+  strip.onpointerup = event => {
+    if (event.pointerId !== drag?.pointer) return;
+    const {item, index, to} = drag;
+    const before = strip.children[to > index ? to + 1 : to];
+    cancelDrag();
+    if (to !== index) run('move', item.dataset.fontPreset, before?.dataset.fontPreset);
+  };
+  strip.onpointercancel = strip.onlostpointercapture = cancelDrag;
+  run('list');
+  return bar;
 }

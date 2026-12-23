@@ -1,0 +1,9 @@
+/* Main uses these colors from the default stylesheet. */
+:root {
+  --text: #f3f0f7;
+  --muted: #adb5c8;
+  --accent: #dba6d9;
+  --line: rgba(210, 215, 240, .16);
+  --panel-border: rgba(185, 197, 233, .27);
+  --panel-background: rgba(20, 23, 32, var(--panel-opacity));
+}

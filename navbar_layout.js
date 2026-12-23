@@ -85,6 +85,9 @@ function renderNavbarIcon(id, side) {
   if(side !== 'disabled')button.id = id;
   button.className = 'navbar-custom-icon';
   button.dataset.navbarButton = id;
+  // Both copies get the same accent, regardless of their position on the bar.
+  const iconIndex = Object.keys(motion.navbar_layout.icons).indexOf(id);
+  button.style.setProperty('--navbar-icon-hue', 100 + (84 + iconIndex * 103) % 247);
   button.draggable = navbarEditing;
   const action = navbarButtons.get(icon.action);
   const title = icon.action === 'command' ? 'Run command' : icon.action === 'manga-ocr-button' ? 'Manga tab' :

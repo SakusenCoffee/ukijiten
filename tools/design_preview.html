@@ -154,10 +154,10 @@ const controls = [
     ['Headword color','#c5b0f9'],['Text color','#def4e7']
   ]],
   ['Audio', [
-    ['Local Audio Server for Yomichan',true],['Use Yomitan settings',true],['Deck',['Mining','Listening','Reading']],
+    ['Local Audio Server for Yomitan',true],['Use Yomitan settings',true],['Deck',['Mining','Listening','Reading']],
     ['Note type',['Vocabulary','Basic']]
   ]],
-  ['Themes', [['Theme', Object.keys(themes)],['Use custom CSS',false],['Replace theme',false]]]
+  ['Themes', [['Theme', Object.keys(themes)],['Use extra CSS',false],['Replace theme',false]]]
 ];
 const sections = controls.map(([name, fields], index) => {
   const block = document.createElement('details');

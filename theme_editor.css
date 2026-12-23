@@ -3,19 +3,26 @@
   padding-inline-start:10px; border-radius:6px; border:1px solid var(--line);
 }
 #inline-settings .theme-quick .theme-picker select { border-block:0; border-right:0; }
-#inline-settings .theme-quick label { margin-right:10px; }
-#inline-settings .theme-quick select,#inline-settings .theme-presets select,#inline-settings .theme-presets input {
+#inline-settings .theme-picker { min-width:0; }
+#inline-settings .theme-quick select,#inline-settings .theme-name input[type=text] {
   color:var(--text); font:inherit; width:auto; min-width:0; max-width:100%; padding:5px 8px;
   border:1px solid var(--line); border-radius:5px; background:#0001;
 }
-#inline-settings .theme-presets input { width:165px; }
+#inline-settings .theme-quick select { text-overflow:ellipsis; max-width:min(320px,100%); }
+#inline-settings .theme-name input[type=text] { width:clamp(110px,25vw,210px); }
+#inline-settings .theme-quick [hidden],#inline-settings .theme-editor [hidden] { display:none !important; }
+#inline-settings .theme-quick,#inline-settings .theme-scope,#inline-settings .theme-images,
+#inline-settings .theme-name { display:flex; align-items:center; gap:6px; max-width:100%; flex-wrap:wrap; }
+#inline-settings .theme-name button { min-width:32px; }
+#inline-settings .theme-images { margin-inline-start:auto; }
+#inline-settings .theme-layers label { margin-right:14px; }
 #inline-settings .theme-editor .controls-row { margin:12px 0; gap:7px; }
 #inline-settings .theme-scope button[data-scope] { color:var(--muted); background:none; border-color:transparent; }
 #inline-settings .theme-scope button[aria-pressed=true] {
   color:var(--text); background:color-mix(in srgb,var(--accent) 13%,transparent); border-color:var(--accent);
 }
 #inline-settings .theme-code {
-  display:block; resize:vertical; width:100%; height:clamp(170px,30vh,360px);
+  display:block; box-sizing:border-box; resize:vertical; width:100%; height:clamp(170px,30vh,360px);
   min-height:120px; padding:14px; border-radius:9px; border:1px solid var(--line);
   background:color-mix(in srgb,var(--text) 6%,transparent); color:var(--text); tab-size:2;
   font:13px/1.65 "JetBrains Mono","DejaVu Sans Mono",monospace; scrollbar-width:thin;

@@ -20,6 +20,7 @@ translation.json
 mokuro-cloud.conf
 cloud-accounts.json
 image-edits.json
+entry-colors.json
 manga-ocr.json
 mokuro-ocr-token
 navbar-commands.json

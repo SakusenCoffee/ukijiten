@@ -234,9 +234,9 @@ document.addEventListener('scroll', event => {
 function appendAudioSettings(area) {
   const section = makeSettingsSection('Audio', 'main-audio');
   section.innerHTML += '<div class="audio-main controls-row">' +
-    '<label><input type="checkbox" class="audio-addon">Local Audio Server for Yomichan</label>' +
-    '<button type="button" class="audio-folder">Add folder…</button>' +
-    '<button type="button" class="audio-url">Add URL…</button></div>' +
+    '<label title="Ask the Anki add-on for recordings. Anki must be running."><input type="checkbox" class="audio-addon">Local Audio Server for Yomitan</label>' +
+    '<button type="button" class="audio-folder" title="Read recordings directly from another folder, even with Anki closed.">Add folder…</button>' +
+    '<button type="button" class="audio-url" title="Get audio files or a Yomitan JSON list from a server.">Add URL…</button></div>' +
     '<div class="audio-settings"><div class="audio-server controls-row"><label>Server <input type="url"></label>' +
     '<button type="button">Reset</button></div><div class="audio-sources"></div>' +
     '<form class="audio-add-source controls-row" hidden><input name="title" placeholder="Source name" aria-label="Source name">' +
@@ -285,6 +285,8 @@ function appendAudioSettings(area) {
       toggle.checked = item.enabled;
       toggle.onchange = () => { item.enabled = toggle.checked; save(); };
       label.append(toggle, item.name);
+      label.title = item.type === 'folder' ? 'Play files directly from this folder, even with Anki closed.' :
+        item.type === 'json' ? 'Get a list of recordings from this URL.' : 'Get a recording from this URL.';
       const hint = document.createElement('span');
       hint.textContent = hint.title = item.path;
       row.append(label, hint);

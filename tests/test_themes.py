@@ -39,6 +39,50 @@ class ThemesTest(unittest.TestCase):
         restored.change('remove', {'name': '夜'})
         self.assertEqual(restored.presets, {})
 
+    def test_theme_picker_loads_source_and_keeps_the_builtin_intact(self):
+        self.assertIn('--text:', self.library.state()['current']['source'])
+        original = self.library.change('select', {'name': 'library'})
+        self.assertEqual(original['themes']['library'], 'Tavern')
+        self.assertEqual(original['current']['source'], controls_css('library'))
+        custom = dict(original['current'], source=':root{--ui-fg:#abcdef}', enabled=True,
+                      main='#toolbar{opacity:.9}', popup='article{color:blue}')
+        saved = self.library.change('save', {'name': 'Garden', 'values': custom})
+        self.assertEqual(saved['active'], 'Garden')
+        restored = ThemeLibrary(self.path, self.legacy)
+        self.assertEqual(restored.state(), saved)
+        self.assertEqual(restored.styles(), dict(base=custom['source'], main=custom['main'], popup=custom['popup']))
+        restored.change('select', {'name': 'main'})
+        self.assertEqual(restored.styles(), dict(base='', main='', popup=''))
+        restored.change('load', {'name': 'Garden'})
+        self.assertEqual(restored.state()['current'], custom)
+        restored.change('select', {'name': 'library'})
+        self.assertEqual(restored.state()['current'], original['current'])
+        restored.change('load', {'name': 'Garden'})
+        restored.change('remove', {'name': 'Garden'})
+        self.assertEqual(restored.state(), original)
+
+    def test_legacy_saved_styles_and_active_library_are_kept(self):
+        import json
+        self.library.path.write_text(json.dumps({
+            'current': {'selected': 'library', 'main': '.day{}', 'enabled': True},
+            'presets': {'Night': {'selected': 'main', 'popup': '.moon{}', 'enabled': True}},
+        }))
+        library = ThemeLibrary(self.path, self.legacy)
+        self.assertEqual(library.styles()['base'], controls_css('library'))
+        self.assertEqual(library.state()['presets'], ['Night'])
+        library.change('load', {'name': 'Night'})
+        self.assertEqual(library.styles()['popup'], '.moon{}')
+        library.change('select', {'name': 'main'})
+        self.assertEqual(library.styles()['main'], '.day{}')
+
+    def test_bad_theme_names_and_css_do_not_change_the_current_style(self):
+        original = self.library.state()
+        for title in ('', '   ', 'a'*81, 'main', 'Tavern'):
+            self.assertRaises(ValueError, self.library.change, 'save', {'name': title, 'values': original['current']})
+        for source in (False, 'x' * 1048577):
+            self.assertRaises(ValueError, self.library.change, 'apply', {'values': {'source':source}})
+        self.assertEqual(original, self.library.state())
+
     def test_custom_css_is_plain_data_including_html_like_content(self):
         source = 'a::before{content:"</style><script>test</script>"}'
         self.legacy.write_text(source)

@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 from anki_stats import anki_request
 
 
-ADDON_NAME = 'Local Audio Server for Yomichan'
+ADDON_NAME = 'Local Audio Server for Yomitan'
 ADDON_URL = 'http://127.0.0.1:5050/?term={term}&reading={reading}'
 FORMATS = {'.mp3', '.opus', '.ogg', '.m4a', '.flac', '.wav', '.aac', '.webm'}
 MAX_CLIP = 12 * 1024 * 1024

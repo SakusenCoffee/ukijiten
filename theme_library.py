@@ -7,7 +7,7 @@ import tempfile
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent/'themes'
-THEMES = {'main': 'Main', 'library': 'Classic Library', 'manga': 'Manga',
+THEMES = {'main': 'Main', 'library': 'Tavern', 'manga': 'Manga',
           'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
 SAMPLES = {'focus': 'Focus rings', 'ink': 'Ink underlines', 'frost': 'Frosted images',
            'rounded': 'Round controls'}
@@ -22,6 +22,14 @@ def controls_css(name):
     return (ROOT/f'{name}.css').read_text(encoding='utf8') + '\n' + (ROOT/'controls.css').read_text(encoding='utf8')
 
 
+def editor_source(name):
+    # Main uses the app stylesheet. Offer its editable palette without
+    # duplicating the entire page layout into the editor or lookup popup.
+    if name == 'main':
+        return (ROOT/'main.css').read_text(encoding='utf8')
+    return controls_css(name)
+
+
 def css_text(text):
     if not isinstance(text, str) or len(text.encode('utf8')) > MAX_CSS:
         raise ValueError('Each CSS editor supports up to 1 MiB.')
@@ -31,13 +39,16 @@ def css_text(text):
 def validated(data):
     if not isinstance(data, dict):
         raise ValueError('Invalid theme.')
-    return {
+    result = {
         'selected': data.get('selected') if data.get('selected') in THEMES else 'main',
         'enabled': bool(data.get('enabled', False)),
         'override': bool(data.get('override', False)),
         'main': css_text(data.get('main', '')),
         'popup': css_text(data.get('popup', ''))
     }
+    if data.get('source') is not None:
+        result['source'] = css_text(data['source'])
+    return result
 
 
 class ThemeLibrary:
@@ -45,10 +56,15 @@ class ThemeLibrary:
         self.path = directory/'themes.json'
         self.presets = {}
         self.current = validated({})
+        self.active = ''
+        self.previous = None
         try:
             data = json.loads(self.path.read_text(encoding='utf8'))
             self.current = validated(data['current'])
             self.presets = {name: validated(values) for name, values in data.get('presets', {}).items()}
+            if data.get('active') in self.presets:
+                self.active = data['active']
+                self.previous = validated(data.get('previous') or {})
         except (ValueError, TypeError, KeyError, AttributeError, OSError):
             # Keep an existing hand-written style.css effective on first launch.
             try:
@@ -60,42 +76,73 @@ class ThemeLibrary:
     def styles(self):
         values = self.current
         enabled = values['enabled']
-        return {'base': '' if enabled and values['override'] else controls_css(values['selected']),
+        base = values['source'] if 'source' in values else controls_css(values['selected'])
+        return {'base': '' if enabled and values['override'] else base,
                 'main': values['main'] if enabled else '', 'popup': values['popup'] if enabled else ''}
 
     def state(self):
-        return {'current': self.current, 'presets': list(self.presets), 'themes': THEMES, 'samples': SAMPLES}
+        current = self.current.copy()
+        if 'source' not in current:
+            current['source'] = editor_source(current['selected'])
+        return {'current': current, 'active': self.active, 'presets': list(self.presets),
+                'themes': THEMES, 'samples': SAMPLES}
 
     def change(self, action, payload):
         presets = self.presets.copy()
         current = self.current.copy()
+        active, previous = self.active, self.previous
         name = str(payload.get('name', '')).strip()
         if action == 'source':
-            return {'css': controls_css(name)}
+            return {'css': editor_source(name)}
         if action == 'sample':
             if name not in SAMPLES:
                 raise ValueError('Unknown CSS sample.')
             return {'css': (ROOT/'presets'/f'{name}.css').read_text(encoding='utf8')}
         if action in ('save', 'apply'):
             current = validated(payload['values'])
+            if current.get('source') == editor_source(current['selected']):
+                current.pop('source', None)
             if action == 'save':
                 if not name or len(name) > 80:
-                    raise ValueError('Choose a preset name of up to 80 characters.')
-                presets[name] = current
+                    raise ValueError('Choose a theme name of up to 80 characters.')
+                if name.casefold() in {title.casefold() for title in THEMES.values()} and name not in presets:
+                    raise ValueError('Choose a name other than a built-in theme.')
+                if not active:
+                    previous = self.current.copy()
+                active = name
+                presets[name] = current.copy()
+        elif action == 'select' and name in THEMES:
+            # A saved theme owns its own extra styles. Restore the user's
+            # previous layers on returning to the built-in themes.
+            if previous is not None:
+                current = previous.copy()
+            active, previous = '', None
+            current.update(selected=name)
+            current.pop('source', None)
         elif action == 'load' and name in presets:
+            if not active:
+                previous = current
+            active = name
             current = presets[name].copy()
         elif action == 'remove' and name in presets:
             del presets[name]
+            if name == active:
+                current = previous if previous is not None else validated({})
+                active, previous = '', None
         elif action == 'reset':
             # Rescue a hidden or unreadable editor without losing anyone's work.
+            active, previous = '', None
+            current.pop('source', None)
             current.update(enabled=False, override=False, selected='main')
         else:
-            raise ValueError('Choose an existing preset.')
+            raise ValueError('Choose an existing theme.')
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False, encoding='utf8') as stream:
-            json.dump({'current': current, 'presets': presets}, stream, ensure_ascii=False, indent=2)
+            json.dump({'current': current, 'presets': presets, 'active': active, 'previous': previous},
+                      stream, ensure_ascii=False, indent=2)
         os.replace(stream.name, self.path)
         self.current, self.presets = current, presets
+        self.active, self.previous = active, previous
         return self.state()
 
 

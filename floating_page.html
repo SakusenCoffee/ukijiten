@@ -351,7 +351,9 @@ function showSettings(values) {
   fontSelect.onchange=()=>{motion.font_family=fontSelect.value;applyEntryFonts(motion);app.preference('font_family',JSON.stringify(fontSelect.value));};
   const verticalButton=document.createElement('button');verticalButton.type='button';verticalButton.className='entry-writing-mode';verticalButton.textContent='縦書き';verticalButton.title='Vertical text';verticalButton.setAttribute('aria-label','Vertical text');verticalButton.setAttribute('aria-pressed',String(!!values.vertical_entries));
   verticalButton.onclick=()=>{motion[motion.vertical_entries?'entry_order_vertical':'entry_order_horizontal']=[...normalizedEntryOrder(motion.entry_order)];motion.vertical_entries=!motion.vertical_entries;values.vertical_entries=motion.vertical_entries;motion.entry_order=[...normalizedEntryOrder(entryOrderFor(motion))];values.entry_order=motion.entry_order;verticalButton.setAttribute('aria-pressed',String(motion.vertical_entries));refreshColumnGrip();syncEntryRows(orderedEntryParts(motion.entry_order,motion.vertical_entries));applyEntryFonts(motion);app.preference('vertical_entries',JSON.stringify(motion.vertical_entries));};
-  fontRow.append(fontLabel,fontSelect,verticalButton);area.append(fontRow);
+  const colorControls=createColorPresetControls();
+  colorControls.prepend(verticalButton);
+  fontRow.append(fontLabel,fontSelect,colorControls);area.append(fontRow);
   for(const [key,title] of [['font_headword','Headword'],['font_reading','Reading'],['font_definition','Definition'],['font_example','Example sentence'],['font_frequency','Frequency'],['font_pitch','Pitch accent']]){
     const row=document.createElement('div');row.className='settings-row';row.dataset.setting=key;
     const text=document.createElement('span');text.textContent=title+' (px)';

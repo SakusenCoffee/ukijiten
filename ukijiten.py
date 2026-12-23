@@ -53,7 +53,7 @@ import sqlite3
 import sys
 from uuid import uuid4
 from time import monotonic
-from font_presets import load_presets,edit_presets
+from font_presets import PARTS as ENTRY_COLOR_PARTS, color_preset, load_presets, edit_presets
 from popup_clicks import PopupClicks
 from desktop_support import detect_desktop, blur_available
 from dataclasses import replace
@@ -70,7 +70,6 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from yomitan_goldendict import Window as DictionaryManager, connect, render, search_entries, DB_PATH
 
-ENTRY_COLOR_PARTS = ('headword','reading','definition','example','frequency','pitch')
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = Path.home() / '.config/yomitan-floating'
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
@@ -445,7 +444,7 @@ class Bridge(QObject):
             if action == 'styles':
                 return json.dumps(library.styles())
             result = library.change(action, json.loads(raw))
-            if action in ('apply', 'save', 'load', 'reset'):
+            if action in ('apply', 'save', 'load', 'select', 'remove', 'reset'):
                 self.theme_changed.emit(json.dumps(library.styles()))
             return json.dumps(result)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -829,6 +828,18 @@ class Bridge(QObject):
     @Slot(result=str)
     def stats_pick_folder(self):
         return QFileDialog.getExistingDirectory(self.owner,'Choose Mokuro folder')
+
+    @Slot(str, str, str, result=str)
+    def entry_color_preset(self, action, identifier, before):
+        try:
+            result = color_preset(CONFIG_DIR, self.owner.settings, action, identifier, before)
+            if 'values' in result:
+                self.owner.settings.update(result['values'])
+                self.owner.save_preferences()
+                self.owner.update_popup_appearance()
+            return json.dumps(result)
+        except (OSError, ValueError) as error:
+            return json.dumps({'error': str(error)})
 
     @Slot(str,str,result=str)
     @Slot(str,str,str,result=str)
@@ -1452,7 +1463,8 @@ class FloatingDictionary(QWidget):
         return max(avatar_min,min(requested,max(avatar_min,available-other_min)))
 
     def animate_side_pane(self,enabled):
-        self.web.page().runJavaScript('setEntryLayoutResizing(true)')
+        if self.page_loaded:
+            self.web.page().runJavaScript('setEntryLayoutResizing(true)')
         previous=getattr(self,'side_pane_animation',None)
         if previous:
             previous.stop();previous.deleteLater()
@@ -1510,7 +1522,8 @@ class FloatingDictionary(QWidget):
             self.restore_splitter_ratio()
             self.avatar.end_pane_resize()
             self.apply_background_blur()
-            self.web.page().runJavaScript('setEntryLayoutResizing(false)')
+            if self.page_loaded:
+                self.web.page().runJavaScript('setEntryLayoutResizing(false)')
         animation.finished.connect(finish);animation.start()
 
     def restore_splitter_ratio(self, ratio=None):
@@ -1939,6 +1952,7 @@ class FloatingDictionary(QWidget):
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
         scripts += '\n' + (ROOT / 'theme_editor.js').read_text()
+        scripts += '\n' + (ROOT / 'font_presets.js').read_text()
         markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() + '</style>', 1)
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
@@ -3509,6 +3523,10 @@ class FloatingDictionary(QWidget):
             self.web.page().runJavaScript('setOcrStatus("No text was recognized.", 5000)')
 
     def closeEvent(self, event):
+        # Settle the splitter before saving its ratio or retiring the web page.
+        slide = getattr(self, 'side_pane_animation', None)
+        if slide and slide.state() != QVariantAnimation.State.Stopped:
+            slide.setCurrentTime(slide.duration())
         if self.quitting or not QSystemTrayIcon.isSystemTrayAvailable():
             self.save_window_state()
             super().closeEvent(event)

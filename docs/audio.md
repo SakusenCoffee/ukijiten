@@ -6,9 +6,16 @@ Click the speaker beside a headword. Right-click the speaker to see recordings g
 
 Open **Settings → Audio** to configure the following sources. The up and down arrows set the order of additional sources.
 
-### Local Audio Server for Yomichan
+| Control | What it uses | Requires Anki running |
+| --- | --- | --- |
+| Local collection | The audio folder detected automatically on this computer | No |
+| Add folder… | Another folder of local recordings that you select | No |
+| Add URL… | A direct audio link or a Yomitan JSON service | Only if Anki hosts that service |
+| Local Audio Server for Yomitan | The server provided by the Anki add-on | Yes |
 
-Ukijiten supports the collection format used by [Local Audio Server for Yomichan](https://github.com/yomidevs/local-audio-yomichan), including Forvo speaker folders. Recordings are supplied separately.
+### Local Audio Server for Yomitan
+
+Ukijiten supports the collection format used by [Local Audio Server for Yomitan](https://github.com/yomidevs/local-audio-yomichan), including Forvo speaker folders. Recordings are supplied separately.
 
 **Offline playback** works directly from the collection. Use **Add folder…** and select the directory containing `entries.db` and its audio folders. Keep the original folder names. On first setup Ukijiten checks common desktop and Flatpak Anki locations for this collection.
 
@@ -21,7 +28,7 @@ user_files/
   jpod_files/
 ```
 
-**Server playback** uses the running Anki add-on. Enable **Local Audio Server for Yomichan** and check the server URL. If Stats already uses AnkiConnect when you first set up Audio, this switch defaults to on. Ukijiten can read a local custom JSON source URL from the overlay's Yomitan profile. **Reset** restores automatic URL selection.
+**Server playback** uses the running Anki add-on. Enable **Local Audio Server for Yomitan** and check the server URL. If Stats already uses AnkiConnect when you first set up Audio, this switch defaults to on. Ukijiten can read a local custom JSON source URL from the overlay's Yomitan profile. **Reset** restores automatic URL selection.
 
 With the switch on, the server is tried first, then the other enabled sources. To play directly from local files, switch off the server and leave the local collection enabled.
 

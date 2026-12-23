@@ -1,6 +1,56 @@
 import json
+from pathlib import Path
+import tempfile
 import unittest
-from font_presets import edit_presets,load_presets
+from font_presets import PARTS, color_preset, edit_presets, entry_colors, load_presets
+
+
+class ColorPresetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+
+    def test_only_colors_and_switches_are_loaded(self):
+        settings = dict(font_headword=25, vertical_entries=True, avatar='unused.png')
+        for index, part in enumerate(PARTS):
+            settings['entry_color_' + part] = f'#12345{index}'
+            settings['entry_override_' + part] = index % 2 == 0
+        expected = entry_colors(settings)
+        self.assertEqual(len(expected), 12)
+        saved = color_preset(self.directory, settings, 'save')
+        settings['entry_color_headword'] = '#fff222'
+        result = color_preset(self.directory, settings, 'load', saved['id'])
+        self.assertEqual(result['values'], expected)
+        self.assertEqual(settings['entry_color_headword'], '#fff222')
+        self.assertFalse(set(result['values']) & {'font_headword', 'vertical_entries', 'avatar'})
+
+    def test_append_order_and_delete_persist_between_calls(self):
+        def edit(action, *args):
+            return color_preset(self.directory, {}, action, *args)
+        def order():
+            return [item['id'] for item in edit('list')['items']]
+        self.assertEqual(order(), [])
+        ids = [edit('save')['id'] for _ in range(14)]
+        self.assertEqual(order(), ids)
+        edit('move', ids[-1], ids[0])
+        self.assertEqual(order(), ids[-1:] + ids[:-1])
+        edit('move', ids[-1])
+        edit('move', ids[0], ids[3])
+        self.assertEqual(order(), ids[1:3] + ids[:1] + ids[3:])
+        edit('delete', ids[0])
+        self.assertEqual(order(), ids[1:])
+        self.assertRaises(ValueError, edit, 'move', ids[2], ids[0])
+        self.assertRaises(ValueError, edit, 'load', ids[0])
+        self.assertEqual(order(), ids[1:])
+
+    def test_bad_data_cannot_inject_styles_or_overwrite_saved_presets(self):
+        self.assertEqual(entry_colors({'entry_color_reading': 'url(bad)'})['entry_color_reading'], '#ffffff')
+        file = self.directory / 'entry-colors.json'
+        original = '[{"id":"malformed", "values":{}}]'
+        file.write_text(original)
+        self.assertRaises(ValueError, color_preset, self.directory, {}, 'save')
+        self.assertEqual(file.read_text(), original)
 
 
 class FontPresetTests(unittest.TestCase):

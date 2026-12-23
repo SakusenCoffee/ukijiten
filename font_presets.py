@@ -1,11 +1,71 @@
 """Small, validated snapshots of entry typography and color preferences."""
 import copy
+import json
+import os
 import re
+import tempfile
 import uuid
 from entry_fonts import normalize_font
 
 PARTS=('headword','reading','definition','example','frequency','pitch')
 DEFAULTS=dict(zip(PARTS,(28,14,15,15,12,14)))
+
+
+def entry_colors(settings):
+    """Only the six entry colors and their switches belong to a color preset."""
+    result = {}
+    for part in PARTS:
+        color = settings.get('entry_color_' + part)
+        if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+            color = '#ffffff'
+        result['entry_color_' + part] = color
+        result['entry_override_' + part] = bool(settings.get('entry_override_' + part))
+    return result
+
+
+def color_preset(directory, settings, action, identifier='', before=''):
+    # Read on demand instead of shipping every swatch with every preference change.
+    path = directory / 'entry-colors.json'
+    try:
+        items = json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        items = []
+    if not isinstance(items, list):
+        raise ValueError('Invalid color preset list.')
+    by_id = {}
+    for item in items:
+        if (not isinstance(item, dict) or not isinstance(item.get('values'), dict)
+                or not isinstance(item.get('id'), str) or not re.fullmatch('[a-f0-9]{32}', item['id'])
+                or item['id'] in by_id):
+            raise ValueError('Invalid color preset.')
+        item['values'] = entry_colors(item['values'])
+        by_id[item['id']] = item
+    if action == 'list':
+        return {'items': items}
+    if action == 'save':
+        identifier = uuid.uuid4().hex
+        items.append({'id': identifier, 'values': entry_colors(settings)})
+    elif identifier not in by_id:
+        raise ValueError('Color preset no longer exists.')
+    elif action == 'load':
+        return {'values': by_id[identifier]['values']}
+    elif action == 'delete':
+        items.remove(by_id[identifier])
+    elif action == 'move':
+        if before and before not in by_id:
+            raise ValueError('Color preset no longer exists.')
+        if before == identifier:
+            return {'items': items}
+        item = by_id[identifier]
+        items.remove(item)
+        items.insert(items.index(by_id[before]) if before else len(items), item)
+    else:
+        raise ValueError('Unknown color preset action.')
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=directory, delete=False, encoding='utf-8') as stream:
+        json.dump(items, stream)
+    os.replace(stream.name, path)
+    return {'items': items, 'id': identifier}
 
 
 def snapshot(settings,groups=('color',)):

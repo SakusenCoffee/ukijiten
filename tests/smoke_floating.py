@@ -1459,6 +1459,43 @@ with tempfile.TemporaryDirectory() as directory:
             wait_until(lambda part=part:not window.settings['entry_override_'+part])
         assert js("getComputedStyle(document.querySelector('.settings-font-example h3')).color")!='rgb(52, 171, 86)'
         assert not js("!!document.querySelector('.font-presets')")
+        # Entry color presets are separate from the old layout snapshots.
+        js("document.querySelector('.palette-save').click()")
+        wait_until(lambda:js("document.querySelectorAll('[data-font-preset]').length") == 1)
+        initial = js("document.querySelector('[data-font-preset]').dataset.fontPreset")
+        js("""(() => {
+            const picker = document.querySelector('[data-entry-color=headword]');
+            picker.parentElement.querySelector('.entry-color-toggle').click();
+            picker.value = '#ee3322';
+            picker.dispatchEvent(new Event('input'));
+            document.querySelector('.palette-save').click();
+        })()""")
+        wait_until(lambda:js("document.querySelectorAll('[data-font-preset]').length") == 2)
+        assert js("""(() => {
+            const buttons = document.querySelectorAll('[data-font-preset]');
+            const background = getComputedStyle(buttons[1]).backgroundImage;
+            return background.includes('linear-gradient') && background.includes('238, 51, 34') && background.includes('52, 171, 86');
+        })()""")
+        js("document.querySelector('.palette-strip').scrollIntoView({block:'center',behavior:'instant'})")
+        QTest.qWait(120)
+        points = json.loads(js("""JSON.stringify(Array.from(document.querySelectorAll('[data-font-preset]'), b=>{
+            const r=b.getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)];
+        }))"""))
+        target = window.web.focusProxy()
+        QTest.mouseMove(target,QPoint(*points[0]))
+        QTest.mousePress(target,Qt.MouseButton.LeftButton,pos=QPoint(*points[0]))
+        QTest.mouseMove(target,QPoint(*points[1]),60)
+        QTest.mouseRelease(target,Qt.MouseButton.LeftButton,pos=QPoint(*points[1]))
+        wait_until(lambda:js("document.querySelector('.palette-strip button:last-child').dataset.fontPreset") == initial)
+        assert not js("!!document.querySelector('.palette-menu:popover-open')")
+        assert json.loads((root/'entry-colors.json').read_text())[1]['id'] == initial
+        js("document.querySelector('.palette-strip button:last-child').click();document.querySelector('.palette-menu [data-command=load]').click()")
+        wait_until(lambda:not window.settings['entry_override_headword'] and window.settings['entry_color_headword']=='#34ab56')
+        assert window.settings['font_headword'] == 34
+        wait_until(lambda:js("document.querySelector('[data-entry-color=headword]').disabled"))
+        js("document.querySelector('.palette-strip button').click();document.querySelector('.palette-menu [data-command=delete]').click()")
+        wait_until(lambda:js("document.querySelectorAll('[data-font-preset]').length") == 1)
+        assert js("document.querySelector('[data-font-preset]').dataset.fontPreset") == initial
         js('closeSettings()');window.search('先生')
         wait_until(lambda:window.lookup_worker.pending is None)
         assert js("getComputedStyle(document.querySelector('.entry h3')).fontSize")=='34px'
@@ -1890,7 +1927,12 @@ with tempfile.TemporaryDirectory() as directory:
         renderer=window.web.page().renderProcessPid()
         with patch.object(QSystemTrayIcon,'isSystemTrayAvailable',return_value=True):
             window.renderer_idle.setInterval(25)
+            window.update_preference('avatar_enabled',False)
+            window.update_preference('avatar_enabled',True)
+            assert window.side_pane_animation.state()==QPropertyAnimation.State.Running
             window.close()
+            assert window.side_pane_animation.state()==QPropertyAnimation.State.Stopped
+            assert not hasattr(window,'_side_pane_minimum')
             assert not window.avatar_timer.isActive() and not window.background_timer.isActive()
             wait_until(lambda:window.renderer_released)
             assert not window.page_loaded
@@ -2038,6 +2080,7 @@ with tempfile.TemporaryDirectory() as directory:
             navbarTestDrag(iconTile('{second}'),iconTile('{first}'));
         """)
         wait_until(lambda:window.settings['navbar_layout']['icon_order']==[second,first])
+        assert js("new Set(Array.from(navbarDisabled.querySelectorAll('.navbar-custom-icon'),el=>el.style.getPropertyValue('--navbar-icon-hue'))).size===2")
         assert js(f"navbarDisabled.lastElementChild===navbarIconAdd && !!iconTile('{first}')")
         js(f"""navbarEditToggle.click();
             iconTile('{first}').parentElement.querySelector('.navbar-icon-options').click();
@@ -2092,20 +2135,62 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(marker.exists)
         assert marker.read_text()=='ok'
         wait_until(lambda:js("!!document.querySelector('.theme-picker option')"))
+        def select_theme(key):
+            js("""(() => {
+                const select=document.querySelector('.theme-picker select');
+                select.value=%s;
+                select.dispatchEvent(new Event('change'));
+            })()""" % json.dumps(key))
+
+        assert not js("!!document.querySelector('.theme-presets')")
+        assert js("document.querySelector('.theme-code').value.includes('--text:')")
+        select_theme('library')
+        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Tavern')"))
+        QTest.qWait(180)
+        tavern_checks = json.loads(js("""(() => {
+            const mining = document.getElementById('screen-ocr-button');
+            const stats = document.getElementById('reading-stats-button');
+            const color = el => getComputedStyle(el).backgroundImage;
+            const inactive = [color(mining),color(stats),color(document.getElementById('translation-button'))];
+            mining.classList.add('active');
+            stats.classList.add('active');
+            const unchanged = inactive[0]===color(mining) && inactive[1]===color(stats);
+            mining.classList.remove('active');
+            stats.classList.remove('active');
+            const custom = Array.from(navbarDisabled.querySelectorAll('.navbar-custom-icon'),color);
+            const selected = [...document.querySelectorAll('.corner-icons button[aria-pressed=true],.image-visibility:not(:disabled)[aria-pressed=true]')];
+            return JSON.stringify({
+                stable:unchanged, distinct:new Set(inactive).size===3,
+                custom:custom.length===1 && !inactive.includes(custom[0]) && custom[0].startsWith('linear-gradient'),
+                contrast:selected.length>0 && selected.every(b=>color(b).startsWith('linear-gradient'))
+            });
+        })()"""))
+        assert all(tavern_checks.values()),tavern_checks
+        js("document.querySelector('.theme-actions [data-do=save]').click()")
+        assert js("document.activeElement === document.querySelector('.theme-name input')")
+        js("document.querySelector('.theme-name [data-do=cancel]').click()")
+        assert js("document.querySelector('.theme-name').hidden")
         js("""(() => {
             const code=document.querySelector('.theme-code');
-            code.value=':root { --avatar-opacity: 63%; }';
+            code.value+='\\n:root { --avatar-opacity: 63%; }';
             code.dispatchEvent(new Event('input'));
-            document.querySelector('.theme-presets input').value='Fixture';
-            document.querySelector('[data-do=save]').click();
+            document.querySelector('.theme-actions [data-do=save]').click();
+            document.querySelector('.theme-name input').value='Fixture';
+            document.querySelector('.theme-name [data-do=confirm]').click();
         })()""")
         wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
-        assert 'Fixture' in window.themes.presets
+        wait_until(lambda:js("document.querySelector('.theme-picker select').value==='user/Fixture'"))
+        assert window.themes.active == 'Fixture'
         js("document.querySelector('.theme-reset').click()")
         wait_until(lambda:not window.themes.current['enabled'] and not window.avatar.css_values)
         assert 'Fixture' in window.themes.presets
-        js("document.querySelector('[data-do=load]').click()")
+        select_theme('user/Fixture')
         wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
+        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('--avatar-opacity: 63%')"))
+        js("document.querySelector('.theme-quick [data-do=remove]').click()")
+        assert 'Fixture' in window.themes.presets
+        js("document.querySelector('.theme-quick [data-do=remove]').click()")
+        wait_until(lambda:not window.themes.presets and not window.avatar.css_values)
         window.open_reading_stats()
         wait_until(lambda:js("!!document.querySelector('.stats-heatmap i')"))
         assert js("""(() => {

@@ -1,4 +1,4 @@
-/* Classic Library. Oxblood leather, brass edging, and dark green cloth. */
+/* Tavern. Oxblood leather, brass edging, and dark green cloth. */
 :root {
   --ui-panel:#261c18;
   --ui-fg:#ffeac6;
@@ -25,15 +25,49 @@
   --ui-selected-relief:inset 0 0 0 1px #43271470,inset 0 0 0 3px #ffe7ad88;
   --ui-binding:inset 0 0 0 3px #2c211d,inset 0 0 0 4px #c291505c,0 3px 9px #0e06053b;
 }
-html #toolbar button:nth-child(3n+2):not(:hover,:focus,.active) {
+/* Keep the cloth color of each binding. Only its brass edge changes on selection. */
+html #toolbar button,
+html #inline-settings button.navbar-custom-icon {
+  --ui-selected:var(--ui-control);
+  --ui-on:var(--ui-fg);
+  --ui-selected-relief:inset 0 0 0 1px #ffdf9e,inset 0 0 0 3px #230f0b77,
+                       inset 0 0 0 4px #efce8899,0 1px 6px #e7aa554a;
+}
+html #toolbar :is(#reading-stats-button,#avatar-toggle,#lookup-split,#pin) {
   --ui-control:linear-gradient(160deg,#37564a,#233731 70%,#162a25);
 }
-html #toolbar button:nth-child(3n):not(:hover,:focus,.active) {
+html #toolbar :is(#translation-button,#lookup-add-row,#dictionaries,#pane-stay-visible,#rotate-panes) {
   --ui-control:linear-gradient(160deg,#384758,#243041 70%,#202634);
 }
+html #toolbar :is(#screen-ocr-button,#settings,#swap,#lookup-close-extras) {
+  --ui-control:linear-gradient(160deg,#734265,#4d2849 70%,#351d35);
+}
+html :is(#toolbar,#inline-settings) button.navbar-custom-icon {
+  --ui-control:linear-gradient(160deg,hsl(var(--navbar-icon-hue,180) 36% 32%),
+               hsl(var(--navbar-icon-hue,180) 38% 20%) 70%,hsl(var(--navbar-icon-hue,180) 35% 13%));
+}
+/* Paint the background and foreground together, including controls that
+   normally force transparent backgrounds on top of the user's artwork. */
+html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled) {
+  color:var(--ui-fg) !important;
+  background:var(--ui-control) !important;
+}
+html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled):is(
+  [aria-pressed=true],[aria-selected=true],.active,:hover,:focus-visible) {
+  color:var(--ui-on) !important;
+  background:var(--ui-selected) !important;
+}
+html #inline-settings :is(.capture-quick-controls,.capture-section-tabs,.settings-section-tabs) button:not(:disabled),
+html #inline-settings button.settings-preview-heading {
+  --ui-on:var(--ui-focus);
+  --ui-selected:transparent;
+  --ui-selected-relief:none;
+}
+html #inline-settings .capture-quick-controls button:not(:disabled) { color:var(--ui-fg); }
+html #inline-settings .capture-quick-controls button:not(:disabled):is(:hover,:focus-visible) { color:var(--ui-focus); }
 html #inline-settings .settings-preview-group > h3.settings-preview-heading,
-html #inline-settings .settings-preview-group > button.settings-preview-heading:not(:hover) {
-  color:#ffd598; text-shadow:0 1px 3px #1b0c05; font-family:Georgia, "Noto Serif", serif;
+html #inline-settings .settings-preview-group > button.settings-preview-heading {
+  color:#ffd598 !important; text-shadow:0 1px 3px #1b0c05; font-family:Georgia, "Noto Serif", serif;
 }
 html #inline-settings .stats-card strong { color:#fbd596; }
 html .toolbar-divider { background:linear-gradient(transparent,#d9ae73,transparent); }
