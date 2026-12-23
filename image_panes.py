@@ -101,6 +101,11 @@ class AvatarPane(QLabel):
 
     def set_image(self, path):
         self.base_image_path = path
+        if not self.owner.settings.get('avatar_enabled', True):
+            # The pane still needs its last frame during the slide out.
+            if not self.isVisible():
+                self.clear_image()
+            return
         path = self.css_values.get('avatar', path)
         previous = QPixmap()
         previous_rect = self.image_rect()
@@ -366,10 +371,16 @@ class PaneBackground(QWidget):
         previous = self.movie.currentPixmap() if self.movie else self.pixmap
         self.finish_transition()
         self.image_path = path
+        self.scaled_frame = QPixmap()
+        self.scaled_key = None
+        self.pixmap = QPixmap()
         if self.movie:
             self.movie.stop()
             self.movie.deleteLater()
             self.movie = None
+        if not path:
+            self.update()
+            return
         reader = QImageReader(path)
         if reader.supportsAnimation():
             self.movie = QMovie(path)
@@ -396,6 +407,8 @@ class PaneBackground(QWidget):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.finish_transition()
+        self.scaled_key = None
+        self.scaled_frame = QPixmap()
         if self.movie:
             self.movie.setPaused(True)
 

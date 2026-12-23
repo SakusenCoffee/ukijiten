@@ -172,7 +172,13 @@ input::placeholder { color: var(--muted); }
 .panel.dictionary-manager-open { background: transparent !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; }
 
 .panel { isolation: isolate; }
-.panel > :not(#pane-background):not(.pane-background-layer):not(.pane-background-previous) { position: relative; z-index: 1; }
+.panel > :not(.pane-background-stack) { position: relative; z-index: 1; }
+.pane-background-stack {
+  position: absolute; inset: 0; z-index: 0; isolation: isolate;
+  pointer-events: none; border-radius: inherit;
+}
+/* Keep the sum of both layers' opacity constant during a crossfade. */
+.pane-background-previous + .pane-background-layer { mix-blend-mode: plus-lighter; }
 #pane-background {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   z-index: 0; pointer-events: none; border-radius: inherit;

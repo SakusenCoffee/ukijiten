@@ -712,8 +712,18 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("document.querySelectorAll('.pane-background-layer').length===2"))
         assert js("document.getElementById('pane-background').getAnimations()[0].effect.getTiming().duration")==800
         assert js("document.querySelector('.pane-background-previous').nextElementSibling.id==='pane-background'")
+        assert js("getComputedStyle(document.getElementById('pane-background')).mixBlendMode")=='plus-lighter'
         wait_until(lambda:js("!document.querySelector('.pane-background-previous')"))
         assert js("document.getElementById('pane-background').style.opacity")=='1'
+        assert js("getComputedStyle(document.getElementById('pane-background')).mixBlendMode")=='normal'
+        # Returning to the displayed image cancels a pending decode.
+        assert js("""(() => {
+            const original = document.getElementById('pane-background').dataset.source;
+            setPaneBackground(original + '?discard');
+            const pending = pendingBackground;
+            setPaneBackground(original);
+            return !!pending && !pending.hasAttribute('src') && !pendingBackground;
+        })()""")
         sizes=window.splitter.sizes()
         window.update_preference('avatar_seconds',4)
         assert window.avatar_timer.interval()==4000
@@ -803,6 +813,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.dictionary_overlay.isVisible()
         window.close_dictionary_manager()
         assert not window.dictionary_overlay.isVisible()
+        assert window.manager_background.movie is None
+        assert window.manager_background.pixmap.isNull() and window.manager_background.scaled_frame.isNull()
         for _ in range(4):window.rotate_panes();app.processEvents()
         js("setQuery('先生')")
         window.search('先生')
@@ -1544,6 +1556,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert .45<window.avatar.pane_opacity<.55
         animation.resume()
         wait_until(lambda:not window.settings['avatar_enabled'] and not window.avatar.isVisible())
+        assert window.avatar.movie is None and window.avatar.original.isNull()
+        assert window.avatar.display_pixmap().isNull() and not window.avatar_timer.isActive()
         QTest.qWait(150)
         assert window.web.width()>=window.splitter.width()-2
         window.settings['auto_fade']=True;window.panel_visible=False
@@ -1577,6 +1591,7 @@ with tempfile.TemporaryDirectory() as directory:
         animation.setCurrentTime(animation.duration()//3)
         opacity=window.avatar.pane_opacity
         assert 0<opacity<.5
+        assert not window.avatar.display_pixmap().isNull()
         pixmap_key=window.avatar.display_pixmap().cacheKey()
         animation.setCurrentTime(animation.duration()//2)
         assert opacity<window.avatar.pane_opacity<1
@@ -1781,6 +1796,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!lookupCells.get(0).frame?.contentDocument?.getElementById('reading-stats')"))
         assert js("getComputedStyle(navbar).visibility") == 'visible'
         assert not js("!!lookupCells.get(0).frame.contentDocument.getElementById('stats-back')")
+        assert not js("!!lookupCells.get(0).frame.contentDocument.getElementById('pane-background')")
         assert not js("lookupCells.get(1).search.hidden")
         js("window.savedStatsPane=lookupCells.get(0).frame.contentDocument.getElementById('reading-stats');document.getElementById('lookup-split').click()")
         wait_until(lambda:len(window.settings['lookup_grid'][0])==3)
@@ -1862,16 +1878,27 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.settings['avatar_folder']=='' and window.settings['avatar_hidden']
         assert window.settings['avatar_enabled'] and window.avatar.isVisible()
         assert window.splitter.sizes()==old_sizes
+        window.update_preference('avatar_folder',str(avatar_folder))
+        window.update_preference('avatar_seconds',60)
+        saved_avatar=window.settings['avatar']
+        assert window.avatar_timer.isActive() and not window.avatar.display_pixmap().isNull()
+        window.set_background(str(second))
+        window.background_files=[str(second)]
+        window.background_timer.start(60000)
         window.open_manga_ocr()
         wait_until(lambda:js("!!document.getElementById('manga-ocr')"))
         renderer=window.web.page().renderProcessPid()
         with patch.object(QSystemTrayIcon,'isSystemTrayAvailable',return_value=True):
             window.renderer_idle.setInterval(25)
             window.close()
+            assert not window.avatar_timer.isActive() and not window.background_timer.isActive()
             wait_until(lambda:window.renderer_released)
             assert not window.page_loaded
+            assert window.avatar.movie is None and window.avatar.original.isNull()
             window.show_and_raise()
             wait_until(lambda:window.page_loaded)
+            assert window.avatar_timer.isActive() and window.background_timer.isActive()
+            assert window.settings['avatar']==saved_avatar and not window.avatar.display_pixmap().isNull()
             wait_until(lambda:js("!!document.getElementById('manga-ocr')"))
             assert window.web.page().renderProcessPid()!=renderer
         # Closing a pane can shift a live search to the left. Clearing it at

@@ -13,6 +13,7 @@
 </head>
 <body>
 <main class="panel">
+  <div class="pane-background-stack" aria-hidden="true"></div>
   <header class="toolbar" id="toolbar">
     <div class="toolbar-left">
     <button type="button" class="brand" id="dictionary-home" title="Dictionary search" aria-label="Dictionary search">浮き辞典</button>
@@ -68,6 +69,7 @@ const lookupPaneFrame = window.frameElement?.matches('.lookup-view-frame') ? win
 const lookupPaneShell = lookupPaneFrame ? '' : document.querySelector('.panel').outerHTML;
 if (lookupPaneFrame) document.documentElement.classList.add('lookup-embedded');
 let backgroundGeneration = 0;
+let pendingBackground = null;
 let configuredBackground = '', cssBackground = '';
 function finishBackgroundFade() {
   document.querySelectorAll('.pane-background-previous').forEach(image => {
@@ -82,8 +84,16 @@ function finishBackgroundFade() {
 }
 function setPaneBackground(url) {
   configuredBackground = url;
+  // Embedded tools share the parent's background and never paint their own.
+  if (lookupPaneFrame) return;
   url = cssBackground || url;
-  const pane = document.querySelector('.panel');
+  if (pendingBackground && pendingBackground.dataset.source === url) return;
+  if (pendingBackground) {
+    pendingBackground.onload = pendingBackground.onerror = null;
+    pendingBackground.removeAttribute('src');
+    pendingBackground = null;
+  }
+  const stack = document.querySelector('.pane-background-stack');
   const current = document.getElementById('pane-background');
   if (current?.dataset.source === url) return;
   const generation = ++backgroundGeneration;
@@ -98,20 +108,23 @@ function setPaneBackground(url) {
   }
   // Decode the next file before touching the displayed image; retain at most two layers.
   const incoming = document.createElement('img');
+  pendingBackground = incoming;
   incoming.alt = '';
   incoming.setAttribute('aria-hidden', 'true');
   incoming.dataset.source = url;
   incoming.className = 'pane-background-layer';
   incoming.style.opacity = '0';
   incoming.onload = () => {
-    if (generation !== backgroundGeneration) { incoming.remove(); return; }
+    if (generation !== backgroundGeneration || pendingBackground !== incoming) return;
+    pendingBackground = null;
+    incoming.onload = incoming.onerror = null;
     const previous = current && !current.hidden && current.hasAttribute('src') ? current : null;
     if (current) {
       current.removeAttribute('id');
       current.classList.add('pane-background-previous');
     }
     incoming.id = 'pane-background';
-    if (current) current.after(incoming); else pane.prepend(incoming);
+    stack.append(incoming);
     const duration = Math.min(motion.background_fade_ms ?? 600, (motion.background_seconds || 300) * 1000);
     if (previous && motion.background_crossfade) {
       const options = {duration, fill: 'forwards', easing: 'ease-in-out'};
@@ -125,7 +138,10 @@ function setPaneBackground(url) {
       if (current) current.remove();
     }
   };
-  incoming.onerror = () => incoming.remove();
+  incoming.onerror = () => {
+    if (pendingBackground === incoming) pendingBackground = null;
+    incoming.onload = incoming.onerror = null;
+  };
   incoming.src = url;
 }
 /* DISCLOSURE_JS */

@@ -12,6 +12,7 @@ from PySide6.QtGui import QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 from PySide6.QtTest import QTest
 from floating_dictionary import AvatarPane, FloatingDictionary
+from image_panes import PaneBackground
 
 APP = QApplication.instance() or QApplication([])
 
@@ -118,6 +119,39 @@ class AvatarMaskTests(unittest.TestCase):
         self.assertTrue(self.owner.avatar.rect().contains(self.owner.avatar.current_image_rect()))
         APP.processEvents()
         self.assert_mask_matches_image()
+
+    def test_disabled_side_pane_defers_decoding_the_selected_file(self):
+        avatar = self.owner.avatar
+        self.owner.settings['avatar_enabled'] = False
+        avatar.hide()
+        path = str(self.root / 'wide.gif')
+        avatar.set_image(path)
+        self.assertEqual(avatar.base_image_path, path)
+        self.assertIsNone(avatar.movie)
+        self.assertTrue(avatar.original.isNull())
+        self.assertTrue(avatar.display_pixmap().isNull())
+        self.owner.settings['avatar_enabled'] = True
+        avatar.set_image(avatar.base_image_path)
+        self.assertFalse(avatar.display_pixmap().isNull())
+
+    def test_background_releases_previous_still_frame_and_scaled_copy(self):
+        background = PaneBackground(self.owner)
+        background.resize(280, 160)
+        background.show()
+        background.set_image(str(self.root / 'short.png'))
+        background.grab()
+        self.assertFalse(background.scaled_frame.isNull())
+        background.set_image(str(self.root / 'wide.gif'))
+        self.assertIsNotNone(background.movie)
+        self.assertTrue(background.pixmap.isNull())
+        self.assertTrue(background.previous_frame.isNull())
+        background.grab()
+        background.hide()
+        self.assertTrue(background.scaled_frame.isNull())
+        background.set_image('')
+        self.assertIsNone(background.movie)
+        self.assertTrue(background.scaled_frame.isNull())
+        self.assertTrue(background.pixmap.isNull())
 
     def test_rotating_images_clears_old_pixels_in_backing_store(self):
         avatar = self.owner.avatar

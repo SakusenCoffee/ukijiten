@@ -1204,6 +1204,7 @@ class FloatingDictionary(QWidget):
         else:self.avatar.set_image(self.settings['avatar'])
         self.avatar_timer = QTimer(self)
         self.avatar_timer.timeout.connect(self.next_avatar)
+        self.tray_media = None
         self.avatar_files = []
         self.configure_avatar_rotation()
         self.web = QWebEngineView()
@@ -1500,6 +1501,8 @@ class FloatingDictionary(QWidget):
         animation.valueChanged.connect(resize)
         def finish():
             self.avatar.setVisible(enabled)
+            if not enabled:
+                self.avatar.clear_image()
             self.splitter.setHandleWidth(self._side_pane_handle_width)
             self.avatar.setMinimumSize(self._side_pane_minimum)
             self.splitter.setCollapsible(self.splitter.indexOf(self.avatar),self._side_pane_collapsible)
@@ -1741,6 +1744,7 @@ class FloatingDictionary(QWidget):
         if self.ocr_busy:
             self.renderer_idle.start()
             return
+        self.avatar.clear_image()
         self.hide_hover_popup()
         if self.hover_popup is not None:
             self.hover_popup.deleteLater()
@@ -1761,6 +1765,18 @@ class FloatingDictionary(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         self.renderer_idle.stop()
+        if self.tray_media is not None:
+            rotate_avatar, rotate_background = self.tray_media
+            self.tray_media = None
+            if self.settings['avatar_enabled'] and not self.settings['avatar_hidden']:
+                if self.renderer_released:
+                    self.avatar.set_image(self.settings['avatar'])
+                elif self.avatar.movie:
+                    self.avatar.movie.setPaused(False)
+                if rotate_avatar:
+                    self.avatar_timer.start()
+            if rotate_background and not self.settings['background_hidden']:
+                self.background_timer.start()
         if self.renderer_released:
             self.renderer_released = False
             self.load_page()
@@ -2500,11 +2516,7 @@ class FloatingDictionary(QWidget):
     def search(self, query):
         self.hover_worker.cancel()
         self.web.page().runJavaScript('closeSettings()')
-        if getattr(self, 'dictionary_overlay', None):
-            self.dictionary_manager_open = False
-            self.dictionary_overlay.hide()
-            self.web.show()
-            self.web.page().runJavaScript("document.querySelector('.panel').classList.remove('dictionary-manager-open')")
+        self.hide_native_manager()
         self.query = query.strip()
         self.lookup_worker.submit(self.query)
         if not self.query:
@@ -2655,11 +2667,7 @@ class FloatingDictionary(QWidget):
         self.hover_worker.cancel()
         self.lookup_worker.cancel()
         self.cancel_additional_lookups()
-        if getattr(self, 'dictionary_overlay', None):
-            self.dictionary_manager_open = False
-            self.dictionary_overlay.hide()
-            self.web.show()
-            self.web.page().runJavaScript("document.querySelector('.panel').classList.remove('dictionary-manager-open')")
+        self.hide_native_manager()
         self.web.page().runJavaScript('openAppearanceSettings(' + json.dumps(self.settings) + ')')
 
     def preview_color(self, scope, value, opacity=None):
@@ -2880,8 +2888,8 @@ class FloatingDictionary(QWidget):
             self.order_background_files();self.background_index=-1
             if self.background_files and not self.settings['background_hidden']:self.background_timer.start(self.settings['background_seconds']*1000)
             self.web.page().runJavaScript('setPaneBackground('+json.dumps(self.background_url())+')')
-            if getattr(self,'manager_background',None):
-                self.manager_background.set_image(self.settings['background_image'],self.settings['background_crossfade'],min(self.settings['background_fade_ms'],self.settings['background_seconds']*1000))
+            if getattr(self,'dictionary_manager_open',False) and getattr(self,'manager_background',None):
+                self.manager_background.set_image('' if self.settings['background_hidden'] else self.settings['background_image'],self.settings['background_crossfade'],min(self.settings['background_fade_ms'],self.settings['background_seconds']*1000))
                 self.update_manager_background_color()
         self.apply_background_blur();self.update_avatar_fade()
 
@@ -2896,7 +2904,7 @@ class FloatingDictionary(QWidget):
         elif self.settings['avatar_order'] == 'random':
             random.shuffle(self.avatar_files)
         self.avatar_index = -1
-        if self.avatar_files and not self.settings['avatar_hidden']:
+        if self.avatar_files and self.settings['avatar_enabled'] and not self.settings['avatar_hidden']:
             current=self.image_edits.source(self.settings['avatar'])
             self.avatar_index=next((index for index,path in enumerate(self.avatar_files)
                                     if str(Path(path).resolve())==current),-1)
@@ -2907,7 +2915,7 @@ class FloatingDictionary(QWidget):
             self.avatar_timer.start(self.settings['avatar_seconds'] * 1000)
 
     def next_avatar(self):
-        if self.settings.get('avatar_hidden',False) or not self.avatar_files:
+        if not self.settings['avatar_enabled'] or self.settings.get('avatar_hidden',False) or not self.avatar_files:
             return
         self.avatar_index = (self.avatar_index + 1) % len(self.avatar_files)
         if self.avatar_index == 0 and self.settings['avatar_order'] == 'random':
@@ -3086,13 +3094,22 @@ class FloatingDictionary(QWidget):
             if hidden:self.avatar_timer.stop();self.avatar.clear_image()
             else:
                 self.avatar.set_image(self.settings['avatar'])
-                if self.settings['avatar_folder'] and self.avatar_files:
+                if self.settings['avatar_enabled'] and self.settings['avatar_folder'] and self.avatar_files:
                     try:self.avatar_index=self.avatar_files.index(self.image_edits.source(self.settings['avatar']))
                     except ValueError:self.avatar_index=-1
                     self.avatar_timer.start(self.settings['avatar_seconds']*1000)
 
         if key=='auto_fade' and not value:self.update_panel_input_mask(True)
         if key=='avatar_enabled':
+            if not value:
+                self.avatar_timer.stop()
+            elif not self.settings['avatar_hidden']:
+                if self.settings['avatar_folder'] and self.avatar_files and self.avatar_index < 0:
+                    self.next_avatar()
+                if self.avatar.original.isNull() and not self.avatar.movie:
+                    self.avatar.set_image(self.settings['avatar'])
+                if self.settings['avatar_folder'] and self.avatar_files:
+                    self.avatar_timer.start(self.settings['avatar_seconds'] * 1000)
             self.animate_side_pane(bool(value))
             if not value:self._panel_input_masked=False;self.windowHandle().setMask(QRegion()) if self.windowHandle() else None
             self.update_avatar_fade()
@@ -3111,7 +3128,7 @@ class FloatingDictionary(QWidget):
         if key == 'background_hidden':
             if value:self.background_timer.stop()
             elif self.background_files:self.background_timer.start(self.settings['background_seconds']*1000)
-            if getattr(self,'manager_background',None):self.manager_background.set_image('' if value else self.settings['background_image'])
+            if getattr(self,'dictionary_manager_open',False) and getattr(self,'manager_background',None):self.manager_background.set_image('' if value else self.settings['background_image'])
         if key == 'background_order':
             self.order_background_files()
             self.background_index = -1
@@ -3120,7 +3137,7 @@ class FloatingDictionary(QWidget):
             self.background_timer.start(value * 1000)
         if key in {'avatar_folder', 'avatar_order'}:
             self.configure_avatar_rotation()
-        elif key == 'avatar_seconds' and self.avatar_files:
+        elif key == 'avatar_seconds' and self.avatar_files and self.settings['avatar_enabled'] and not self.settings['avatar_hidden']:
             self.avatar_timer.start(value * 1000)
         self.avatar.update()
         if key in {'avatar_right', 'avatar_vertical_position'}:
@@ -3212,13 +3229,19 @@ class FloatingDictionary(QWidget):
                 self.position_dictionary_overlay()
         return super().eventFilter(watched, event)
 
-    def close_dictionary_manager(self):
+    def hide_native_manager(self):
         if getattr(self, 'dictionary_overlay', None):
             self.dictionary_manager_open = False
             self.dictionary_overlay.hide()
+            self.manager_background.set_image('')
             self.web.show()
-            if self.query:self.lookup_worker.submit(self.query)
-        self.web.page().runJavaScript("document.querySelector('.panel').classList.remove('dictionary-manager-open'); showPanel(); animatePaneContent()")
+            self.web.page().runJavaScript("document.querySelector('.panel').classList.remove('dictionary-manager-open')")
+
+    def close_dictionary_manager(self):
+        self.hide_native_manager()
+        if self.query:
+            self.lookup_worker.submit(self.query)
+        self.web.page().runJavaScript("showPanel(); animatePaneContent()")
 
     def update_manager_background_color(self):
         if not getattr(self,'manager_background',None):return
@@ -3492,6 +3515,12 @@ class FloatingDictionary(QWidget):
             QApplication.instance().quit()
         else:
             self.save_window_state()
+            if self.tray_media is None:
+                self.tray_media = (self.avatar_timer.isActive(), self.background_timer.isActive())
+                self.avatar_timer.stop()
+                self.background_timer.stop()
+                if self.avatar.movie:
+                    self.avatar.movie.setPaused(True)
             self.closed_view = {}
             if self.page_loaded:
                 self.web.page().runJavaScript(
