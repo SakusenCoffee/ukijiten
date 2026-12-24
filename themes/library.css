@@ -47,7 +47,7 @@ html #inline-settings button.navbar-custom-icon {
 html :is(#toolbar,.navbar-disabled) :is(#reading-stats-button,#avatar-toggle,#lookup-split,#pin) {
   --ui-control:linear-gradient(160deg,#37564a,#233731 70%,#162a25);
 }
-html :is(#toolbar,.navbar-disabled) :is(#translation-button,#lookup-add-row,#dictionaries,#pane-stay-visible,#rotate-panes) {
+html :is(#toolbar,.navbar-disabled) :is(#translation-button,#anki-button,#lookup-add-row,#dictionaries,#pane-stay-visible,#rotate-panes) {
   --ui-control:linear-gradient(160deg,#384758,#243041 70%,#202634);
 }
 html :is(#toolbar,.navbar-disabled) :is(#screen-ocr-button,#settings,#swap,#lookup-close-extras) {

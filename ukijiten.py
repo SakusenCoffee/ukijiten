@@ -72,10 +72,14 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QMenu, QPushButton, QSizeGrip, QGraphicsOpacityEffect, QSplitter, QSystemTrayIcon, QVBoxLayout, QWidget
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
+from anki_card_view import register_card_scheme
 from web_menu import DictionaryView
 from app_paths import config_path, data_path, gsm_directory
 
 from yomitan_goldendict import Window as DictionaryManager, connect, DB_PATH
+
+if QApplication.instance() is None:
+    register_card_scheme()
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = config_path('yomitan-floating')
@@ -489,6 +493,10 @@ class Bridge(QObject):
     @Slot()
     def reading_stats(self):
         self.owner.open_reading_stats()
+
+    @Slot()
+    def open_anki_reviewer(self):
+        self.owner.open_anki_reviewer()
 
     @Slot()
     def translation(self):
@@ -2091,6 +2099,9 @@ class FloatingDictionary(QWidget):
         self.page_loaded = False
         custom = (ROOT / 'theme_editor.css').read_text(encoding='utf8') + (ROOT / 'pane_frame.css').read_text(encoding='utf8')
         markup = (ROOT / 'floating_page.html').read_text(encoding='utf-8')
+        anki_icon = (ROOT / 'assets/stats/anki.svg').read_text().replace(
+            '<svg ', '<svg width="19" height="19" fill="currentColor" aria-hidden="true" ')
+        markup = markup.replace('<!-- ANKI_ICON -->', anki_icon)
         markup = markup.replace('/* DISCLOSURE_JS */',(ROOT/'disclosures.js').read_text())
         markup = markup.replace('/* CONTRAST_JS */', (ROOT / 'appearance_contrast.js').read_text())
         markup = markup.replace('/* ENTRY_FONT_JS */', entry_scripts())
@@ -2325,6 +2336,32 @@ class FloatingDictionary(QWidget):
         if getattr(self, 'dictionary_overlay', None):
             self.close_dictionary_manager()
         self.bridge.stats_opened.emit(self.reading_stats_payload(), history_source)
+
+    def open_anki_reviewer(self):
+        from anki_window import ReviewWindow
+        self.hide_hover_popup()
+        window = getattr(self, 'anki_reviewer', None)
+        if window is None:
+            config = self.source_settings.values['anki']
+            if not (config['enabled'] and config['backend'] == 'connect'):
+                config = self.dictionary_sources.values['anki']
+            preferred = next(iter(config.get('decks', [])), '')
+            window = ReviewWindow(self, dict(config), preferred, self.themes.frame()['theme'],
+                                  self.settings['navbar_layout']['palette'].get('highlight_color'),
+                                  directory=CONFIG_DIR)
+            self.anki_reviewer = window
+            window.finished.connect(self.anki_reviewer_closed)
+            self.web.page().runJavaScript("navbarButtons.get('anki-button')?.setAttribute('aria-pressed','true')")
+        if window.isMinimized():
+            window.showNormal()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def anki_reviewer_closed(self):
+        self.anki_reviewer = None
+        self.web.page().runJavaScript("navbarButtons.get('anki-button')?.setAttribute('aria-pressed','false')")
+        self.anki_stats_feed.update()
 
     def open_translation(self):
         self.hover_worker.cancel();self.lookup_worker.cancel();self.cancel_additional_lookups()

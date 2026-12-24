@@ -5,7 +5,7 @@ NAVBAR_DIVIDERS = tuple(f'navbar-divider-{number}' for number in range(1, 6))
 NAVBAR_TITLE = 'dictionary-home'
 NAVBAR_SEARCH = 'navbar-search'
 DEFAULT_NAVBAR_LAYOUT = {
-    'left': (NAVBAR_TITLE, 'reading-stats-button', 'translation-button', 'screen-ocr-button'),
+    'left': (NAVBAR_TITLE, 'reading-stats-button', 'translation-button', 'screen-ocr-button', 'anki-button'),
     'right': ('pin', 'pane-stay-visible', 'navbar-hide', 'avatar-toggle', 'rotate-panes', 'swap',
               'avatar-position', 'toolbar-tools-toggle', 'lookup-split', 'lookup-add-row',
               'lookup-close-extras', NAVBAR_DIVIDERS[0], 'dictionaries', 'settings'),
@@ -16,6 +16,7 @@ NAVBAR_ACTIONS = {
     'reading-stats-button': 'Profile',
     'translation-button': 'Translation',
     'screen-ocr-button': 'Screen OCR',
+    'anki-button': 'ukiAnki',
     'manga-ocr-button': 'Screen tab',
     'pin': 'Toggle keep above',
     'pane-stay-visible': 'Toggle dictionary fade',

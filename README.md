@@ -112,6 +112,16 @@ Ukijiten reads the active overlay's Yomitan term card format when available. Dic
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 
+### Review cards in ukiAnki
+
+Open Anki Desktop with AnkiConnect enabled, then select the **Anki stars** in the Ukijiten navbar. The window uses the active desktop collection. Anki chooses the next card, calculates the intervals and records each rating, including [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) scheduling when enabled in Anki.
+
+- Choose a deck and click **Study now**, or **Resume** the review already open in Anki. **Space** shows the answer. **1–4** choose the displayed ratings from left to right. **R** replays audio.
+- **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
+- **Sync** uses the sync account and server configured in Anki Desktop. After the deck is finished, **Sync now** does the same thing. Wait for **Synced**, then [sync your phone](https://docs.ankiweb.net/syncing.html) with the same account. If an older AnkiConnect version reports **Sync requested**, check desktop Anki for completion. Make any full upload or download choice in Anki.
+
+The reviewer uses the AnkiConnect connection in **Profile settings → Anki** when enabled and otherwise uses the dictionary's connection. Changing a Ukijiten learner does not switch the open Anki profile. Cards use Anki's rendered HTML, note type CSS and collection media. The card view has no access to the dictionary's commands, arbitrary local files or external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
+
 ## Profile
 
 Select the profile name to switch learners, create a **New profile** or rename the current one. The **Main** profile keeps your existing progress. Each profile has its own reading history, game library, study sources and widget layout. Profiles are local and require no sign-in. Dictionary presets, card creation settings, themes and images stay the same when you switch.
