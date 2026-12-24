@@ -122,3 +122,9 @@ def check_anki_review(window, js, wait_until):
         wait_until(lambda: not review.busy)
         assert review.mode == 'home'
         close_window(review)
+
+    # The offscreen platform can leave no active window after a dialog closes.
+    # A scripted click won't restore focus like a real click. Wait for both Qt
+    # and the page to finish the handoff before opening the next navbar menu.
+    window.activateWindow()
+    wait_until(lambda: window.isActiveWindow() and js('windowActive && !ownedPopupOpen'))
