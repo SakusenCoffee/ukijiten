@@ -105,7 +105,12 @@ button.active { background: rgba(255,255,255,.17); color: var(--text); }
 input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); padding: 12px 12px 12px 4px; font: 16px var(--font); }
 input::placeholder { color: var(--muted); }
 .searchbar input::placeholder { color:var(--ui-fg,var(--muted));opacity:.32;font-size:.82em; }
-#clear-query,#secondary-clear { margin-right:5px;font-size:21px; }
+.searchbar .search-clear {
+  margin-right:5px;font-size:21px;background:transparent;color:var(--muted);
+}
+.searchbar .search-clear:is(:hover,:focus-visible) { color:var(--text); }
+.searchbar .search-clear:focus-visible { outline-offset:-2px; }
+.searchbar .search-clear[hidden] { display:none; }
 .results { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; scrollbar-width: none; }
 .results::-webkit-scrollbar { display: none; }
 .lookup-detail-back { position:sticky;top:0;z-index:2;display:block;margin:0 0 16px;width:32px;height:32px;border:1px solid var(--line);background:rgb(var(--panel-color-rgb,20,23,32));color:var(--text); }
@@ -193,8 +198,6 @@ input::placeholder { color: var(--muted); }
 #inline-settings input[type=range] { width: 100%; padding: 0; accent-color: #8bb5eb; height: 20px; }
 #inline-settings .settings-range > span:last-child { font-size: 12px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 #inline-settings > button:last-child { margin-top: 24px; }
-
-#clear-query[hidden] { display: none !important; }
 
 #inline-settings .settings-source-buttons { display:flex; flex-wrap:wrap; gap:10px; margin:16px 0 10px; }
 #inline-settings input:disabled, #inline-settings select:disabled { opacity:.35; cursor:not-allowed; }
@@ -330,7 +333,6 @@ input::placeholder { color: var(--muted); }
 
 @media(prefers-reduced-motion:reduce) { #toolbar { transition:none; } }
 
-#clear-query[hidden],#secondary-clear[hidden] { display:none!important; }
 #lookup-divider { flex:0 0 8px;cursor:col-resize;touch-action:none;background:transparent;position:relative; }
 #lookup-divider:hover,#lookup-divider:focus-visible { background:transparent;outline:none; }
 #lookup-divider[hidden] { display:none!important; }
@@ -589,15 +591,17 @@ input::placeholder { color: var(--muted); }
 #inline-settings .settings-collapse-space[hidden] { display:none; }
 #inline-settings .settings-font-family { display:block;max-width:100%; }
 #inline-settings .settings-font-family select { width:320px;max-width:100%; }
-#inline-settings .settings-font-layout { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;max-width:1000px;align-items:start; }
+#inline-settings [data-section=main-entry-text-size] { container-type:inline-size; }
+#inline-settings .settings-font-layout {
+  display:grid;grid-template-columns:minmax(240px,min(400px,42%)) minmax(0,1fr);
+  width:100%;row-gap:18px;align-items:start;
+}
+@container (max-width:620px) {
+  #inline-settings .settings-font-layout { grid-template-columns:minmax(0,1fr); }
+}
 #inline-settings .settings-font-grid { display:flex;flex-wrap:wrap;gap:8px;align-content:start; }
 #inline-settings .settings-font-grid .settings-row { display:inline-flex;align-items:center;gap:8px;width:auto;max-width:100%;min-height:36px;padding:4px 9px;margin:0;border:1px solid color-mix(in srgb,var(--text) 16%,transparent);border-radius:6px; }
 #inline-settings .settings-font-grid input { width:42px;flex:none;text-align:center; }
-.settings-font-example { min-width:0;overflow-wrap:anywhere; }
-.settings-font-example > small { color:var(--muted);font-size:12px; }
-.settings-font-example .entry { border:0;margin:0;padding:8px 0; }
-.settings-font-example blockquote { margin:12px 0; }
-@media(max-width:650px){#inline-settings .settings-font-layout { grid-template-columns:minmax(0,1fr); }}
 
 #inline-settings button.settings-section-divider:is(:hover,:active,:focus),
 #inline-settings button.settings-collapse-space:is(:hover,:active,:focus) { background:transparent!important;box-shadow:none!important;filter:none;cursor:default; }
@@ -712,7 +716,6 @@ input::placeholder { color: var(--muted); }
 #pane-stay-visible[aria-pressed=false] .visibility-eye-closed { opacity:.8; }
 @media(prefers-reduced-motion:reduce) { #pane-stay-visible :is(.visibility-eye-open,.visibility-eye-closed) { transition:none; } }
 
-#inline-settings .settings-font-layout { grid-template-columns:minmax(280px,400px) minmax(0,1fr);max-width:none;width:100%;gap:clamp(20px,4vw,64px); }
 #inline-settings .settings-font-family { width:100%;max-width:none;display:flex;flex-wrap:wrap;gap:8px; }
 #inline-settings .settings-row.settings-font-family select { max-width:min(400px,100%);flex:8 1 160px; }
 #inline-settings .entry-writing-mode { width:auto;min-width:72px;padding:4px 9px;font-size:13px; }
@@ -744,19 +747,30 @@ input::placeholder { color: var(--muted); }
 #inline-settings .palette-menu button:is(:hover,:focus-visible) {
   background:color-mix(in srgb,currentColor 12%,transparent);outline:none;color:inherit;
 }
-#inline-settings .settings-font-example { min-width:0;width:100%;max-width:100%;overflow-wrap:anywhere; }
+/* The guide and the drag surface share both edges. Keep the rule out of
+   layout so it never changes the distance available to the entry. */
+.settings-font-example {
+  --preview-line:color-mix(in srgb,var(--ui-stroke,var(--muted)) 64%,transparent);
+  position:relative;min-width:0;overflow:clip;overflow-wrap:anywhere;cursor:grab;touch-action:pan-y;
+}
+.settings-font-example:active { cursor:grabbing; }
+.settings-font-example::before {
+  content:'';position:absolute;inset:7px 0 0;z-index:1;pointer-events:none;
+  border:1px solid var(--preview-line);border-top:0;
+}
+.vertical-entries .settings-font-example::before { bottom:12px;border-bottom:0; }
+.settings-font-example .entry { border:0;margin:0;padding:8px 6px;overflow:visible;min-height:min-content; }
 .settings-font-example .entry :is(h3,.reading,.definition,.example-sentence,blockquote) { white-space:normal;overflow-wrap:anywhere;max-width:100%; }
 .settings-font-example .entry .definition { word-break:normal; }
-#inline-settings .settings-font-example blockquote { margin-inline:0; }
-@media(max-width:720px) { #inline-settings .settings-font-layout { grid-template-columns:minmax(0,1fr); } }
-
-#inline-settings .settings-font-example { align-self:start; }
-.settings-font-example .entry { overflow:visible;min-height:min-content; }
-#inline-settings .settings-font-layout { grid-template-columns:minmax(240px,min(400px,42%)) minmax(0,1fr); }
-.vertical-entries .settings-font-example .entry { flex-wrap:nowrap;gap:8px; }
-.vertical-entries .settings-font-example .entry > :is(.definition,.entry-examples) { flex-basis:0;min-width:1em; }
+#inline-settings .settings-font-example blockquote { margin:12px 0; }
+/* Measure the sample by its text columns, without the results' 360px minimum. */
+.vertical-entries .settings-font-example .entry {
+  width:max-content;min-width:0;max-width:none;flex-wrap:nowrap;gap:8px;padding-inline:6px;
+}
+.vertical-entries .settings-font-example .entry > :is(.definition,.entry-examples) {
+  flex:none;width:max-content;max-width:none;
+}
 .vertical-entries .settings-font-example .entry > :is(.frequency-row,.pitch-row) { max-width:22%; }
-@media(max-width:720px) { #inline-settings .settings-font-layout { grid-template-columns:minmax(0,1fr); } }
 
 #toolbar #toolbar-tools.navbar-tool-popup { padding:12px 8px 10px; }
 #toolbar .navbar-tool-popup .toolbar-tool-items { gap:8px;align-items:start; }
@@ -790,10 +804,6 @@ input::placeholder { color: var(--muted); }
 #inline-settings #settings-back-to-top[hidden] { display:none; }
 
 #inline-settings .settings-preview-group:has(> [data-section="main-motion-visibility"]) > .settings-preview-heading { display:none; }
-
-.settings-font-example { cursor:grab;touch-action:pan-y; }
-.settings-font-example:active { cursor:grabbing; }
-.vertical-entries .settings-font-example .entry { padding-inline:4px; }
 
 .dictionary { position:relative;padding-left:12px; }
 .dictionary > .dictionary-collapse-rail { position:absolute;left:0;top:38px;bottom:8px;width:12px;height:auto;padding:0;border:0;border-radius:0;background:transparent!important; }
@@ -964,13 +974,15 @@ body.navbar-dragging,body.navbar-dragging * { cursor:grabbing!important; }
   background:linear-gradient(var(--line),var(--line)) center / 1px 21px no-repeat;
 }
 
-.entry-position-hint { display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px;line-height:1;margin:0 0 8px;pointer-events:none; }
-#inline-settings .entry-column-height { display:flex;align-items:center;gap:10px;width:100%;height:24px;min-height:24px;margin-top:10px;padding:0;background:transparent!important;border:0;border-radius:0;cursor:ns-resize;touch-action:none;color:var(--muted);font:11px var(--font); }
-#inline-settings .entry-column-height::before { content:'';height:1px;background:var(--line);flex:1; }
-#inline-settings .entry-column-height::after { content:'';height:1px;background:var(--line);flex:1; }
+.entry-position-hint { display:flex;align-items:center;gap:10px;color:var(--ui-quiet,var(--muted));font-size:15px;line-height:1;margin:0 0 8px;pointer-events:none; }
+#inline-settings .entry-column-height { display:flex;align-items:center;gap:10px;width:100%;height:24px;min-height:24px;margin-top:10px;padding:0;background:transparent!important;border:0;border-radius:0;cursor:ns-resize;touch-action:none;color:var(--ui-quiet,var(--muted));font:11px var(--font); }
+.entry-position-hint::before,.entry-position-hint::after,
+#inline-settings .entry-column-height::before,#inline-settings .entry-column-height::after {
+  content:'';height:1px;background:var(--preview-line);flex:1;
+}
 #inline-settings .entry-column-height[hidden] { display:none; }
+#inline-settings button.entry-column-height:focus-visible { outline:1px dotted currentColor;outline-offset:-2px; }
 
-.entry-position-hint { justify-content:center;gap:24px; }
 #inline-settings .dictionary-settings-dashboard { max-width:none; }
 #inline-settings .dictionary-settings-dashboard > header { margin-bottom:16px; }
 #inline-settings[data-page=dictionaries] .dictionary-settings-dashboard h2 { margin:0;font-size:24px;letter-spacing:0; }

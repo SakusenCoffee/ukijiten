@@ -639,7 +639,7 @@ function dismissDefinitionHint(){
   for(const {input} of lookupCells.values()) input.placeholder='';
 }
 function registerLookupCell(id,root){
-  const input=root.querySelector('input'),output=root.querySelector('.results'),clear=root.querySelector('button:not(.search-icon)');
+  const input=root.querySelector('input'),output=root.querySelector('.results'),clear=root.querySelector('.search-clear');
   if(!motion.definition_search_used) input.placeholder='/word for definition search';
   root.dataset.lookupId=id;
   new ResizeObserver(()=>{if(document.documentElement.classList.contains('vertical-entries'))scheduleVerticalFit();}).observe(root);
@@ -705,7 +705,7 @@ lookupArea.addEventListener('pointerdown',event=>{const pane=event.target.closes
 function createLookupCell(id){
   if(lookupCells.has(id))return lookupCells.get(id);
   const root=document.createElement('section');root.className='lookup-pane';root.id='lookup-pane-'+id;
-  root.innerHTML='<div class="searchbar"><button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button><input type="text" autocomplete="off"><button type="button" title="Clear search" aria-label="Clear search" hidden>×</button></div><div class="results"></div>';
+  root.innerHTML='<div class="searchbar"><button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button><input type="text" autocomplete="off"><button class="search-clear" type="button" title="Clear search" aria-label="Clear search" hidden>×</button></div><div class="results"></div>';
   return registerLookupCell(id,root);
 }
 function normalizedLookupWeights(values,count){

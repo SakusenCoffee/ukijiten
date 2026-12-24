@@ -50,14 +50,14 @@
   <div class="searchbar">
     <button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button>
     <input id="query" type="text" placeholder="" value="INITIAL_QUERY" autocomplete="off" autofocus>
-    <button id="clear-query" type="button" title="Clear search" aria-label="Clear search">×</button>
+    <button id="clear-query" class="search-clear" type="button" title="Clear search" aria-label="Clear search">×</button>
     <span id="ocr-status" role="status" aria-live="polite" hidden></span>
   </div>
   <div id="results" class="results"></div>
   </section>
   <div id="lookup-divider" role="separator" tabindex="0" aria-label="Resize lookup panes" aria-orientation="vertical" hidden></div>
   <section class="lookup-pane" id="secondary-lookup" hidden>
-    <div class="searchbar"><button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button><input id="secondary-query" type="text" aria-label="Right lookup" autocomplete="off"><button id="secondary-clear" type="button" aria-label="Clear right lookup">×</button></div>
+    <div class="searchbar"><button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button><input id="secondary-query" type="text" aria-label="Right lookup" autocomplete="off"><button id="secondary-clear" class="search-clear" type="button" aria-label="Clear right lookup">×</button></div>
     <div id="secondary-results" class="results"></div>
   </section>
   </div>
@@ -640,7 +640,11 @@ function showSettings(values) {
   example.addEventListener('pointerdown',event=>{
     if(event.button!==0||event.target.closest('button,input,select,a'))return;
     const entry=example.querySelector('.entry'),key=motion.vertical_entries?'entry_position_vertical':'entry_position_horizontal';
-    entryDrag={id:event.pointerId,x:event.clientX,key,position:motion[key]??(motion.vertical_entries?100:0),space:Math.max(1,example.clientWidth-entry.getBoundingClientRect().width),moved:false};
+    // Use the same travel as CSS left + translate. When the sample is wider
+    // than the guide, dragging pans across it from one edge to the other.
+    const space=example.getBoundingClientRect().width-entry.getBoundingClientRect().width;
+    if(Math.abs(space)<1)return;
+    entryDrag={id:event.pointerId,x:event.clientX,key,position:motion[key]??(motion.vertical_entries?100:0),space,moved:false};
     example.setPointerCapture(event.pointerId);event.preventDefault();
   });
   example.addEventListener('pointermove',event=>{

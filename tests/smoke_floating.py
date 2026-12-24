@@ -1649,6 +1649,36 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("!!(document.querySelector('[data-setting=font_frequency]').compareDocumentPosition(document.querySelector('[data-setting=font_pitch]'))&Node.DOCUMENT_POSITION_FOLLOWING)")
         assert not js("document.getElementById('inline-settings').textContent.includes('Manage dictionaries')")
         js("document.querySelector('[data-section=main-entry-text-size]').open=true")
+        # At either writing direction's left limit the sample must meet the
+        # controls, including the text inside the vertical definition.
+        assert js("""(() => {
+            const preview=document.querySelector('.settings-font-example');
+            const entry=preview.querySelector('.entry'), grid=preview.previousElementSibling;
+            const section=preview.closest('.settings-section'), oldWidth=section.style.width;
+            try {
+                section.style.width='940px';
+                const guide=preview.getBoundingClientRect();
+                if (Math.abs(grid.getBoundingClientRect().right-guide.left)>1 ||
+                    !parseFloat(getComputedStyle(preview,'::before').borderLeftWidth)) return false;
+                for (const vertical_entries of [false,true]) {
+                    const settings={...motion,vertical_entries,entry_column_characters:18,
+                        entry_position_vertical:0,entry_position_horizontal:0};
+                    applyEntryFonts(settings);
+                    fitVerticalEntries();
+                    const text=document.createRange();
+                    text.selectNodeContents(entry.querySelector(vertical_entries ? 'blockquote' : 'h3'));
+                    if (Math.abs(text.getBoundingClientRect().left-guide.left)>30) return false;
+                    applyEntryPosition({...settings,entry_position_vertical:100,entry_position_horizontal:100});
+                    if (Math.abs(entry.getBoundingClientRect().right-guide.right)>1) return false;
+                }
+                section.style.width='460px';
+                const narrow=preview.getBoundingClientRect(), controls=grid.getBoundingClientRect();
+                return narrow.top>=controls.bottom && Math.abs(narrow.left-controls.left)<1;
+            } finally {
+                section.style.width=oldWidth;
+                applyEntryFonts(motion);
+            }
+        })()""")
         assert js("document.querySelector('[data-section=main-entry-text-size]').parentElement.querySelector('[data-setting]').dataset.setting")=='font_family'
         assert js("document.querySelector('[data-setting=font_headword] span').textContent.endsWith('Headword (px)')")
         assert js("[...document.querySelectorAll('[data-setting=font_family] optgroup')].some(group=>group.label==='Chinese · Simplified')")
@@ -2435,6 +2465,12 @@ with tempfile.TemporaryDirectory() as directory:
             });
         })()"""))
         assert all(tavern_checks.values()),tavern_checks
+        assert js("""[...document.querySelectorAll('.searchbar')].every(bar => {
+            const clear=getComputedStyle(bar.querySelector('.search-clear'));
+            return clear.backgroundImage==='none' && clear.backgroundColor==='rgba(0, 0, 0, 0)' &&
+                clear.boxShadow==='none' && clear.borderWidth==='0px' &&
+                getComputedStyle(bar.querySelector('.search-icon')).backgroundImage!=='none';
+        })""")
         assert js("document.querySelector('.entry-writing-mode').textContent") == 'Vertical'
         assert js("getComputedStyle(document.querySelector('#appearance-settings-tabs button')).color===getComputedStyle(document.querySelector('button.settings-preview-heading')).color")
         js("setPersonalColors(false)")

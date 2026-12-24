@@ -6,7 +6,7 @@
 html :is(#toolbar, #inline-settings, .searchbar, .recording-menu, #content, header) {
   --accent: var(--ui-active);
 }
-html :is(#toolbar,.searchbar,header,.recording-menu) button,
+html :is(#toolbar,.searchbar,header,.recording-menu) button:not(:where(.search-clear)),
 html #inline-settings button:not(:where(
   :disabled, .settings-preview-heading, .settings-section-divider, .settings-collapse-space,
   .settings-section-tabs *, .capture-section-toggle, .capture-quick-controls *, .stats-collapse-rail, .stats-collapse-button,
@@ -41,7 +41,7 @@ html #inline-settings :is(input[type=text], input[type=url], textarea, select):n
   color-scheme:var(--ui-scheme,dark);
 }
 html #inline-settings option { background: var(--ui-panel); color: var(--ui-fg); }
-html :is(#toolbar,#inline-settings,.searchbar,header,.recording-menu) button:not(:disabled):is(:hover,:focus-visible,.active,.navbar-highlighted,[aria-pressed=true]:not(:where(#toolbar *)),[aria-selected=true]),
+html :is(#toolbar,#inline-settings,.searchbar,header,.recording-menu) button:not(:disabled,.search-clear,.entry-column-height):is(:hover,:focus-visible,.active,.navbar-highlighted,[aria-pressed=true]:not(:where(#toolbar *)),[aria-selected=true]),
 html .word-buttons .word-button:is(:hover,:focus-visible,.word-browse) {
   --text: var(--ui-on);
   background: var(--ui-selected);
@@ -49,7 +49,7 @@ html .word-buttons .word-button:is(:hover,:focus-visible,.word-browse) {
   border-color: var(--ui-stroke);
   box-shadow: var(--ui-selected-relief,var(--ui-relief));
 }
-html :is(#toolbar,#inline-settings,.searchbar,header) button:focus-visible { outline:2px solid var(--ui-focus); outline-offset:2px; }
+html :is(#toolbar,#inline-settings,.searchbar,header) button:focus-visible:not(:where(.search-clear,.entry-column-height)) { outline:2px solid var(--ui-focus); outline-offset:2px; }
 html :is(#toolbar,#inline-settings) button:disabled { color:var(--muted); box-shadow:none; }
 html #inline-settings :is(.settings-preview-heading,.settings-section-divider,.settings-collapse-space,
   .settings-section-tabs button,.capture-section-tabs button,.stats-collapse-rail,.stats-collapse-button,.stats-edit-title) {
