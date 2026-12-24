@@ -36,6 +36,12 @@ def run():
             QTest.qWait(25)
         assert loaded == [True]
         assert js('document.querySelectorAll("#picker .choices button").length') == 5
+        js("""(() => {
+            const picker = document.querySelector('#pref-theme');
+            picker.selectedIndex = 1;
+            picker.dispatchEvent(new Event('change'));
+        })()""")
+        assert js("themeSelect.selectedIndex === 1 && document.querySelector('#theme').textContent === themes[themeSelect.value]")
         for narrow in (False, True):
             if narrow:
                 js('document.getElementById("width").click()')
@@ -43,6 +49,8 @@ def run():
                 page, layout = divmod(index % 6, 3)
                 js(f'display({page},{layout});setTheme({theme!r})')
                 QTest.qWait(350)
+                assert js("document.querySelector('#pref-theme')?.value") == theme
+                assert js("themeSelect.value") == theme
                 assert js('main.scrollWidth <= main.clientWidth + 1'), (narrow, page, layout)
                 assert js('main.clientHeight > 0')
                 if page:

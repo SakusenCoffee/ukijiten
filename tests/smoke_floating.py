@@ -13,7 +13,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from PySide6.QtWidgets import QComboBox, QDialog, QFileDialog, QInputDialog, QPushButton, QApplication, QWidget, QStyle, QStyleOptionViewItem, QSystemTrayIcon
 from PySide6.QtTest import QTest
 from PySide6.QtCore import Qt, QEvent, QPointF, QPoint, QPropertyAnimation
-from PySide6.QtCore import qInstallMessageHandler
+from PySide6.QtCore import QTimer, qInstallMessageHandler
 from PySide6.QtGui import QColor, QImage, QEnterEvent
 from unittest.mock import patch
 from PySide6.QtNetwork import QHostAddress
@@ -2143,11 +2143,17 @@ with tempfile.TemporaryDirectory() as directory:
             window.update_preference('avatar_enabled',False)
             window.update_preference('avatar_enabled',True)
             assert window.side_pane_animation.state()==QPropertyAnimation.State.Running
-            window.close()
-            assert window.side_pane_animation.state()==QPropertyAnimation.State.Stopped
-            assert not hasattr(window,'_side_pane_minimum')
-            assert not window.avatar_timer.isActive() and not window.background_timer.isActive()
-            wait_until(lambda:window.renderer_released)
+            # A busy renderer can respond after the first idle timeout.
+            remember = window.remember_closed_view
+            def delayed_snapshot(deadline, data):
+                QTimer.singleShot(100, lambda: remember(deadline, data))
+            with patch.object(window, 'remember_closed_view', new=delayed_snapshot):
+                window.close()
+                assert window.side_pane_animation.state()==QPropertyAnimation.State.Stopped
+                assert not hasattr(window,'_side_pane_minimum')
+                assert not window.avatar_timer.isActive() and not window.background_timer.isActive()
+                wait_until(lambda:window.renderer_released)
+            assert window.closed_view.get('view') == 'manga-ocr'
             assert not window.page_loaded
             assert window.avatar.movie is None and window.avatar.original.isNull()
             window.show_and_raise()

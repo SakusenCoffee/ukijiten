@@ -1287,6 +1287,7 @@ class FloatingDictionary(QWidget):
         self.connect_web_page()
         self.renderer_released = False
         self.closed_view = {}
+        self.view_snapshot_deadline = 0
         self.pending_frontend_query = ''
         self.renderer_idle = QTimer(self, singleShot=True, interval=10000)
         self.renderer_idle.timeout.connect(self.release_closed_renderer)
@@ -1856,9 +1857,12 @@ class FloatingDictionary(QWidget):
     def release_closed_renderer(self):
         if self.isVisible() or self.quitting or self.renderer_released:
             return
-        if self.ocr_busy:
+        # The renderer owns the current view until its asynchronous snapshot
+        # arrives. Give a busy page time to reply, without retaining a hung one.
+        if self.ocr_busy or monotonic() < self.view_snapshot_deadline:
             self.renderer_idle.start()
             return
+        self.view_snapshot_deadline = 0
         self.avatar.clear_image()
         self.hide_hover_popup()
         if self.hover_popup is not None:
@@ -1887,6 +1891,7 @@ class FloatingDictionary(QWidget):
             self.windowHandle().installEventFilter(self.pane_animation)
         self.pane_animation.sync()
         self.renderer_idle.stop()
+        self.view_snapshot_deadline = 0
         if self.tray_media is not None:
             rotate_avatar, rotate_background = self.tray_media
             self.tray_media = None
@@ -3839,19 +3844,24 @@ class FloatingDictionary(QWidget):
                     self.avatar.movie.setPaused(True)
             self.closed_view = {}
             if self.page_loaded:
+                deadline = self.view_snapshot_deadline = monotonic() + 2
                 self.web.page().runJavaScript(
                     "(() => { const area = document.getElementById('inline-settings');"
                     "const manga=area?.dataset.page==='screen-ocr'&&screenOcrTab==='ocr'&&captureSection==='manga';"
                     "return JSON.stringify({query:query.value, view:(manga?'manga-ocr':area?.dataset.page) ||"
                     "(document.getElementById('reading-stats') ? 'stats' : area ? 'settings' : '')}); })()",
-                    self.remember_closed_view,
+                    lambda data: self.remember_closed_view(deadline, data),
                 )
             self.hide()
             self.renderer_idle.start()
             event.ignore()
 
-    def remember_closed_view(self, encoded):
-        if not self.isVisible() and isinstance(encoded, str):
+    def remember_closed_view(self, deadline, encoded):
+        # A quick reopen and second close can leave the first reply in flight.
+        if deadline != self.view_snapshot_deadline:
+            return
+        self.view_snapshot_deadline = 0
+        if isinstance(encoded, str):
             self.closed_view = json.loads(encoded)
 
 
