@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("getComputedStyle(pin).backgroundColor")=='rgba(0, 0, 0, 0)'
         assert js("""(()=>{const toggle=document.getElementById('avatar-toggle');
             return !toggle.classList.contains('navbar-highlighted') ||
-                getComputedStyle(toggle).backgroundColor!=='rgba(0, 0, 0, 0)';
+                toggle.dataset.highlightStyle==='border' && getComputedStyle(toggle).boxShadow!=='none';
         })()""")
         assert not js("document.querySelector('.navbar-tool-caption')")
         assert js("document.getElementById('pane-stay-visible').getAttribute('aria-pressed')")=='true'
@@ -1453,14 +1453,17 @@ with tempfile.TemporaryDirectory() as directory:
            document.querySelector('#dictionary-group-controls input').value='Original';
            document.querySelector('#dictionary-group-controls form').requestSubmit()""")
         wait_until(lambda:js("document.getElementById('dictionary-group').value")=='Original')
-        js("document.querySelector('#main-dictionary-list > div .popup-order-buttons button:nth-child(2)').click()")
-        wait_until(lambda:js("!document.querySelector('#dictionary-group-controls [data-overwrite]').disabled"))
-        js("document.querySelector('[data-metadata-key=main_frequency_paths]').click()")
-        wait_until(lambda:not window.metadata_selection()[0])
+        assert js("[...document.getElementById('dictionary-group').options].every(option=>option.value)")
+        assert not js("!!document.querySelector('#dictionary-group-controls [data-overwrite]')")
         js("""document.querySelector('#dictionary-group-controls [data-new]').click();
            document.querySelector('#dictionary-group-controls input').value='No frequency';
            document.querySelector('#dictionary-group-controls form').requestSubmit()""")
         wait_until(lambda:js("document.getElementById('dictionary-group').value")=='No frequency')
+        js("document.querySelector('#main-dictionary-list > div .popup-order-buttons button:nth-child(2)').click()")
+        wait_until(lambda:[row[0] for row in window.db.execute('SELECT id FROM dictionaries ORDER BY sort_order,id')]!=original_ids)
+        js("document.querySelector('[data-metadata-key=main_frequency_paths]').click()")
+        wait_until(lambda:not window.metadata_selection()[0])
+        assert not window.dictionary_groups.load()['groups']['No frequency']['frequency']['paths']
         js("const groupSelect=document.getElementById('dictionary-group');groupSelect.value='Original';groupSelect.dispatchEvent(new Event('change'))")
         wait_until(lambda:window.dictionary_groups.load()['selected']=='Original')
         assert [row[0] for row in window.db.execute('SELECT id FROM dictionaries ORDER BY sort_order,id')]==original_ids
@@ -2212,10 +2215,11 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.getElementById('appearance-settings-tabs').firstElementChild.textContent") == "App behavior"
         assert js("!navbarDisabled.hidden && navbarDividerTool.inert && navbarDisabled.parentElement===navbarEditor")
         wait_until(lambda:js("Math.abs(navbar.getBoundingClientRect().bottom-navbarEditor.getBoundingClientRect().top)<2"))
-        assert js("getComputedStyle(document.getElementById('settings')).boxShadow==='none'")
+        assert js("getComputedStyle(document.getElementById('reading-stats-button')).boxShadow==='none'")
+        assert js("document.getElementById('settings').dataset.highlightStyle==='border' && getComputedStyle(document.getElementById('settings')).boxShadow.includes('inset')")
         js("document.querySelector('.navbar-edit-toggle').click()")
         assert js("navbar.classList.contains('navbar-editing') && !toolItems.childElementCount && Object.keys(navbarGroups).join(',')==='left,right'")
-        assert js("getComputedStyle(document.getElementById('settings')).boxShadow!=='none'")
+        assert js("getComputedStyle(document.getElementById('reading-stats-button')).boxShadow!=='none'")
         assert js("""(() => {
             const move = app.start_move;
             let windowDrags = 0;

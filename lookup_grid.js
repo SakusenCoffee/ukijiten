@@ -20,15 +20,15 @@ function syncLookupPreset(cell) {
   control.hidden = !motion.lookup_split || !names.length;
   if (control.hidden) return;
   const select = control.querySelector('select');
-  const name = preset || selected || 'Current setup';
+  const name = preset || selected;
   control.querySelector('span').textContent = name;
   control.title = 'Dictionary preset · ' + name;
   const signature = JSON.stringify(names);
   if (control.optionsKey !== signature) {
     control.optionsKey = signature;
-    select.replaceChildren(new Option('Follow settings', ''), ...names.map(value => new Option(value, value)));
+    select.replaceChildren(...names.map(value => new Option(value, value)));
   }
-  if (select.value !== preset) select.value = preset;
+  if (select.value !== name) select.value = name;
 }
 
 function createLookupPreset(cell) {
@@ -38,8 +38,7 @@ function createLookupPreset(cell) {
   control.innerHTML = '<span></span><svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><select aria-label="Dictionary preset for this pane"></select>';
   const select = control.querySelector('select');
   select.onchange = () => {
-    if (select.value) motion.lookup_pane_groups[cell.id] = select.value;
-    else delete motion.lookup_pane_groups[cell.id];
+    motion.lookup_pane_groups[cell.id] = select.value;
     syncLookupPreset(cell);
     app.preference('lookup_pane_groups', JSON.stringify(motion.lookup_pane_groups));
     cell.input.focus({preventScroll:true});

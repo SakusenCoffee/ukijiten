@@ -413,11 +413,10 @@ function updateDictionaryGroupControls(groups, error='') {
   const panel = document.getElementById('dictionary-group-controls');
   if (!panel) return;
   const select = panel.querySelector('select');
-  select.replaceChildren(new Option('Current setup', ''), ...groups.names.map(name => new Option(name, name)));
+  select.replaceChildren(...groups.names.map(name => new Option(name, name)));
   select.value = groups.selected;
-  panel.querySelector('[data-overwrite]').disabled = !groups.changed;
   const status = panel.querySelector('[role=status]');
-  status.textContent = error || (groups.changed ? 'Unsaved changes' : '');
+  status.textContent = error;
   if (!error && panel.querySelector('form').dataset.saving) {
     panel.querySelector('form').hidden = true;
     panel.querySelector('input').value = '';
@@ -432,17 +431,16 @@ function dictionaryGroupControls() {
   card.className = 'stats-surface';
   card.innerHTML = `<div class="dictionary-group-bar"><label for="dictionary-group">Dictionary preset</label>
     <select id="dictionary-group"></select>
-    <div class="dictionary-group-actions"><button type="button" data-new>Save new…</button><button type="button" data-overwrite>Overwrite</button></div>
+    <div class="dictionary-group-actions"><button type="button" data-new>New preset…</button></div>
     <span role="status"></span></div>
     <form class="dictionary-group-form" hidden><input aria-label="Preset name" placeholder="Preset name" maxlength="80" required>
-    <button type="submit">Save preset</button><button type="button" data-cancel>Cancel</button></form>`;
+    <button type="submit">Create preset</button><button type="button" data-cancel>Cancel</button></form>`;
   const select = card.querySelector('select');
   const form = card.querySelector('form');
   const input = form.querySelector('input');
   const send = (action, name) => app.dictionary_action(action, JSON.stringify(name));
   select.onchange = () => send('group_select',select.value);
   card.querySelector('[data-new]').onclick = () => { form.hidden = false;input.focus(); };
-  card.querySelector('[data-overwrite]').onclick = () => send('group_overwrite',select.value);
   form.querySelector('[data-cancel]').onclick = () => { form.hidden = true;input.value = ''; };
   form.onsubmit = event => {
     event.preventDefault();
@@ -454,7 +452,7 @@ function dictionaryGroupControls() {
   return card;
 }
 
-function showDictionarySettings(values,dictionaries,notice='',groups={names:[],selected:'',changed:false}) {
+function showDictionarySettings(values,dictionaries,notice='',groups={names:['Main'],selected:'Main'}) {
   closeSettings();
   const area=createAppPage('Dictionaries','dictionaries');
   const page = document.createElement('div');page.className = 'reading-stats dictionary-settings-dashboard';area.append(page);

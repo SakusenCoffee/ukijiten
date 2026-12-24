@@ -1,6 +1,5 @@
 /* Tavern. Oxblood leather, brass edging, and dark green cloth. */
 :root {
-  --navbar-default-highlight:border;
   --ui-group:linear-gradient(165deg,#3b2920ec,#261913e8);
   --ui-thumb:linear-gradient(#ffe9ba,#b98548);
   --ui-thumb-on:linear-gradient(#583424,#281810);

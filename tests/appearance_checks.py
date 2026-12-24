@@ -198,7 +198,9 @@ def check_appearance(window, root, js, wait_until):
     snapshot = dictionary_snapshot(catalog, window.popup_config.values)
     source = window.db.execute("SELECT path FROM dictionaries WHERE title='国語'").fetchone()[0]
     group = dict(snapshot,catalog=[[path,path==source] for path,_ in snapshot['catalog']])
+    initial_preset = window.dictionary_groups.summary()['selected']
     window.dictionary_groups.save('Japanese definitions',group)
+    window.dictionary_groups.apply(initial_preset,snapshot,window.popup_config)
     window.publish_dictionary_group_state()
     js("resetLookupGrid();document.getElementById('lookup-split').click()")
     js("setLookupPaneView(1,'dictionary')")
@@ -229,7 +231,8 @@ def check_appearance(window, root, js, wait_until):
     wait("lookupCells.get(1).preset.querySelector('span').textContent==='Japanese definitions'")
     js("lookupCells.get(1).input.value='玉ねぎ';submitLookup(1)")
     wait("lookupCells.get(1).output.textContent.includes('野菜')")
-    assert '0' not in window.settings['lookup_pane_groups']
+    assert window.settings['lookup_pane_groups']['0'] == initial_preset
+    assert js("[0,1].every(id=>[...lookupCells.get(id).preset.querySelectorAll('option')].every(option=>option.value))")
     assert window.dictionary_catalog()==catalog
 
     # The first pane can also be pinned, but never carries that override

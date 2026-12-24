@@ -183,6 +183,12 @@ function closeNavbarIconMenu() {
   hideNavbar();
 }
 
+const navbarHighlightOptions = [
+  ['full','Full','Full button'], ['border','Border','Border only'], ['bottom','Bottom','Bottom border only']
+];
+function navbarHighlightStyle(style) {
+  return style.highlight_style || motion.navbar_layout.palette?.highlight_style || 'border';
+}
 function syncNavbarHighlights() {
   const page = document.getElementById('inline-settings')?.dataset.page;
   const pages = {'reading-stats-button':'stats','screen-ocr-button':'screen-ocr',
@@ -194,8 +200,7 @@ function syncNavbarHighlights() {
     const target = navbarButtons.get(action);
     const active = target?.getAttribute('aria-pressed')==='true' || node.getAttribute('aria-expanded')==='true' ||
       (action===navbarTitleId ? !page : !!page && pages[action]===page);
-    if (style.highlight_style) node.dataset.highlightStyle = style.highlight_style;
-    else delete node.dataset.highlightStyle;
+    node.dataset.highlightStyle = navbarHighlightStyle(style);
     node.classList.toggle('navbar-highlighted',active && style.highlight !== false);
   }
 }
@@ -279,9 +284,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   styles.className = 'navbar-highlight-styles';
   styles.setAttribute('role','group');
   styles.setAttribute('aria-label','Highlight style');
-  const painted = document.getElementById(id)?.classList.contains('has-navbar-paint');
-  let selected = current.highlight_style || (painted ? 'border' :
-    getComputedStyle(navbar).getPropertyValue('--navbar-default-highlight').trim() || 'full');
+  let selected = navbarHighlightStyle(current);
   function updateHighlightStyles() {
     for (const button of styles.children) {
       button.disabled = !highlight.checked;
@@ -292,7 +295,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     updateHighlightStyles();
     save({highlight:highlight.checked});
   };
-  for (const [value,label,title] of [['full','Full','Full button'],['border','Border','Border only'],['bottom','Bottom','Bottom border only']]) {
+  for (const [value,label,title] of navbarHighlightOptions) {
     const button = document.createElement('button');
     button.type = 'button';
     button.title = button.ariaLabel = title;
@@ -632,7 +635,7 @@ function cancelNavbarEditing() {
   const reverted = {...original, icons, icon_order:[...order, ...icon_order.filter(id => !order.includes(id))]};
   for (const lane of navbarLanes) reverted[lane] = original[lane].filter(stillExists);
   setNavbarEditing(false);
-  saveNavbarLayout(reverted);
+  saveNavbarLayout(copyHighlightStyles(reverted,original));
   navbarEditToggle.focus({preventScroll:true});
 }
 

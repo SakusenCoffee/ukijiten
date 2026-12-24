@@ -204,7 +204,6 @@ class AnimationTests(unittest.TestCase):
         self.layer.change('effect', 'sakura')
         self.assertLessEqual(len(self.layer.weather.particles), 22)
         self.layer.weather.particles = []
-        # During the gap between close petals both panes should be unobstructed.
         with patch('pane_animation.monotonic', return_value=self.layer.started+10):
             both = self.window.grab().toImage()
             self.layer.change('side', False)
@@ -214,10 +213,10 @@ class AnimationTests(unittest.TestCase):
         self.assertEqual(both, bare)
         self.assertEqual(main_only, bare)
 
-    def test_sakura_petal_drifts_closer_respects_opacity_and_leaves_gaps(self):
+    def test_sakura_only_draws_small_petals_at_all_times(self):
         weather = Weather('sakura')
-        # Isolate the one close petal from the smaller background petals.
-        weather.particles = []
+        # A single particle makes bounding any extra foreground decoration unambiguous.
+        weather.particles = [(.65, .13, .96, 1.15)]
 
         def frame(w, h, t):
             image = QImage(w, h, QImage.Format.Format_RGBA8888)
@@ -229,20 +228,16 @@ class AnimationTests(unittest.TestCase):
             return Image.frombytes('RGBA', (w, h), bytes(image.constBits())).getchannel('A')
 
         for w, h in ((1400, 850), (375, 235), (245, 410)):
-            with self.subTest(window=(w,h)):
-                start = frame(w, h, .12).getbbox()
-                near = frame(w, h, 2.5)
-                x, y, right, bottom = near.getbbox()
-                self.assertGreater(y, start[3])
-                self.assertLess(right, start[0])
-                diameter = max(right-x, bottom-y)
-                self.assertGreater(diameter, 2*max(start[2]-start[0], start[3]-start[1]))
-                self.assertLessEqual(diameter, min(72, w*.12, h*.12)+2)
-                self.assertLessEqual(near.getextrema()[1], 166)
-                self.assertGreater(near.histogram()[0], w*h*.995)
-                self.assertIsNone(frame(w, h, 3.8).getbbox())
-                self.assertIsNone(frame(w, h, 10).getbbox())
-                self.assertIsNotNone(frame(w, h, 16).getbbox())
+            visible = 0
+            for time in (.12, 1, 2.5, 3.8, 10, 16, 17.2, 32):
+                with self.subTest(window=(w, h), time=time):
+                    alpha = frame(w, h, time)
+                    self.assertLessEqual(alpha.getextrema()[1], 166)
+                    if alpha.getbbox():
+                        visible += 1
+                        x, y, right, bottom = alpha.getbbox()
+                        self.assertLessEqual(max(right-x, bottom-y), 19)
+            self.assertGreaterEqual(visible, 5)
 
     def test_storm_varies_origin_height_and_number_of_streaks(self):
         strikes = [_strike_paths(1200, 760, seed) for seed in range(80)]

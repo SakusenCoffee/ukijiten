@@ -63,6 +63,14 @@ class NavbarSettings(unittest.TestCase):
         self.assertEqual(navbar_palette({'divisions': 9, 'bands': bands, 'blends': blends}),
                          {'divisions': 1, 'blends': [[0, .25], [.25, .5]], 'bands': [bands[1], bands[4]]})
 
+    def test_highlight_palette(self):
+        for style in ('full', 'border', 'bottom'):
+            palette = navbar_palette({'highlight_style':style, 'highlight_color':'#aba112'})
+            self.assertEqual(palette['highlight_style'], style)
+            self.assertEqual(palette['highlight_color'], '#aba112')
+            self.assertEqual(navbar_palette(palette), palette)
+        self.assertEqual(navbar_palette({'highlight_style':'x', 'highlight_color':'url(test)'}), navbar_palette({}))
+
     def test_legacy_layout(self):
         data = navbar_layout({'middle': ['settings'], 'disabled': ['navbar-search']})
         self.assertIn('settings', data['left'])

@@ -28,6 +28,22 @@
     verify(paletteToggle.nextElementSibling===navbarEditToggle && !paletteToggle.hidden,'palette before pencil');
     paletteToggle.click();
     verify(navbarEditing && !navbarColors.hidden,'palette starts editing with colors');
+    verify(defaultStyles.querySelector('[aria-pressed=true]').dataset.highlightStyle==='border','border by default');
+    defaultStyles.querySelector('[data-highlight-style=bottom]').click();
+    verify(el(icon).dataset.highlightStyle==='bottom' && el('settings').dataset.highlightStyle==='bottom','set default for all');
+    colorControl('highlight').click();
+    setChooserColor('#113355');
+    verify(getComputedStyle(el('settings')).boxShadow.includes('17, 51, 85'),'highlight preview');
+    colorControl('apply').click();
+    verify(layout().palette.highlight_color==='#113355' && !layout().palette.bands.length,'highlight separate from cells');
+    defaultStyles.querySelector('[data-highlight-style=full]').click();
+    verify(getComputedStyle(el('settings')).backgroundColor==='rgb(17, 51, 85)' &&
+      getComputedStyle(el('settings')).color==='rgb(255, 255, 255)','contrasting full highlight');
+    colorControl('undo').click();
+    colorControl('erase').click();
+    verify(!layout().palette.highlight_color,'clear only highlight');
+    for (let i=0;i<3;i++) colorControl('undo').click();
+    verify(el(icon).dataset.highlightStyle==='border' && before===JSON.stringify(layout()),'undo global style');
     navbarEditCancel.click();
     verify(!navbarEditing && navbarColors.hidden && !paletteToggle.hidden,'palette remains accessible');
     navbarEditToggle.click();
@@ -146,6 +162,10 @@
     const chosen = colorSamples.firstElementChild.title;
     colorControl('save').click();
     verify(pickerVisible() && layout().palette.bands[0][2]===chosen,'apply preview without closing');
+    colorControl('erase').click();
+    verify(!layout().palette.bands.length && pickerVisible(),'clear selected cell');
+    colorControl('undo').click();
+    verify(layout().palette.bands[0][2]===chosen,'restore cell');
     colorControl('undo').click();
     verify(!layout().palette.bands.length && pickerVisible(),'undo after apply');
     colorControl('save').click();

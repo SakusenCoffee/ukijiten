@@ -1,5 +1,5 @@
 """Procedural decorations for the dictionary. All coordinates are logical pixels."""
-from math import cos, pi, sin
+from math import pi, sin
 from random import Random
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -46,9 +46,8 @@ def _snowflake(p, radius):
             p.rotate(60)
 
 
-def _petal(p, scale=1):
+def _petal(p):
     # The cleft at the tip distinguishes cherry petals from leaves.
-    p.scale(scale, scale)
     p.translate(5, 6)
     petal = QPainterPath(QPointF(0, 5))
     petal.cubicTo(-4.7, 1.2, -3.9, -4.9, -1, -5)
@@ -60,27 +59,6 @@ def _petal(p, scale=1):
     gradient.setColorAt(.5, QColor('#ffc6d8'))
     gradient.setColorAt(1, QColor('#ee759b'))
     p.fillPath(petal, gradient)
-
-
-def _drift(p, petal, w, h, t):
-    # One petal occasionally tumbles closer, with quiet gaps between passes.
-    cycle, elapsed = divmod(t + .28, 15)
-    phase = cycle * 2.4
-    age = elapsed / (3.55 + .25*cos(phase))
-    if not 0 < age < 1:
-        return
-    u = age*age*(3-2*age)
-    x = w*(.66+.19*cos(phase)-.35*age+.045*sin(11*age+phase))
-    y = h*(-.02+.62*age+.58*age*age+.016*sin(16*age+phase))
-    scale = min(1, w/600, h/600)*(.16+.84*u)
-    p.save()
-    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    p.setOpacity(p.opacity() * min(.84, 6*age, 10*(1-age)))
-    p.translate(x, y)
-    p.rotate(phase*40+age*190+43*sin(phase+age*7))
-    p.scale(scale*(.62+.38*sin(phase+age*13)), scale)
-    p.drawPixmap(-30, -36, petal)
-    p.restore()
 
 
 def _raindrop(p, length):
@@ -195,7 +173,6 @@ class Weather:
             self.sprites = [_sprite(18, 18, lambda p: _snowflake(p, r)) for r in (1.1, 1.8, 2.6, 4.8)]
         elif effect == 'sakura':
             self.petal = _sprite(10, 12, _petal)
-            self.near_petal = _sprite(60, 72, lambda p: _petal(p, 6))
         else:
             if effect == 'storm':
                 self.storm_seed = Random().getrandbits(32)
@@ -224,7 +201,6 @@ class Weather:
                 painter.scale((.38+z)*(.17+.83*abs(sin(t*1.9+phase))), .56+.65*z)
                 painter.drawPixmap(-5, -6, self.petal)
                 painter.restore()
-            _drift(painter, self.near_petal, w, h, t)
         else:
             storm = self.effect == 'storm'
             if storm:

@@ -57,24 +57,47 @@ class DictionaryGroups:
         self.db.execute("INSERT OR REPLACE INTO settings VALUES ('dictionary_groups', ?)",
                         (json.dumps(data, ensure_ascii=False),))
 
-    def summary(self, current):
+    def remember(self, current, *, startup=False):
+        """Keep the active named preset in sync with the working catalog.
+
+        The caller owns the transaction so dictionary changes and the named
+        selection commit together. Old installations may have an unnamed setup.
+        """
         data = self.load()
         selected = data['selected']
-        saved = data['groups'].get(selected)
-        return {'selected': selected, 'names': list(data['groups']),
-                'changed': bool(saved and resolve_group(saved, current) != current)}
+        groups = data['groups']
+        if selected not in groups:
+            selected = next((name for name, group in groups.items()
+                             if resolve_group(group, current) == current), None)
+            if not selected:
+                taken = {name.casefold() for name in groups}
+                selected = 'Main'
+                number = 1
+                while selected.casefold() in taken:
+                    number += 1
+                    selected = f'Main {number}'
+            data['selected'] = selected
+        elif groups[selected] == current:
+            return
+        elif startup and resolve_group(groups[selected], current) != current:
+            # Older versions kept the last explicit save and an independent
+            # edited copy. Retain the former privately during migration.
+            self.db.execute("INSERT OR IGNORE INTO settings VALUES ('dictionary_groups_before_autosave', ?)",
+                            (json.dumps(data, ensure_ascii=False),))
+        groups[selected] = current
+        self.store(data)
 
-    def save(self, name, current, overwrite=False):
+    def summary(self):
         data = self.load()
-        if overwrite:
-            if name != data['selected'] or name not in data['groups']:
-                raise ValueError('Select the group to overwrite.')
-        elif not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
-            raise ValueError('Enter a group name of up to 80 characters.')
-        else:
-            name = name.strip()
-            if any(existing.casefold() == name.casefold() for existing in data['groups']):
-                raise ValueError('A group with this name already exists.')
+        return {'selected': data['selected'], 'names': list(data['groups'])}
+
+    def save(self, name, current):
+        data = self.load()
+        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+            raise ValueError('Enter a preset name of up to 80 characters.')
+        name = name.strip()
+        if any(existing.casefold() == name.casefold() for existing in data['groups']):
+            raise ValueError('A preset with this name already exists.')
         data['groups'][name] = current
         data['selected'] = name
         with self.db:
@@ -82,13 +105,9 @@ class DictionaryGroups:
 
     def apply(self, name, current, popup_settings):
         data = self.load()
-        if not isinstance(name, str) or (name and name not in data['groups']):
-            raise ValueError('This dictionary group is unavailable.')
+        if not isinstance(name, str) or name not in data['groups']:
+            raise ValueError('This dictionary preset is unavailable.')
         data['selected'] = name
-        if not name:
-            with self.db:
-                self.store(data)
-            return
 
         resolved = resolve_group(data['groups'][name], current)
         metadata = {f'main_{kind}_{field}': resolved[kind][field]

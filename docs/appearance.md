@@ -30,7 +30,7 @@ Each theme has a pane color. Changing themes preserves the opacity set under **S
 
 Open **Settings → Main pane → Animation** below the border controls. Choose **Falling snow**, **Sakura petals**, **Rain** or **Thunderstorm**. The effects are silent and start off. They appear above the background image, text and controls even at 100% background opacity. You can still select, click and drag through them. Changing the theme or turning the border off leaves the animation unchanged.
 
-- **Sakura petals** scatters a few petals across the window. Occasionally a single petal drifts closer. Its size adjusts to the window.
+- **Sakura petals** scatters a few small petals across the window.
 - **Thunderstorm** adds heavier rain and brief white lightning at irregular intervals. Choose **Rain** for rain without flashes.
 - **Choose image…** loads a local GIF, animated WebP or APNG. Still images work too. The file selector lists the formats available on your system. Images fill the selected panes and keep their proportions. Transparent images leave the text underneath visible.
 - **Choose folder…** rotates through supported images in filename order. Change **Interval (s)** to set the time for each file. The eye switches a source on or off. **×** forgets the selection and leaves the original files in place.
@@ -144,8 +144,10 @@ Open Settings from the navbar. If Settings is in a split pane, choose **Modify n
 
 Click the palette to open or close the color strip. The picker stays open below the strip. Select a cell or drag across a range. The hex field shows the saved color or a base shade from the button’s theme gradient. The first swatches come from the active theme, including custom button colors.
 
-Choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Use theme** to clear the selected range. **Apply** saves the current colors, including the preview, and leaves the editor open. Applied colors survive canceling a layout edit. **Undo** still works after Apply and leaves button order intact.
+Choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Clear color** to restore the selected cells to their theme colors. **Apply** saves the current colors, including the preview, and leaves the editor open. Applied colors survive canceling a layout edit. **Undo** still works after Apply and leaves button order intact.
 
-**Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. You can paint empty cells before dragging a button onto them. **Blend** smooths transitions only within the selected range. Select a smaller range and turn Blend off to separate it from its neighbors. **Reset colors** restores the theme across the strip.
+**Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. You can paint empty cells before dragging a button onto them. **Blend** smooths transitions only within the selected range. Select a smaller range and turn Blend off to separate it from its neighbors. **Reset all cells** restores the theme across the strip.
+
+Select **Highlight color** to use the same picker for active buttons. **Clear color** restores the theme highlight. **Set default highlight** applies **Full**, **Border** or **Bottom** across the navbar, including buttons you add later. The default is **Border**. You can still right-click an individual button to change its style.
 
 To preview alternate Settings and Stats layouts without changing any preferences, run `python tools/design_preview.py`.

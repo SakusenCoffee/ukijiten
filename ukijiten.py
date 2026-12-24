@@ -990,6 +990,8 @@ class Bridge(QObject):
         if key in ('main_frequency_paths','main_pitch_paths','main_frequency_order','main_pitch_order') and self.owner.secondary_query and self.owner.settings['lookup_split']:
             self.owner.secondary_worker.submit(self.owner.secondary_query)
         if key in METADATA_KEYS:
+            with self.owner.db:
+                self.owner.remember_dictionary_preset()
             self.owner.refresh_extra_lookups()
             self.owner.publish_dictionary_group_state()
 
@@ -1211,6 +1213,8 @@ class FloatingDictionary(QWidget):
         self.popup_config = PopupSettings(CONFIG_DIR / 'popup-settings.json', self.scanner_dictionaries(),
             CONFIG_DIR / 'yomitan-settings.json', data_path('floating-yomitan-browser/yomitan-options.json'))
         self.popup_config.save()
+        with self.db:
+            self.remember_dictionary_preset(startup=True)
         database_path=Path(self.db.execute('PRAGMA database_list').fetchone()[2])
         self.detail_database_path=database_path
         self.detail_jobs=[]
@@ -3519,15 +3523,17 @@ class FloatingDictionary(QWidget):
         for row in dictionaries:row.update(enabled=states[row['id']][0],count=states[row['id']][1])
         return dictionaries
 
+    def remember_dictionary_preset(self, *, startup=False):
+        current = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
+        self.dictionary_groups.remember(current, startup=startup)
+
     def dictionary_settings_view(self):
-        catalog = self.dictionary_catalog()
-        group_state = self.dictionary_groups.summary(dictionary_snapshot(catalog, self.popup_config.values))
-        return [self.popup_config.values, catalog, self.manager.statusBar().currentMessage(), group_state]
+        return [self.popup_config.values, self.dictionary_catalog(), self.manager.statusBar().currentMessage(),
+                self.dictionary_groups.summary()]
 
     def publish_dictionary_group_state(self, error=''):
         self.update_dictionary_availability()
-        snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
-        state = self.dictionary_groups.summary(snapshot)
+        state = self.dictionary_groups.summary()
         self.web.page().runJavaScript('updateLookupViews("updateDictionaryGroupControls",'
                                       +json.dumps(state)+','+json.dumps(error)+')')
 
@@ -3538,12 +3544,19 @@ class FloatingDictionary(QWidget):
         current = dictionary_snapshot(catalog, self.popup_config.values)
         data = self.dictionary_groups.load()
         saved = data['groups']
-        groups = {pid: name for pid, name in self.settings['lookup_pane_groups'].items() if name in saved}
+        active = {pid for row in self.settings['lookup_grid'] for pid in row if pid is not None and pid >= 0}
+        # Every split pane owns the displayed preset, including the initial one.
+        # Changing the preset being edited must not silently switch a different pane.
+        previous = self.settings['lookup_pane_groups']
+        groups = {}
+        if len(active) > 1:
+            for pid in active:
+                name = previous.get(str(pid))
+                groups[str(pid)] = name if name in saved else data['selected']
         self.settings['lookup_pane_groups'] = groups
         presets = {name: lookup_sources(resolve_group(saved[name], current), catalog) for name in set(groups.values())}
         self.pane_presets = {int(pid): presets[name] for pid, name in groups.items()}
         workers = {0: self.lookup_worker, 1: self.secondary_worker, **self.extra_workers}
-        active = {pid for row in self.settings['lookup_grid'] for pid in row}
         for pid, worker in workers.items():
             selection = self.pane_presets.get(pid)
             if worker.preset != selection:
@@ -3611,13 +3624,13 @@ class FloatingDictionary(QWidget):
             paths,_=QFileDialog.getOpenFileNames(self,'Add dictionaries','','ZIP archives (*.zip)')
             self.manager.import_paths([Path(path) for path in paths]);return
         if self.manager.import_thread is not None and self.manager.import_thread.isRunning():return
-        if action in ('group_select', 'group_save', 'group_overwrite'):
+        if action in ('group_select', 'group_save'):
             snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
             try:
                 if action == 'group_select':
                     self.dictionary_groups.apply(data, snapshot, self.popup_config)
                 else:
-                    self.dictionary_groups.save(data, snapshot, overwrite=action == 'group_overwrite')
+                    self.dictionary_groups.save(data, snapshot)
                     self.publish_dictionary_group_state()
                     return
             except (OSError, ValueError, sqlite3.Error) as error:
@@ -3625,7 +3638,9 @@ class FloatingDictionary(QWidget):
                 return
             self.web.page().runJavaScript('updateLookupViews("setPopupPreferences",'+json.dumps(self.popup_config.values)+')')
         elif action=='toggle':
-            with self.db:self.db.execute('UPDATE dictionaries SET enabled=? WHERE id=?',(int(bool(data['enabled'])),int(data['id'])))
+            with self.db:
+                self.db.execute('UPDATE dictionaries SET enabled=? WHERE id=?',(int(bool(data['enabled'])),int(data['id'])))
+                self.remember_dictionary_preset()
         elif action=='all':
             kind, enabled = (data.get('kind'), data.get('enabled')) if isinstance(data, dict) else ('terms', data)
             if kind not in ('terms', 'kanji', 'kanji_frequency') or not isinstance(enabled, bool):
@@ -3633,8 +3648,11 @@ class FloatingDictionary(QWidget):
             ids = [(int(enabled), row['id']) for row in self.dictionary_catalog() if row[kind]]
             with self.db:
                 self.db.executemany('UPDATE dictionaries SET enabled=? WHERE id=?', ids)
+                self.remember_dictionary_preset()
         elif action=='order':
-            with self.db:self.db.executemany('UPDATE dictionaries SET sort_order=? WHERE id=?',[(i,int(did)) for i,did in enumerate(data)])
+            with self.db:
+                self.db.executemany('UPDATE dictionaries SET sort_order=? WHERE id=?',[(i,int(did)) for i,did in enumerate(data)])
+                self.remember_dictionary_preset()
         elif action=='remove':
             row=self.db.execute('SELECT title FROM dictionaries WHERE id=?',(int(data),)).fetchone()
             if not row:return
@@ -3642,6 +3660,7 @@ class FloatingDictionary(QWidget):
             with self.db:
                 for table in ('entries','term_metadata','kanji_entries','kanji_metadata','dictionary_tags','dictionaries'):
                     self.db.execute('DELETE FROM '+table+' WHERE '+('id' if table=='dictionaries' else 'dictionary_id')+'=?',(int(data),))
+                self.remember_dictionary_preset()
         self.manager.refresh_dictionaries()
         self.refresh_dictionary_settings()
         self.refresh_dictionary_searches()

@@ -99,7 +99,13 @@ def navbar_palette(raw):
         if (type(start) in (int, float) and type(end) in (int, float)
                 and 0 <= start < end <= 1 and (not blends or start >= blends[-1][1])):
             blends.append([start, end])
-    return {'divisions': divisions, 'blends': blends, 'bands': bands}
+    palette = {'divisions': divisions, 'blends': blends, 'bands': bands}
+    color = raw.get('highlight_color')
+    if isinstance(color, str) and re.fullmatch('#[a-fA-F0-9]{6}', color):
+        palette['highlight_color'] = color
+    if raw.get('highlight_style') in ('border', 'full', 'bottom'):
+        palette['highlight_style'] = raw['highlight_style']
+    return palette
 
 
 def menu_owners(value, layout):

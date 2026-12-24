@@ -23,7 +23,7 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 
 1. Open **Dictionaries** using the book icon.
 2. Select **Download** to browse by word language and definition language. For ZIPs you already have, choose **Add ZIPs** and leave them compressed. If you use Yomitan in a browser, see [Import a Yomitan collection](#import-a-yomitan-collection).
-3. New dictionaries appear at the top, switched off. Enable the ones you want and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Use **Dictionary preset → Save new…** to keep the selection and order.
+3. New dictionaries appear at the top, switched off. Enable the ones you want and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Changes update the selected preset automatically. Choose **New preset…** before editing to keep a separate copy.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
 You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
@@ -54,7 +54,7 @@ Ukijiten reads the collection locally and stores the selected dictionaries in it
 | Look up a kanji | Click the character in a headword. |
 | Reopen a search | Click the magnifying glass beside the input and select a history entry. |
 | Compare searches | Focus a pane, then split right or down. Drag a divider to resize. |
-| Use different dictionaries side by side | Use the preset menu at the top right of each split dictionary pane. Choose **Follow settings** to use the shared selection. A single pane always follows the shared selection. |
+| Use different dictionaries side by side | Choose a named preset at the top right of each split pane. A single pane uses the preset selected in **Dictionaries**. |
 | Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
 | Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |
 

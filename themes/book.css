@@ -20,7 +20,6 @@
   --ui-binding:inset 0 0 0 3px #f6e7c8,inset 0 0 0 4px #8e78513d,0 2px 4px #421f1024;
   --ui-relief:inset 0 0 0 1px #fff1c95c,0 1px 0 #77603547;
   --ui-shadow:none;
-  --navbar-default-highlight:bottom;
 }
 html .dictionary .entry, html #content article { font-family:"Noto Serif CJK JP","Yu Mincho","Noto Serif",serif; }
 html .searchbar input { color:light-dark(#191712,#fff0cf); }
