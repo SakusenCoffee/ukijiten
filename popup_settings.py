@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 CONTENT_KEYS = ('entry_images', 'entry_links', 'web_links')
-DEFAULTS=dict(entry_images=True,entry_links=True,web_links=True,section_states={},main_collapsed_paths=[],opacity=100,image_dim=82,image_blur=None,background_color='#141414',enabled=True,scan_delay=60,scan_length=24,scan_hotkey=[],
+DEFAULTS=dict(entry_images=True,entry_links=True,web_links=True,section_states={},main_collapsed_paths=[],match_pane=True,opacity=100,image_dim=82,image_blur=None,background_color='#141414',enabled=True,scan_delay=60,scan_length=24,scan_hotkey=[],
               popup_width=480,popup_height=410,disabled_paths=[],dictionary_order=[],frequency_paths=[],pitch_paths=[],main_frequency_paths=[],main_pitch_paths=[],frequency_order=[],pitch_order=[],main_frequency_order=[],main_pitch_order=[])
 
 class PopupSettings:
@@ -66,7 +66,7 @@ class PopupSettings:
         elif key in ('opacity','image_dim'):self.values[key]=max(0,min(100,int(value)))
         elif key=='image_blur':self.values[key]=None if value is None else max(0,min(40,int(value)))
         elif key=='background_color' and re.fullmatch(r'#[0-9a-fA-F]{6}',str(value)):self.values[key]=value
-        elif key=='enabled' or key in CONTENT_KEYS:self.values[key]=bool(value)
+        elif key in ('enabled','match_pane') or key in CONTENT_KEYS:self.values[key]=bool(value)
         else:return
         self.save()
 

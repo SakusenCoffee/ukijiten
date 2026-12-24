@@ -6,6 +6,7 @@ from html.parser import HTMLParser
 import json
 from functools import lru_cache
 from pathlib import Path
+from app_paths import anki_roots
 import re
 import shlex
 import sqlite3
@@ -44,8 +45,7 @@ def kanji_catalog():
 def kanji_options():
     """Start with the installed Kanji Grid's interval, fields and display choices."""
     config={}
-    home=Path.home()
-    for root in (home/'.var/app/net.ankiweb.Anki/data/Anki2/addons21',home/'.local/share/Anki2/addons21',home/'Library/Application Support/Anki2/addons21'):
+    for root in (path/'addons21' for path in anki_roots()):
         for folder in sorted(root.glob('*')):
             try:
                 meta=json.loads((folder/'meta.json').read_text())

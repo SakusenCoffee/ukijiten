@@ -149,7 +149,7 @@ class ImageEditDialog(QDialog):
         super().__init__(parent);self.kind=kind;self.source,edit=source_and_edit(path)
         reader=QImageReader(self.source);reader.setAutoTransform(True);self.original=reader.read()
         if self.original.isNull():raise ValueError('Could not read this image.')
-        self.setWindowTitle({'avatar':'Edit avatar','background':'Edit dictionary background','navbar-icon':'Edit navbar icon'}[kind]);self.resize(760,650)
+        self.setWindowTitle({'avatar':'Edit avatar','background':'Edit dictionary background','navbar-icon':'Edit navbar icon','border':'Edit border image'}[kind]);self.resize(760,650)
         self.setWindowModality(Qt.WindowModality.WindowModal)
         color=QColor(settings.get('panel_color','#183b47'));light=color.lightnessF()>.65
         text='#152126' if light else '#eef3f5'
@@ -177,7 +177,8 @@ class ImageEditDialog(QDialog):
         self.fill.setChecked(settings.get('avatar_fill_pane',False));self.fill.setVisible(kind=='avatar');layout.addWidget(self.fill)
         self.auto_sides=QCheckBox('Auto-mirror when swapping sides (⇄)');self.auto_sides.setChecked(settings.get(kind+'_auto_mirror_sides',False));layout.addWidget(self.auto_sides)
         self.auto_vertical=QCheckBox('Auto-mirror when moving top/bottom (⇅)');self.auto_vertical.setChecked(settings.get(kind+'_auto_mirror_vertical',False));layout.addWidget(self.auto_vertical)
-        self.auto_vertical.setVisible(kind!='navbar-icon')
+        self.auto_sides.setVisible(kind!='border')
+        self.auto_vertical.setVisible(kind not in ('navbar-icon','border'))
         self.notice=QLabel('Drag on the image to crop. Original files stay unchanged.');self.notice.setWordWrap(True);layout.addWidget(self.notice)
         buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Apply|QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self.accept);buttons.rejected.connect(self.reject);layout.addWidget(buttons)

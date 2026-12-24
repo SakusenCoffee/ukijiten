@@ -70,7 +70,7 @@ function applyThemeStyles(styles, popup = false) {
   // Re-enabling a theme always puts its CSS before the personal overrides.
   const custom = document.head.querySelector('[data-ukijiten-style="custom"]');
   if (custom && document.head.lastElementChild !== custom) document.head.append(custom);
-  if (!popup) document.querySelector('.popup-sample')?.refresh();
+  applyThemeAppearance(styles.appearance, popup);
   if (!popup && typeof syncThemeColorControl === 'function') syncThemeColorControl();
   if (popup || window.parent !== window) return;
   syncAvatarCSS();
@@ -80,6 +80,7 @@ function applyThemeStyles(styles, popup = false) {
 
 function connectThemes(popup = false) {
   const apply = styles => applyThemeStyles(styles, popup);
+  app.frame_changed.connect(raw => applyThemeAppearance(JSON.parse(raw), popup));
   app.theme_changed.connect(raw => {
     apply(JSON.parse(raw));
     document.querySelector('.theme-quick')?._reload?.();
@@ -127,24 +128,6 @@ function appendThemeSettings(area) {
         <label>Entire window<textarea data-extra="main" class="theme-extra" spellcheck="false"></textarea></label>
         <label>Lookup popup<textarea data-extra="popup" class="theme-extra" spellcheck="false"></textarea></label>
       </details>
-      <details class="theme-help"><summary>CSS examples and shortcuts</summary>
-        <p>Click a section name to edit its CSS. Match main follows the main theme until you edit that section.</p>
-        <p>Ctrl+Enter applies changes. Ctrl+Alt+0 restores Main and disables extra CSS. Saved themes are kept.</p>
-        <p>Use <code>#toolbar</code> and <code>#inline-settings</code> in Main, <code>.searchbar</code> and <code>.entry</code> in Dictionary, and <code>#content article</code> in Lookup popup.</p>
-        <p>Use absolute local file paths in Main. Removing these rules restores the images from Settings.</p><pre>:root {
-  --avatar-image: url("file:///path/to/avatar.png");
-  --dictionary-image: url("file:///path/to/background.jpg");
-  --avatar-opacity: 90%;
-  --avatar-radius: 20px;
-  --avatar-blur: 0px;
-  --avatar-x: 0%;
-  --avatar-y: 0%;
-  --avatar-fit: contain;
-  --avatar-mirror-x: false;
-  --avatar-background-color: #243955;
-  --avatar-background-opacity: 15%;
-}</pre>
-      </details>
     </div>`);
   area.append(section);
   const get = selector => section.querySelector(selector);
@@ -170,7 +153,7 @@ function appendThemeSettings(area) {
     return changed;
   }
   function showEditor() {
-    const source = draft.views[scope]?.source ?? draft.source;
+    const source = draft.views[scope]?.source ?? (scope==='popup' ? draft.views.dictionary?.source : null) ?? draft.source;
     if (code.value !== source) code.value = source;
     code.placeholder = scope === 'popup' ? '#content article {\n  line-height: 1.7;\n}' : '.entry h3 {\n  color: #a1decf;\n}';
     for (const el of pickers) {
@@ -210,7 +193,7 @@ function appendThemeSettings(area) {
       const key = button.dataset.scope;
       const theme = button.nextElementSibling;
       theme.replaceChildren(...Object.entries(state.themes).map(([id,title])=>new Option(title,id)));
-      if (key!=='source') theme.prepend(new Option('Match main','follow'));
+      if (key!=='source') theme.prepend(new Option(key==='popup'?'Match dictionary':'Match main','follow'));
       if (state.presets.length) {
         const group = document.createElement('optgroup');
         group.label = 'Saved themes';

@@ -43,6 +43,18 @@ class MetadataTests(unittest.TestCase):
         importer.run()
         return messages[0]
 
+    def test_combined_word_and_metadata_archive_stays_searchable_in_a_preset(self):
+        from dictionary_groups import dictionary_snapshot, lookup_sources
+        path = self.archive('Combined', [['先生', 'freq', 24]])
+        with zipfile.ZipFile(path, 'a') as archive:
+            archive.writestr('term_bank_1.json',json.dumps([['先生','せんせい','','',0,['teacher'],-1,'']]))
+        self.assertIn('1 imported', self.load(path))
+        catalog = sources(self.db)
+        self.assertTrue(catalog[0]['frequency'] and catalog[0]['terms'])
+        catalog[0]['enabled'] = True
+        snapshot = dictionary_snapshot(catalog, PopupSettings(self.root/'popup.json', []).values)
+        self.assertEqual(lookup_sources(snapshot, catalog)[0], (catalog[0]['id'],))
+
     def test_metadata_only_zip_import_and_reimport(self):
         path = self.archive('Frequency', [['先生', 'freq', 24]])
         self.assertEqual(manager.archive_info(path), 'Frequency')
@@ -50,6 +62,7 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count,has_frequency,has_pitch FROM dictionaries').fetchone(), (1, 1, 0))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM entries').fetchone()[0], 0)
         self.assertTrue(sources(self.db)[0]['frequency'])
+        self.assertFalse(sources(self.db)[0]['terms'])
         self.assertIn('1 already indexed', self.load(path))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM term_metadata').fetchone()[0], 1)
         # Old imports are upgraded; failed replacements must preserve the prior data.

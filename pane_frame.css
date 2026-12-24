@@ -1,0 +1,108 @@
+/* This ring sits over the space reserved by the real border. Its center is
+   transparent, including on desktops with compositor blur. */
+:root {
+  --window-inset:7px 8px 12px 4px;
+}
+:root.popup-page { --window-inset:0; }
+html[data-facing-page=right] { --window-inset:7px 0 12px 4px; }
+html[data-facing-page=left] { --window-inset:7px 8px 12px 0; }
+html[data-facing-page=right] body { padding-right:0; }
+html[data-facing-page=left] body { padding-left:0; }
+:root:not(.lookup-embedded) .panel,html.popup-page body {
+  border-style:solid;
+  border-width:var(--frame-edges,0px);
+  border-color:transparent;
+  background-clip:padding-box;
+}
+#window-frame {
+  position:fixed;inset:var(--window-inset);pointer-events:none;user-select:none;
+  box-sizing:border-box;z-index:500;isolation:isolate;overflow:hidden;
+  padding:var(--frame-edges);border-radius:var(--frame-corners);
+  background:var(--frame-color);
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
+  mask-composite:exclude;
+  box-shadow:inset 0 0 0 1px #0003;
+  transition:opacity var(--fade-in-duration,.2s) ease;
+}
+#window-frame[hidden],.lookup-embedded #window-frame { display:none!important; }
+.panel.faded ~ #window-frame { opacity:0;transition-duration:var(--fade-out-duration,.2s); }
+#window-frame > [data-edge] { position:absolute;z-index:2;background-position:center;background-repeat:no-repeat;background-size:cover; }
+#window-frame > [data-fit=stretch] { background-size:100% 100%; }
+#window-frame > [data-edge=top] { inset:0 0 auto;height:var(--edge-top); }
+#window-frame > [data-edge=right] { inset:0 0 0 auto;width:var(--edge-right); }
+#window-frame > [data-edge=bottom] { inset:auto 0 0;height:var(--edge-bottom); }
+#window-frame > [data-edge=left] { inset:0 auto 0 0;width:var(--edge-left); }
+#window-frame > :is([data-edge=top],[data-edge=bottom])[data-fit=tile] { background-repeat:repeat-x;background-size:auto 100%; }
+#window-frame > :is([data-edge=right],[data-edge=left])[data-fit=tile] { background-repeat:repeat-y;background-size:100% auto; }
+[data-pane-frame=library] #window-frame {
+  background:linear-gradient(125deg,#0004,#fff4 19%,#0002 34%,#fffb 48%,#0002 75%,#fff3),var(--frame-color);
+  box-shadow:inset 0 0 0 1px #341809,inset 0 0 0 2px #ffddaa66,inset 0 0 0 3px #6d431fee;
+}
+[data-pane-frame=midnight] #window-frame { background:linear-gradient(120deg,#fff5,#0003 48%,#b2a4ff55),var(--frame-color); }
+[data-pane-frame=evergreen] #window-frame { background:linear-gradient(165deg,#fff3,#0005),var(--frame-color); }
+[data-pane-frame=parchment] #window-frame { background:repeating-linear-gradient(45deg,#ffffff22 0 1px,transparent 1px 3px),var(--frame-color); }
+
+/* Book cloth, gilt rule, and stacked leaf edges. The frame always stays
+   outside the text area and uses the selected corner mask. */
+[data-pane-frame=book] #window-frame {
+  background:
+    repeating-linear-gradient(38deg,#300c001a 0 1px,transparent 1px 3px),
+    repeating-linear-gradient(126deg,#fff2c016 0 1px,transparent 1px 4px),
+    linear-gradient(115deg,#ffdb991c,transparent 35%,#0004 80%,#0002),var(--frame-color);
+  box-shadow:inset 0 1px 2px #f3bd7955,inset 0 -3px 3px #1d0705aa;
+}
+[data-pane-frame=book] #window-frame::before {
+  content:'';position:absolute;inset:auto 4px 0 5px;
+  height:calc(var(--edge-bottom) * .74);bottom:calc(var(--edge-bottom) * .26);
+  border-radius:0 0 4px 5px;
+  box-shadow:0 1px 0 #321607,0 2px 0 #ae7334,0 2px 4px #200e07b8;
+  background:
+    linear-gradient(to right,#6e350966,transparent 6%,#fffcef22 38%,transparent 85%,#512a0940 97%,#18080095),
+    repeating-linear-gradient(0deg,#a37e53 0 1px,#e5cda4 1px 2px,#fff3d6 2px 3px,#bd9668 3px 4px);
+}
+/* Show the fore edge of this leaf and the near half of the gutter.
+   Uploaded art keeps its own sizing and doesn't inherit these crops. */
+#window-frame [data-asset=cover][data-fit=stretch] {
+  background-size:325% 100%;background-position:left center;
+  bottom:calc(var(--edge-bottom) * .26);
+}
+#window-frame [data-asset=binding][data-fit=stretch] {
+  background-size:200% 100%;background-position:left center;
+  bottom:calc(var(--edge-bottom) * .26);
+  clip-path:polygon(0 0,100% 0,100% 100%,92% 100%,0 calc(100% - var(--edge-bottom) * .74));
+}
+#window-frame [data-asset=binding][data-edge=left],
+#window-frame [data-asset=cover][data-edge=right] { transform:scaleX(-1); }
+[data-pane-theme=book] {
+  --pane-paper:
+    linear-gradient(90deg,#a1621914,transparent 6%,transparent 90%,#fff4ce33 96%,#e5c98a16),
+    radial-gradient(ellipse at center,transparent 58%,#844a110a 95%,#6b36151a),
+    repeating-linear-gradient(178deg,transparent 0 3px,#795e2e05 3px 4px),
+    repeating-linear-gradient(63deg,#ffefbf09 0 1px,transparent 1px 3px);
+}
+html[data-pane-frame]:not([data-pane-frame=none]) :is(.pane-background-stack,.pane-background-layer,#pane-background,#popup-background),
+html[data-pane-frame]:not([data-pane-frame=none]) .panel::after { border-radius:0; }
+html.popup-page body::before {
+  content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+  opacity:var(--popup-strength,0);
+  background:var(--pane-paper,linear-gradient(transparent,transparent)),var(--popup-sheet);
+}
+html.popup-page body>:is(header,main) { z-index:2; }
+#inline-settings .frame-options [hidden] { display:none!important; }
+#inline-settings .border-controls { display:grid;gap:9px;justify-items:start;margin:14px 0; }
+#inline-settings .frame-options { display:flex;align-items:center;flex-wrap:wrap;gap:8px; }
+#inline-settings .frame-options :is(.behavior-group,.frame-color,.frame-match,.frame-sides) {
+  display:inline-flex;align-items:center;min-height:36px;gap:9px;
+  border:1px solid var(--ui-stroke,var(--line));border-radius:6px;overflow:hidden;
+  background:var(--ui-group,transparent);color:var(--ui-fg,var(--text));font:500 13px var(--font);
+}
+#inline-settings .frame-options :is(.behavior-group label,.frame-color,.frame-match) {
+  display:inline-flex;align-items:center;gap:8px;padding-inline:9px;
+}
+#inline-settings .frame-options input[type=number] { width:58px;min-width:0; }
+#inline-settings .frame-options input[type=color] { width:36px;height:25px;border:0;padding:0;background:none; }
+#inline-settings .frame-options .frame-sides { gap:0; }
+#inline-settings .frame-sides button { display:grid;place-items:center;width:37px;height:34px;min-height:0;padding:0;border-radius:0; }
+#inline-settings .frame-images:not([hidden]) { display:grid;gap:8px;margin-top:4px; }
+#inline-settings .frame-images [data-side] .behavior-group label { min-width:146px;justify-content:space-between; }
+#inline-settings .frame-images select { max-width:9em; }

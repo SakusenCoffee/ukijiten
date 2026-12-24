@@ -1,23 +1,33 @@
 // Shared by the WebEngine popup and the script-free preview in Popup settings.
+let lastPopupAppearance;
 function paintPopup(doc, values) {
+  if (doc === document) lastPopupAppearance = values;
   const root = doc.documentElement;
-  const color = values.background_color || '#141414';
+  const follow = values.match_pane !== false;
+  const theme = paneTheme('popup');
+  const color = (follow ? theme.tint || values.panel_color : values.background_color) || '#141414';
   const rgb = [1,3,5].map(i => parseInt(color.slice(i,i+2),16));
   const light = rgb[0]*.2126 + rgb[1]*.7152 + rgb[2]*.0722 > 150;
-  const opacity = (values.opacity ?? 100) / 100;
+  const opacity = (follow ? values.panel_darkness ?? 100 : values.opacity ?? 100) / 100;
   root.style.backgroundColor = 'transparent';
   root.style.colorScheme = light ? 'light' : 'dark';
   root.style.setProperty('--text',light ? '#15191b' : '#eee');
   root.style.setProperty('--muted',light ? '#44525c' : '#aeb5c5');
-  doc.body.style.backgroundColor = 'rgba('+rgb.join(',')+','+opacity+')';
+  doc.body.style.backgroundColor = follow ? 'rgba(20,23,32,'+(values.panel_opacity ?? 0)/100+')' : 'rgba('+rgb.join(',')+','+opacity+')';
   doc.body.style.color = 'var(--text)';
   const image = doc.getElementById('popup-background');
-  const visible = values.background_show_popup !== false && values.background_url;
-  const strength = opacity * (values.dictionary_image_opacity ?? 100)/100 * (100-(values.image_dim ?? 82))/100;
+  const visible = !values.background_hidden && values.background_show_popup !== false && values.background_url;
+  const strength = (values.dictionary_image_opacity ?? 100)/100 * (follow ? 1 : opacity * (100-(values.image_dim ?? 82))/100);
   image.style.backgroundImage = visible && strength ? 'url('+JSON.stringify(values.background_url)+')' : 'none';
   image.style.opacity = strength;
-  image.style.filter = 'blur('+(values.image_blur ?? values.dictionary_image_blur ?? 0)+'px)';
+  image.style.filter = 'blur('+((follow ? null : values.image_blur) ?? values.dictionary_image_blur ?? 0)+'px)';
   image.style.transform = 'scale('+(values.background_mirror_x?-1:1)+','+(values.background_mirror_y?-1:1)+')';
+  root.style.setProperty('--popup-sheet',color);
+  root.style.setProperty('--popup-strength',follow ? opacity : 0);
+  const mode = theme.mode || values.dictionary_corner_mode || 'all';
+  const bits = mode.startsWith('corners:') ? mode.slice(8) : ({none:'0000',top:'1100',left:'1001',right:'0110',bottom:'0011'})[mode] || '1111';
+  drawPaneFrame(doc,doc.body,theme,Math.round((theme.radius ?? values.dictionary_corner_radius ?? 20)*.6),
+    [...bits].map(x=>x==='1'),true);
 }
 
 // Use the same font stack in main entries, split lookups and the scan popup.

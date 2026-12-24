@@ -59,7 +59,7 @@ function collapseSettingsSections(area,prefix){
     while(next&&next.tagName!=='H3'&&next.tagName!=='DETAILS') {const following=next.nextElementSibling;section.append(next);next=following;}
   }
 }
-function isWordDictionary(dictionary){return !dictionary.frequency&&!dictionary.pitch&&!dictionary.kanji&&!dictionary.kanji_frequency;}
+function isWordDictionary(dictionary){return dictionary.terms;}
 function persistDictionaryOrder(list, members, dictionaries) {
   const ordered = [...list.children].map(row => Number(row.dataset.id));
   const ids = new Set(members.map(row => row.id));
@@ -67,9 +67,10 @@ function persistDictionaryOrder(list, members, dictionaries) {
   app.dictionary_action('order', JSON.stringify(dictionaries.map(row => ids.has(row.id) ? ordered[index++] : row.id)));
 }
 function appendDictionaryMoves(buttons, list, row, title, persist) {
-  for (const [text, direction] of [['↑', -1], ['↓', 1]]) {
+  for (const direction of [-1, 1]) {
     const button = document.createElement('button');
-    button.textContent = text;
+    button.type = 'button';
+    button.innerHTML = dictionaryIcon(direction === -1 ? 'up' : 'down');
     button.title = direction === -1 ? 'Move up' : 'Move down';
     button.setAttribute('aria-label', button.title+' — '+title);
     button.onclick = () => {
@@ -80,6 +81,43 @@ function appendDictionaryMoves(buttons, list, row, title, persist) {
     };
     buttons.append(button);
   }
+}
+
+function dictionaryIcon(key) {
+  const paths = {
+    add:'M3 19V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11H3Z M9 13h6m-3-3v6',
+    download:'M12 3v12m-5-5 5 5 5-5 M4 16v4h16v-4',
+    import:'M3 11V5h18v14h-8M3 9h18M2 17h8m-3-3 3 3-3 3',
+    popup:'M3 4h18v13H9l-5 4v-4H3Z M7 9h10m-10 4h6',
+    collapse:'M4 3h16M4 21h16M9 7l3 3 3-3m-6 10 3-3 3 3',
+    audio:'M3 9h4l5-5v16l-5-5H3Z M16 9q3 3 0 6m3-9q6 6 0 12',
+    up:'m6 15 6-6 6 6', down:'m6 9 6 6 6-6', remove:'M6 6l12 12M6 18 18 6',
+    all:'M4 4h16v16H4Z M8 12l3 3 5-6', none:'M4 4h16v16H4Z'
+  };
+  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[key]}"/></svg>`;
+}
+
+function dictionaryBulkActions(section, kind, count, change) {
+  const summary = section.querySelector('summary');
+  const actions = document.createElement('span');
+  actions.className = 'dictionary-bulk';
+  const title = summary.textContent;
+  for (const enabled of [true, false]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.disabled = !count;
+    button.id = 'dictionary-' + (kind === 'terms' ? '' : kind + '-') + (enabled ? 'select-all' : 'unselect-all');
+    button.title = (enabled ? 'Select all' : 'Unselect all') + ' · ' + title;
+    button.setAttribute('aria-label', button.title);
+    button.innerHTML = dictionaryIcon(enabled ? 'all' : 'none') + (enabled ? 'All' : 'None');
+    button.onclick = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      change(enabled);
+    };
+    actions.append(button);
+  }
+  summary.append(actions);
 }
 function enableDictionaryDragging(list, row, persist) {
   row.draggable = true;
@@ -102,6 +140,8 @@ function appendCharacterSelectors(area,values,dictionaries,main){
     const candidates=dictionaries.filter(dictionary=>dictionary[kind]);if(!candidates.length&&!main)continue;
     const group=makeSettingsSection(main&&kind==='kanji'?'Kanji / Hanzi':title,(main?'dictionary-':'popup-')+kind);
     group.className='metadata-selector';group.dataset.kind=kind;
+    if (main) dictionaryBulkActions(group, kind, candidates.length,
+      enabled => app.dictionary_action('all', JSON.stringify({kind, enabled})));
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
     if (!candidates.length) {
       const empty = document.createElement('p');empty.className='settings-intro';empty.textContent='No sources installed.';list.append(empty);
@@ -119,7 +159,7 @@ function appendCharacterSelectors(area,values,dictionaries,main){
         row.dataset.id = dictionary.id;
         const buttons=document.createElement('div');buttons.className='popup-order-buttons';
         appendDictionaryMoves(buttons,list,row,dictionary.title,persist);
-        const remove=document.createElement('button');remove.textContent='×';remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);
+        const remove=document.createElement('button');remove.innerHTML=dictionaryIcon('remove');remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);
         remove.onclick=()=>app.dictionary_action('remove',JSON.stringify(dictionary.id));buttons.append(remove);row.append(buttons);
         enableDictionaryDragging(list,row,persist);
       }
@@ -136,6 +176,12 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
     group.className='metadata-selector';group.dataset.kind=capability;
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
     const candidates=dictionaries.filter(dictionary=>dictionary[capability]).sort((a,b)=>(rank.get(a.path)??rank.size)-(rank.get(b.path)??rank.size));
+    if (prefix === 'main_') dictionaryBulkActions(group, capability, candidates.length, enabled => {
+      const inputs = [...list.querySelectorAll('input[data-metadata-key]')];
+      inputs.forEach(input => input.checked = enabled);
+      values[key] = enabled ? inputs.map(input => input.dataset.path) : [];
+      save(key, values[key]);
+    });
     if(!candidates.length){const empty=document.createElement('p');empty.className='settings-intro';empty.textContent='Add a '+(capability==='pitch'?'pitch accent':'frequency')+' dictionary in Dictionaries.';list.append(empty);}
     const persist=()=>{values[orderKey]=[...list.children].map(row=>row.dataset.path);save(orderKey,values[orderKey]);};
     for(const dictionary of candidates){
@@ -175,13 +221,19 @@ function setupPopupAppearance(area, values, save) {
   section.append(grid);
   const field = key => controls.querySelector('#popup-'+key);
   const blur = field('image_blur');
+  const match = field('match_pane');
   const follow = field('follow_blur');
   const syncBlur = () => {
-    blur.disabled = follow.checked;
+    for (const key of ['opacity','image_dim','background_color','follow_blur']) field(key).disabled=match.checked;
+    blur.disabled = match.checked || follow.checked;
     if (follow.checked) {
       blur.value = motion.dictionary_image_blur || 0;
       blur.nextElementSibling.textContent = blur.value+'px';
     }
+  };
+  match.onchange = () => {
+    syncBlur();
+    save('match_pane',match.checked);
   };
   follow.checked = values.image_blur == null;
   follow.onchange = () => {
@@ -216,6 +268,7 @@ function setupPopupAppearance(area, values, save) {
         if (pane !== frame) return;
         style = pane.contentDocument.createElement('style');
         pane.contentDocument.head.append(style);
+        pane.contentDocument.addEventListener('contextmenu',rememberMenuStyle,true);
         preview();
       };
       pane.srcdoc = html;
@@ -229,7 +282,7 @@ function setupPopupAppearance(area, values, save) {
   theme.disabled = true;
   themeCommand('state').then(state => {
     const view = state.current.views?.popup;
-    theme.add(new Option('Match main','follow'));
+    theme.add(new Option('Match dictionary','follow'));
     for (const [id,title] of Object.entries(state.themes)) theme.add(new Option(title,id));
     for (const title of state.presets) theme.add(new Option(title,'user/'+title));
     theme.value = view?.preset ? 'user/'+view.preset : view?.selected || 'follow';
@@ -307,6 +360,7 @@ function showPopupSettings(values, dictionaries) {
   hotkeyButtons.append(record,clear);hotkeyRow.append(hotkeyLabel,hotkeyButtons);area.append(hotkeyRow);
   row('Scan delay (ms)','scan_delay','number',0,2000);row('Scan length (characters)','scan_length','number',1,48);
   section('Popup');
+  row('Match dictionary background','match_pane','checkbox');
   row('Background color','background_color','color');
   row('Background opacity','opacity','range',0,100);
   row('Image dimming','image_dim','range',0,100);
@@ -372,12 +426,12 @@ function dictionaryGroupControls() {
   const card = document.createElement('section');
   card.id = 'dictionary-group-controls';
   card.className = 'stats-surface';
-  card.innerHTML = `<div class="dictionary-group-bar"><label for="dictionary-group">Dictionary group</label>
+  card.innerHTML = `<div class="dictionary-group-bar"><label for="dictionary-group">Dictionary preset</label>
     <select id="dictionary-group"></select>
     <div class="dictionary-group-actions"><button type="button" data-new>Save new…</button><button type="button" data-overwrite>Overwrite</button></div>
     <span role="status"></span></div>
-    <form class="dictionary-group-form" hidden><input aria-label="Group name" placeholder="Group name" maxlength="80" required>
-    <button type="submit">Save group</button><button type="button" data-cancel>Cancel</button></form>`;
+    <form class="dictionary-group-form" hidden><input aria-label="Preset name" placeholder="Preset name" maxlength="80" required>
+    <button type="submit">Save preset</button><button type="button" data-cancel>Cancel</button></form>`;
   const select = card.querySelector('select');
   const form = card.querySelector('form');
   const input = form.querySelector('input');
@@ -402,13 +456,35 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
   const page = document.createElement('div');page.className = 'reading-stats dictionary-settings-dashboard';area.append(page);
   const heading = document.createElement('header');heading.className = 'stats-section-head';
   const title=document.createElement('h2');title.textContent='Dictionaries';heading.append(title);
-  const navigation=document.createElement('div');navigation.className='settings-source-buttons';
-  const popup=document.createElement('button');popup.id='dictionary-popup-settings';popup.textContent='Popup settings';popup.onclick=()=>app.popup_settings();navigation.append(popup);
-  const addButton=document.createElement('button');addButton.id='dictionary-add';addButton.textContent='Add dictionaries…';addButton.onclick=()=>app.dictionary_action('add','null');navigation.append(addButton);heading.append(navigation);page.append(heading);
-  const downloadButton=document.createElement('button');downloadButton.id='dictionary-download';downloadButton.textContent='Download dictionaries…';downloadButton.onclick=openDownloadDialog;navigation.append(downloadButton);
-  const collapse=document.createElement('button');collapse.id='dictionary-collapse-settings';collapse.textContent='Collapse defaults…';collapse.onclick=()=>app.collapse_settings();navigation.append(collapse);
+  const card = dictionaryGroupControls();
+  const tools = document.createElement('div');
+  tools.className = 'dictionary-tools';
+  const toolGroup = label => {
+    const group = document.createElement('div');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', label);
+    tools.append(group);
+    return group;
+  };
+  const imports = toolGroup('Add dictionaries');
+  const navigation = toolGroup('Dictionary settings');
+  function tool(parent, id, icon, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'dictionary-' + id;
+    button.innerHTML = dictionaryIcon(icon);
+    button.append(label);
+    button.onclick = action;
+    parent.append(button);
+  }
+  tool(imports, 'add', 'add', 'Add ZIPs', () => app.dictionary_action('add','null'));
+  tool(imports, 'download', 'download', 'Download', openDownloadDialog);
+  tool(imports, 'import', 'import', 'Import from Yomitan', () => openCollectionDialog());
+  tool(navigation, 'popup-settings', 'popup', 'Popup settings', () => app.popup_settings());
+  tool(navigation, 'collapse-settings', 'collapse', 'Collapse defaults', () => app.collapse_settings());
+  card.prepend(tools);
+  page.append(heading, card);
   const status=document.createElement('p');status.className='settings-intro';status.id='dictionary-import-status';status.textContent=notice;status.hidden=!notice||notice==='Ready';status.setAttribute('role','status');page.append(status);
-  page.append(dictionaryGroupControls());
   updateDictionaryGroupControls(groups);
   const columns = document.createElement('div');columns.className='dictionary-settings-columns';page.append(columns);
   const terms = document.createElement('section');terms.className='stats-surface';columns.append(terms);
@@ -431,12 +507,10 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
   sources.append(content);
   appendMetadataSelectors(sources,values,dictionaries,'main_', (key,value)=>app.popup_preference(key,JSON.stringify(value)));
   appendCharacterSelectors(sources,values,dictionaries,true);
-  const actions=document.createElement('div');actions.className='dictionary-group-actions';
-  function action(text,fn){const button=document.createElement('button');button.textContent=text;button.onclick=fn;actions.append(button);return button;}
-  action('Select all',()=>app.dictionary_action('all','true')).id='dictionary-select-all';
-  action('Unselect all',()=>app.dictionary_action('all','false')).id='dictionary-unselect-all';termGroup.append(actions);
   const list=document.createElement('div');list.id='main-dictionary-list';termGroup.append(list);
   const members = dictionaries.filter(isWordDictionary);
+  dictionaryBulkActions(termGroup, 'terms', members.length,
+    enabled => app.dictionary_action('all',JSON.stringify(enabled)));
   const persist = () => persistDictionaryOrder(list, members, dictionaries);
   for(const dictionary of members){
     const row=document.createElement('div');row.className='settings-row popup-dictionary-row';row.dataset.id=dictionary.id;row.draggable=true;
@@ -446,7 +520,7 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:[],s
     input.onchange=()=>app.dictionary_action('toggle',JSON.stringify({id:dictionary.id,enabled:input.checked}));label.append(name,input);row.append(label);
     const buttons=document.createElement('div');buttons.className='popup-order-buttons';
     appendDictionaryMoves(buttons,list,row,dictionary.title,persist);
-    const remove=document.createElement('button');remove.textContent='×';remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);remove.onclick=()=>app.dictionary_action('remove',JSON.stringify(dictionary.id));buttons.append(remove);
+    const remove=document.createElement('button');remove.innerHTML=dictionaryIcon('remove');remove.title='Remove dictionary';remove.setAttribute('aria-label','Remove '+dictionary.title);remove.onclick=()=>app.dictionary_action('remove',JSON.stringify(dictionary.id));buttons.append(remove);
     row.append(buttons);list.append(row);
     enableDictionaryDragging(list,row,persist);
   }

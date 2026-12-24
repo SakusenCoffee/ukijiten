@@ -13,7 +13,13 @@ def render_definition(glossary):
     cached = _definitions.get(glossary)
     if cached is not None:
         return cached
-    output = render(json.loads(glossary))
+    parts = json.loads(glossary)
+    # A bank of plain glossary strings represents separate senses. Lists inside
+    # structured content are adjacent text nodes and must keep their spacing.
+    if isinstance(parts, list) and len(parts) > 1 and all(isinstance(p, str) for p in parts):
+        output = '<br>'.join(render(p) for p in parts)
+    else:
+        output = render(parts)
     _definitions.put(glossary, output, sys.getsizeof(glossary) + sys.getsizeof(output))
     return output
 

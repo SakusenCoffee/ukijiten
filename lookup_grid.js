@@ -2,6 +2,54 @@ const lookupArea=document.getElementById('lookup-area');
 const secondaryQuery=document.getElementById('secondary-query');
 const secondaryResults=document.getElementById('secondary-results');
 const lookupCells=new Map();
+let lookupPresets = null;
+
+function updateLookupPresets(state) {
+  lookupPresets = state;
+  motion.lookup_pane_groups = state.groups;
+  lookupArea.classList.toggle('no-dictionaries', state.empty);
+  for (const cell of lookupCells.values()) syncLookupPreset(cell);
+}
+
+function syncLookupPreset(cell) {
+  if (!lookupPresets) return;
+  const {names, selected, changed, empty, emptyGroups} = lookupPresets;
+  const preset = motion.lookup_pane_groups?.[cell.id] || '';
+  cell.root.classList.toggle('no-dictionaries', preset ? emptyGroups.includes(preset) : empty);
+  const control = cell.preset;
+  control.hidden = !names.length;
+  if (control.hidden) return;
+  const select = control.querySelector('select');
+  const current = changed ? selected + ' (modified)' : selected || 'Current setup';
+  const name = preset || current;
+  control.querySelector('span').textContent = name;
+  control.title = 'Dictionary preset · ' + name;
+  const follow = selected ? 'Follow settings · ' + current : 'Follow settings';
+  const signature = JSON.stringify([follow, ...names]);
+  if (control.optionsKey !== signature) {
+    control.optionsKey = signature;
+    select.replaceChildren(new Option(follow, ''), ...names.map(value => new Option(value, value)));
+  }
+  select.value = preset;
+}
+
+function createLookupPreset(cell) {
+  const control = document.createElement('label');
+  control.className = 'lookup-preset';
+  control.hidden = true;
+  control.innerHTML = '<span></span><svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><select aria-label="Dictionary preset for this pane"></select>';
+  const select = control.querySelector('select');
+  select.onchange = () => {
+    if (select.value) motion.lookup_pane_groups[cell.id] = select.value;
+    else delete motion.lookup_pane_groups[cell.id];
+    syncLookupPreset(cell);
+    app.preference('lookup_pane_groups', JSON.stringify(motion.lookup_pane_groups));
+    cell.input.focus({preventScroll:true});
+  };
+  cell.search.querySelector('.search-icon').after(control);
+  cell.preset = control;
+  syncLookupPreset(cell);
+}
 const initialLookupViews=new Map();
 const lookupViewChoices = new Map([
   ['dictionary', {label:'Dictionary'}],
@@ -362,6 +410,10 @@ function saveLookupGrid(grid, {moveSearches=false,restoreMovedSearches=false}={}
   }
   if(deduplicateLookupViews(grid))saveLookupSlots();
   motion.lookup_grid = grid;
+  const activeIds = new Set(grid.flat());
+  for (const id of Object.keys(motion.lookup_pane_groups || {})) {
+    if (!activeIds.has(Number(id))) delete motion.lookup_pane_groups[id];
+  }
   applyLookupGrid();
   const occupiedSearches=movedSearches.filter(cell=>cell.input.value.trim());
   for(const cell of occupiedSearches)rememberLookupQuery(cell,false);
@@ -369,7 +421,7 @@ function saveLookupGrid(grid, {moveSearches=false,restoreMovedSearches=false}={}
   if(restoreMovedSearches){
     for(const cell of movedSearches)if(!cell.input.value.trim())restoreLookupQuery(cell);
   }
-  app?.preference('lookup_grid', JSON.stringify({grid, views:motion.lookup_pane_views,
+  app?.preference('lookup_grid', JSON.stringify({grid, views:motion.lookup_pane_views,groups:motion.lookup_pane_groups,
     columns:motion.lookup_column_weights, rows:motion.lookup_row_weights}));
 }
 
@@ -595,6 +647,7 @@ function registerLookupCell(id,root){
   root.dataset.lookupId=id;
   new ResizeObserver(()=>{if(document.documentElement.classList.contains('vertical-entries'))scheduleVerticalFit();}).observe(root);
   const cell={id,root,input,output,clear,search:input.closest('.searchbar'),timer:null,composing:false};lookupCells.set(id,cell);
+  createLookupPreset(cell);
   const setup=document.createElement('div');
   setup.className='dictionary-setup';
   setup.innerHTML='<strong>0 dictionaries enabled</strong><span>Open Dictionaries to enable a word dictionary or drop a Yomitan ZIP here.</span>';
@@ -856,6 +909,8 @@ function closeExtraLookups(){
   for(const cell of lookupCells.values())if(!cell.root.hidden)rememberLookupSlot(cell);
   saveLookupSlots();
   const firstView=motion.lookup_slot_views['1x1'];
+  const firstPreset=motion.lookup_pane_groups?.[motion.lookup_grid[0][0]];
+  motion.lookup_pane_groups=firstPreset ? {0:firstPreset} : {};
   if(firstView)motion.lookup_pane_views[0]=firstView;
   else delete motion.lookup_pane_views[0];
   secondaryQuery.value='';

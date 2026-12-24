@@ -8,7 +8,7 @@ from time import monotonic
 from urllib.parse import quote
 
 from async_lookup import AsyncLookup
-from dictionary_render import render
+from dictionary_render import render, render_definition
 
 
 def is_character(value):
@@ -97,7 +97,7 @@ def lookup_character(character, cancelled, path, enabled_ids=None):
                 JOIN dictionaries d ON d.id=e.dictionary_id
                 WHERE e.term=? AND d.has_kanji=1 AND {condition}
                 ORDER BY d.sort_order,d.id,e.rowid''', args):
-                chunks.append('<article class="kanji-entry"><small>' + html.escape(title) + '</small><div class="definition">' + render(json.loads(glossary)) + '</div></article>')
+                chunks.append('<article class="kanji-entry"><small>' + html.escape(title) + '</small><div class="definition">' + render_definition(glossary) + '</div></article>')
                 count += 1
         if not count:
             chunks.append('<p class="empty">No character entry in the enabled dictionaries. Add a kanji or hanzi dictionary in Dictionaries.</p>')

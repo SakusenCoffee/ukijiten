@@ -45,7 +45,27 @@ function updateReadingStats(data) {
   const dates=Object.keys(data.days).sort();
   const notice=data.refresh_notice||statsNotice;
   const cards=[['Characters read',statsNumber(data.total),'All time'],['Today',statsNumber(data.today),'Japanese characters'],['Streak',statsDays(data.streak),'Best: '+statsDays(data.longest)],['Total time',Math.floor(data.seconds/3600)+'h '+Math.floor(data.seconds%3600/60)+'m','Reading + Anki reviews']];
-  area.innerHTML=`<div class="stats-top stats-toolbar"><span class="stats-status ${data.active_reading_sources?.length?'is-live':''}"><i aria-hidden="true"></i>${statsEscape(data.status||'No active reading source')}</span><div class="stats-actions"><button id="stats-refresh" class="stats-refresh ${data.refreshing?'is-refreshing':''}" title="Refresh enabled sources" aria-label="Refresh enabled sources" aria-busy="${!!data.refreshing}" ${data.refreshing?'disabled':''}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg></button><button id="stats-settings" title="Stats settings" aria-label="Stats settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M10 3h4l.6 2.5 2 .9 2.3-.9 2 3.5-1.8 1.7v2.6l1.8 1.7-2 3.5-2.3-.9-2 .9L14 21h-4l-.6-2.5-2-.9-2.3.9-2-3.5 1.8-1.7v-2.6L3.1 9l2-3.5 2.3.9 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg></button><button id="stats-add" class="stats-add" title="Add reading entry" aria-label="Add reading entry"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button></div></div>
+  const sectionsOpen = !!area.querySelector('.stats-index[open]');
+  area.innerHTML=`<div class="stats-top stats-toolbar">
+    <div class="stats-overview-heading">
+      <details class="stats-index" ${sectionsOpen?'open':''}>
+        <summary aria-label="Statistics sections"><h2>Statistics</h2></summary>
+        <nav class="stats-jump" aria-label="Statistics sections"></nav>
+      </details>
+      <span class="stats-status ${data.active_reading_sources?.length?'is-live':''}"><i aria-hidden="true"></i>${statsEscape(data.status||'No active reading source')}</span>
+    </div>
+    <div class="stats-actions" role="group" aria-label="Statistics actions">
+      <button id="stats-refresh" class="stats-refresh ${data.refreshing?'is-refreshing':''}" title="Refresh enabled sources" aria-label="Refresh enabled sources" aria-busy="${!!data.refreshing}" ${data.refreshing?'disabled':''}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 7a7 7 0 0 1 11.6-1L20 9M4 15l2.3 3A7 7 0 0 0 18 17"/></svg><span>Refresh</span>
+      </button>
+      <button id="stats-settings" title="Stats settings" aria-label="Stats settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path stroke-linecap="round" stroke-linejoin="round" d="M10 3h4l.6 2.5 2 .9 2.3-.9 2 3.5-1.8 1.7v2.6l1.8 1.7-2 3.5-2.3-.9-2 .9L14 21h-4l-.6-2.5-2-.9-2.3.9-2-3.5 1.8-1.7v-2.6L3.1 9l2-3.5 2.3.9 2-.9Z"/><circle cx="12" cy="12" r="3"/></svg><span>Settings</span>
+      </button>
+      <button id="stats-add" class="stats-add" title="Add reading entry" aria-label="Add reading entry">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>Add entry</span>
+      </button>
+    </div>
+  </div>
     ${notice?'<p class="stats-import-notice" role="status">'+statsEscape(notice)+'</p>':''}<div class="stats-cards">${cards.map(([label,value,note])=>`<article class="stats-card ${label==='Total time'?'stats-card-total':label==='Streak'?'stats-card-streak':''}"><span>${label}</span><strong>${value}</strong><small>${note}</small></article>`).join('')}</div>
     <section class="stats-surface stats-sources"><div class="stats-section-head"><h3>By source</h3><span>${data.sources.length} ${data.sources.length===1?'source':'sources'}</span></div><div class="stats-source-list">${data.sources.length?data.sources.slice(0,8).map((s,i)=>`<div class="stats-source"><div><b>${statsEscape(s.source)}</b><span>${statsNumber(s.characters)}</span></div><div class="stats-source-track"><i style="width:${100*s.characters/Math.max(1,data.sources[0].characters)}%;--source-hue:${160+i*23}"></i></div></div>`).join(''):'<div class="stats-empty">Your reading sources will appear here.</div>'}</div></section>
     ${data.anki_decks?.length?`<section class="stats-surface" id="anki-time-summary"><div class="stats-section-head"><h3>Anki review time</h3><span>${statsEscape(data.anki_status||'')}</span></div><div class="stats-anki-decks">${data.anki_decks.map(deck=>`<div class="stats-anki-deck"><span>${statsEscape(deck.deck)}</span><strong>${Math.floor(deck.seconds/3600)}h ${Math.floor(deck.seconds%3600/60)}m</strong><small>${statsNumber(deck.reviews)} reviews</small></div>`).join('')}</div></section>`:''}
@@ -245,12 +265,15 @@ function arrangeDashboard(area) {
   const layout = document.createElement('div'), content=document.createElement('div');
   layout.className='stats-dashboard';
   content.className='stats-stream';
-  const jump = document.createElement('nav');
-  jump.className='stats-jump';
-  jump.setAttribute('aria-label','Statistics sections');
-  const title = document.createElement('h2');
-  title.textContent='Statistics';
-  jump.append(title);
+  const jump = area.querySelector('.stats-jump');
+  const index = jump.parentElement;
+  index.addEventListener('keydown', event => {
+    if (event.key==='Escape') { index.open=false; index.querySelector('summary').focus(); }
+  });
+  index.addEventListener('focusout', event=>{
+    if (!index.contains(event.relatedTarget)) index.open=false;
+  });
+  layout.onpointerdown = event=>{ if(!index.contains(event.target)) index.open=false; };
   const cards=area.querySelector('.stats-cards');
   cards.id='stats-overview';
   const sections = [...area.querySelectorAll(':scope > .stats-surface')];
@@ -285,6 +308,7 @@ function arrangeDashboard(area) {
       foldStatsSection(target,statsFolds.has(target.id));
     }
     button.onclick=()=>{
+      index.open=false;
       if (target!==cards) foldStatsSection(target,false);
       const scroll=area.closest('#inline-settings');
       const top=target===cards?0:scroll.scrollTop+target.getBoundingClientRect().top-scroll.getBoundingClientRect().top-16;
@@ -293,7 +317,7 @@ function arrangeDashboard(area) {
     };
   }
   content.append(...area.childNodes);
-  layout.append(jump,content);
+  layout.append(content);
   area.append(layout);
 }
 function markStatsSection() {

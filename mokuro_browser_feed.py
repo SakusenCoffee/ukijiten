@@ -5,13 +5,14 @@ import sqlite3
 import os
 from PySide6.QtCore import QObject, QTimer
 from mokuro_browser_stats import fingerprint, sync_history
+from app_paths import gsm_directory, mokuro_history
 from reading_stats import ReadingStats
 
 
 def browser_server_running(filename, proc_root=Path('/proc')):
     """Match a running browser server to the selected history database."""
     history=Path(filename).expanduser().resolve()
-    default=Path.home()/'.local/share/mokuro-browser/reading-history.sqlite3'
+    default=mokuro_history()
     try:processes=list(proc_root.iterdir())
     except OSError:return False
     for process in processes:
@@ -49,7 +50,11 @@ class MokuroBrowserFeed(QObject):
     def configure(self, config):
         self.config = dict(config)
         self.fingerprint = None
-        self.timer.start()
+        self.status = 'Waiting for history' if config['enabled'] else 'Paused'
+        if config['enabled']:
+            self.timer.start()
+        else:
+            self.timer.stop()
         self.update()
 
     def update(self):
@@ -61,13 +66,19 @@ class MokuroBrowserFeed(QObject):
         if self.future or not self.config['enabled']:return
         path = self.config['path']
         stamp = fingerprint(path)
-        if stamp == self.fingerprint or stamp[0] is None:return
+        if stamp[0] is None:
+            self.fingerprint = None
+            if self.status != 'History database not found':
+                self.status = 'History database not found'
+                QTimer.singleShot(0,self.changed)
+            return
+        if stamp == self.fingerprint:return
         def import_pages():
             store = ReadingStats(self.database)
             try:
                 changed=sync_history(store,path)
                 from reading_scripts import backfill_gsm_text
-                try:changed+=backfill_gsm_text(store,Path.home()/'.config/GameSentenceMiner/gsm.db')
+                try:changed+=backfill_gsm_text(store,gsm_directory()/'gsm.db')
                 except (OSError,sqlite3.Error):pass
                 return changed
             finally:store.db.close()
@@ -78,9 +89,17 @@ class MokuroBrowserFeed(QObject):
         if not self.future or not self.future[2].done():return
         stamp,config,future = self.future
         self.future = None; self.poll.stop()
-        try:changed = future.result()
-        except (OSError,ValueError,sqlite3.Error):return
-        if config == self.config:self.fingerprint = stamp
+        try:
+            changed = future.result()
+        except (OSError, ValueError, sqlite3.Error):
+            if config == self.config and self.status != 'Cannot read history database':
+                self.status = 'Cannot read history database'
+                self.changed()
+            return
+        if config == self.config:
+            self.fingerprint = stamp
+            changed = changed or self.status != 'History database connected'
+            self.status = 'History database connected'
         if changed:self.changed()
 
     @property

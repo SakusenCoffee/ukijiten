@@ -25,6 +25,25 @@ def ordered_members(order, available):
     return [path for path in order if path in present] + [path for path in available if path not in ranked]
 
 
+def resolve_group(saved, current):
+    """Merge a saved preset with the installed catalog without changing global settings."""
+    enabled = dict(current['catalog']) | dict(saved['catalog'])
+    order = ordered_members([row[0] for row in saved['catalog']], [row[0] for row in current['catalog']])
+    resolved = {'catalog': [[path, enabled[path]] for path in order]}
+    for kind in METADATA_KINDS:
+        previous, live = saved[kind], current[kind]
+        paths = ordered_members(previous['order'], live['order'])
+        selected = set(previous['paths']) | (set(live['paths']) - set(previous['order']))
+        resolved[kind] = {'order': paths, 'paths': [path for path in paths if path in selected]}
+    return resolved
+
+
+def lookup_sources(group, catalog):
+    ids = {row['path']: row['id'] for row in catalog if row['terms']}
+    enabled = tuple(ids[path] for path, active in group['catalog'] if active and path in ids)
+    return enabled, tuple(tuple(group[kind]['paths']) for kind in METADATA_KINDS)
+
+
 class DictionaryGroups:
     def __init__(self, db):
         self.db = db
@@ -69,24 +88,16 @@ class DictionaryGroups:
                 self.store(data)
             return
 
-        saved = data['groups'][name]
-        enabled = dict(current['catalog']) | dict(saved['catalog'])
-        order = ordered_members([row[0] for row in saved['catalog']], [row[0] for row in current['catalog']])
-        metadata = {}
-        for kind in METADATA_KINDS:
-            previous = saved[kind]
-            live = current[kind]
-            paths = ordered_members(previous['order'], live['order'])
-            selected = set(previous['paths']) | (set(live['paths']) - set(previous['order']))
-            metadata[f'main_{kind}_order'] = paths
-            metadata[f'main_{kind}_paths'] = [path for path in paths if path in selected]
+        resolved = resolve_group(data['groups'][name], current)
+        metadata = {f'main_{kind}_{field}': resolved[kind][field]
+                    for kind in METADATA_KINDS for field in ('paths', 'order')}
 
         originals = {key: popup_settings.values[key] for key in METADATA_KEYS}
         preferences_written = False
         try:
             with self.db:
                 self.db.executemany('UPDATE dictionaries SET sort_order=?, enabled=? WHERE path=?',
-                                    [(index, int(enabled[path]), path) for index, path in enumerate(order)])
+                                    [(i, int(active), path) for i, (path, active) in enumerate(resolved['catalog'])])
                 self.store(data)
                 popup_settings.values.update(metadata)
                 popup_settings.save()

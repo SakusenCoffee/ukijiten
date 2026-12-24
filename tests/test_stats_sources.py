@@ -17,6 +17,28 @@ from test_anki_stats import collection
 
 
 class SourceSettingsTests(unittest.TestCase):
+    def test_connection_drafts_use_saved_credentials_only_for_the_same_server(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = StatsSettings(directory)
+            webdav = dict(webdav_server_url='https://example.org/dav', webdav_password='old')
+            settings.save({'mokuro': {'webdav': webdav}, 'anki': {'key': 'sample'}})
+            draft = settings.public()['mokuro']['webdav']
+            self.assertNotIn('webdav_password', draft)
+            self.assertEqual(settings.webdav_connection(draft)['webdav_password'], 'old')
+            self.assertEqual(settings.anki_connection({'url':'http://127.0.0.1:8765/'})['key'], 'sample')
+            self.assertEqual(settings.anki_connection({'url':'https://example.org/'})['key'], '')
+            draft['webdav_server_url'] = 'https://example.net/new'
+            with self.assertRaises(ValueError):
+                settings.webdav_connection(draft)
+            draft['webdav_token'] = 'new'
+            self.assertFalse(settings.webdav_connection(draft)['webdav_password'])
+            self.assertEqual(settings.values['mokuro']['webdav']['webdav_password'], 'old')
+            settings.save({'mokuro': {'webdav': draft}})
+            fresh = StatsSettings(directory)
+            self.assertEqual(fresh.values['mokuro']['webdav']['webdav_token'], 'new')
+            self.assertFalse(fresh.values['mokuro']['webdav']['webdav_password'])
+            self.assertNotIn('webdav_token', fresh.public()['mokuro']['webdav'])
+
     def test_settings_validate_persist_and_do_not_expose_credentials(self):
         with tempfile.TemporaryDirectory() as directory:
             settings=StatsSettings(directory)

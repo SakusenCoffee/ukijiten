@@ -22,7 +22,15 @@ def sources(database):
             kinds={row[0] for row in database.execute('SELECT DISTINCT mode FROM term_metadata WHERE dictionary_id=?',(did,))}
             frequency|='freq' in kinds;pitch|='pitch' in kinds
         pitch|='nhk' in title.lower()
-        result.append(dict(id=did,title=title,path=path,frequency=frequency,pitch=pitch,kanji=kanji,kanji_frequency=kanji_frequency))
+        # A single Yomitan archive can carry both terms and metadata. Only
+        # inspect a mixed candidate's first row, using entries_dictionary.
+        # Legacy pitch-only dictionaries encode accent markup as a term bank.
+        terms = True
+        if frequency or pitch or kanji or kanji_frequency:
+            first = database.execute('SELECT glossary FROM entries WHERE dictionary_id=? LIMIT 1', (did,)).fetchone()
+            terms = bool(first) and not (pitch and 'pitchAccentText' in (first[0] or ''))
+        result.append(dict(id=did,title=title,path=path,frequency=frequency,pitch=pitch,
+                           kanji=kanji,kanji_frequency=kanji_frequency,terms=terms))
     return result
 
 

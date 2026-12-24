@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as directory:
     real_feed=floating.StatsFeed
     floating.StatsFeed=lambda store,changed,parent,**kwargs:real_feed(store,changed,parent,url=f'ws://127.0.0.1:{feed_server.serverPort()}/ws/texthooker')
     original_lookup=async_lookup.lookup
-    async_lookup.lookup=lambda query,cancelled:original_lookup(query,cancelled,path)
+    async_lookup.lookup=lambda query,cancelled,**kwargs:original_lookup(query,cancelled,path,**kwargs)
     original_hover=hover_lookup.hover_lookup
     hover_lookup.hover_lookup=lambda payload,cancelled,**kwargs:original_hover(payload,cancelled,path,**kwargs)
     sources=floating.StatsSettings(root)
@@ -375,9 +375,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("readingStats===null")
         js("document.getElementById('reading-stats-button').click()")
         wait_until(lambda:js("document.querySelector('.stats-card strong')?.textContent==='6'"))
-        # Refresh is an icon-only action and completes through the actual bridge/worker path.
+        # Refresh includes a responsive label and uses the actual bridge and worker.
         assert js("!!document.querySelector('#stats-refresh svg')")
-        assert js("document.getElementById('stats-refresh').textContent.trim()") == ''
+        assert js("document.getElementById('stats-refresh').textContent.trim()") == 'Refresh'
         original_refresh=floating.refresh_configured
         floating.refresh_configured=lambda *args:'Anki updated · Mokuro WebDAV updated'
         js("document.getElementById('stats-refresh').click()")
@@ -484,6 +484,13 @@ with tempfile.TemporaryDirectory() as directory:
         # WebDAV can save its own connection, retaining the open cards and
         # leaving unrelated edits in this form unsaved.
         saved_gsm_url=window.source_settings.values['gsm']['url']
+        with patch.object(floating,'fetch_webdav',return_value={'volumes':{}}) as fetch:
+            js("Object.assign(statsSettingsDraft.mokuro.webdav,{webdav_server_url:'https://reader.example',webdav_username:'reader',webdav_password:'draft-only'});renderStatsSourceSettings()")
+            assert js("document.querySelector('[data-provider=webdav] input[type=password]').value")=='draft-only'
+            js("document.getElementById('stats-webdav-check').click()")
+            wait_until(lambda:js("document.getElementById('stats-webdav-status').textContent.includes('Connected')"))
+            assert fetch.call_args.args[0]['webdav_password']=='draft-only'
+            assert not window.source_settings.values['mokuro']['webdav'].get('webdav_password')
         js("statsSettingsDraft.gsm.url='ws://unsaved.example:55000/ws/texthooker';const dav=document.querySelector('[data-provider=webdav]');const fields=dav.querySelectorAll('.stats-source-field input');for(const [index,value] of [[0,'https://reader.example'],[1,'reader'],[2,'first-password']]){fields[index].value=value;fields[index].dispatchEvent(new Event('input'));}document.getElementById('stats-webdav-save').click()")
         wait_until(lambda:window.source_settings.values['mokuro']['webdav']['webdav_password']=='first-password')
         wait_until(lambda:js("document.getElementById('stats-webdav-status').textContent.includes('Connection saved')"))
@@ -514,7 +521,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js("document.querySelector('[data-background-fade]').disabled")
         assert js("[...document.querySelectorAll('#inline-settings .settings-preview-group:not(.settings-permanent) > .settings-section')].every(section=>!section.open)")
         assert not js("!!document.getElementById('image-pane-options')")
-        assert js("document.querySelectorAll('.image-picker-control').length")==4
+        assert js("document.querySelectorAll('.image-picker-control[data-image-kind]').length")==4
         assert js("!!document.querySelector('#toolbar #avatar-toggle')&&!document.querySelector('#inline-settings #avatar-toggle')")
         assert js("document.querySelector('#avatar-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Side pane'
         assert js("document.querySelector('#background-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Main pane'
@@ -1224,6 +1231,9 @@ with tempfile.TemporaryDirectory() as directory:
         window.manga_ocr.changed.emit()
         scan_now = "document.querySelector('#manga-ocr [data-action=scan]')"
         window.manga_ocr.command({'action': 'setting', 'key': 'areas', 'value': [[0, 0, 1, 1]]})
+        # This fixture reports a ready source with a closed capture pipe.
+        # A failed request must not leave future frames blocked.
+        assert not window.manga_ocr.frame_pending
         wait_until(lambda:js('!'+scan_now+'.disabled'))
         js("""
             (() => {
@@ -1346,7 +1356,9 @@ with tempfile.TemporaryDirectory() as directory:
         window.open_manager()
         wait_until(lambda:js("!!document.querySelector('#inline-settings[data-page=dictionaries]')"))
         assert js("document.querySelectorAll('#main-dictionary-list > div').length")==3
-        assert js("document.getElementById('dictionary-add').previousElementSibling.id")=='dictionary-popup-settings'
+        assert js("document.querySelectorAll('#dictionary-group-controls .dictionary-tools [role=group] button').length")==6
+        assert js("document.querySelector('#dictionary-add').parentNode.contains(document.getElementById('dictionary-import'))")
+        assert js("document.querySelector('#dictionary-popup-settings').parentNode.contains(document.getElementById('dictionary-audio'))")
         from dictionary_downloads import Release
         catalog = {code: Release(code, 'Wiktionary', 'Wiktionary', 'ja', code, '2026-01-01', '1 MB', '')
                    for code in ('ja','en')}
@@ -1635,6 +1647,8 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!document.getElementById('popup-background_color')"))
         js("document.querySelector('[data-section=popup-popup]').open=true")
         wait_until(lambda:js("!!document.querySelector('.popup-sample iframe')?.contentDocument?.querySelector('#popup-background')"))
+        js("document.getElementById('popup-match_pane').click()")
+        wait_until(lambda:not window.popup_config.values['match_pane'])
         js("const dimmer=document.getElementById('popup-image_dim');dimmer.value=75;dimmer.dispatchEvent(new Event('input'))")
         wait_until(lambda:window.popup_config.values['image_dim']==75)
         assert js("Number(document.querySelector('.popup-sample iframe').contentDocument.querySelector('#popup-background').style.opacity)<=.25")
@@ -2500,6 +2514,8 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("query.value==='玉ねぎ' && results.textContent.includes('onion')"))
         js("document.getElementById('clear-query').click();document.getElementById('lookup-split').click()")
         assert js("[...lookupCells.values()].every(cell=>!cell.input.placeholder)")
+        from appearance_checks import check_appearance
+        check_appearance(window,root,js,wait_until)
         assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:

@@ -5,6 +5,7 @@ from datetime import datetime, time as wall_time
 from difflib import SequenceMatcher
 import os
 from pathlib import Path
+from app_paths import config_path, gsm_directory
 import re
 import shutil
 import signal
@@ -51,7 +52,7 @@ DEFAULT_SETTINGS = {
     "passthrough_toggle": False, "double_click_lookup": True, "triple_click_passthrough": True,
 }
 OVERLAY_GESTURES = ("double_click_lookup", "triple_click_passthrough")
-PASSTHROUGH_CONFIG = Path.home() / ".config/gsm_overlay/settings.json"
+PASSTHROUGH_CONFIG = config_path('gsm_overlay/settings.json')
 
 
 def scan_rectangle(values, minimum):
@@ -173,7 +174,9 @@ class ScreenOcr(QObject):
         except (OSError, ValueError, OverflowError, TypeError, KeyError):
             self.settings = dict(DEFAULT_SETTINGS)
         self.filter_error = ""
-        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        from PySide6.QtCore import QStandardPaths
+        runtime = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
+                       or f"/run/user/{os.getuid()}")
         self.socket_path = runtime / "ukijiten-screen-ocr.sock"
         self.legacy_socket = runtime / "gsm-overlay-input.sock"
         self.wayland = ("wayland" in QGuiApplication.platformName()
@@ -839,8 +842,7 @@ class ScreenOcr(QObject):
         bundled = ROOT / 'ocr-runtime/python/bin/python'
         if bundled.is_file():
             return bundled
-        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        gsm_data = Path(os.environ.get("GSM_DATA_DIR") or config_home / "GameSentenceMiner")
+        gsm_data = gsm_directory()
         legacy = gsm_data / "python_venv/bin/python"
         return legacy if legacy.is_file() else Path(sys.executable)
 

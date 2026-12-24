@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from anki_stats import anki_request, config_version, refresh_anki
+from app_paths import anki_roots
 
 
 def local_collection_stamp(config):
@@ -17,10 +18,7 @@ def local_collection_stamp(config):
     profile = anki_request(config, 'getActiveProfile')
     if not isinstance(profile, str) or not profile or Path(profile).name != profile:
         return None
-    home = Path.home()
-    roots = (home / '.local/share/Anki2',
-             home / '.var/app/net.ankiweb.Anki/data/Anki2')
-    paths = {root / profile / 'collection.anki2' for root in roots}
+    paths = {root / profile / 'collection.anki2' for root in anki_roots()}
     paths.update(Path(path).expanduser() for path in config.get('paths', ())
                  if Path(path).parent.name == profile)
     stamps = []

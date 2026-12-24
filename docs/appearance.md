@@ -8,13 +8,27 @@ Open **Settings → Themes**. **Main** keeps the standard appearance. The other 
 | --- | --- |
 | Main | Standard controls and colors |
 | Tavern | Dark wood tones, brass edges and cream text |
+| Book | Black ink, textured paper and an illustrated book cover and binding |
 | Parchment | Warm paper and dark brown ink |
 | Evergreen | Deep green surfaces and light accents |
 | Midnight | Cool dark surfaces and pale highlights |
 
-Choose a theme from each dropdown. For example, use **Tavern** for Main, **Parchment** for Dictionary and **Midnight** for Lookup popup. Choose **Match main** in either of the last two dropdowns to follow the main theme. The external Yomitan overlay has its own appearance settings.
+Choose a theme from each dropdown. For example, use **Tavern** for Main, **Parchment** for Dictionary and **Midnight** for Lookup popup. Use **Match main** for Dictionary and **Match dictionary** for Lookup popup to link all three. The external Yomitan overlay has its own appearance settings.
+
+## Pane color and borders
+
+Each theme has a pane color. Changing themes preserves the opacity set under **Settings → Main pane**. At 0% the tint is invisible. The image and avatar settings are independent.
+
+**Border** is off initially for Main and on for other themes. The app remembers changes for each theme. The border takes up space inside the window so the controls, entries and scrollbars stay inside its edges.
+
+- The four edge buttons toggle top, right, bottom and left. **Radius** and the corner buttons control the outer shape.
+- **Match sides** gives the enabled edges one width and color. Turn it off to adjust individual widths, choose local images and crop or resize them. Use **Fill** to cover an edge, **Stretch** to fit the whole image or **Tile** to repeat it. The eye hides the image without removing it.
+- **Reset border** restores the current theme's border defaults. It keeps the pane color and opacity.
+- **Book** uses the side pane as the facing page when the panes are side by side. The binding follows the avatar when you swap sides.
 
 ## CSS editor
+
+Right-click an entry, field or control without a dedicated menu to use **Copy CSS selector** or **Copy CSS rule**. The rule includes the selected element’s current text and border styles.
 
 Selecting a theme applies it and loads its CSS. Click a section name beside its dropdown to switch editors. **Main** controls the window, navbar and settings. **Dictionary** covers the search panes, history and entries. **Lookup popup** controls the separate lookup window. Editing a view set to **Match main** creates an independent copy.
 
@@ -93,11 +107,11 @@ The Dictionary theme also styles the search history panel. Edit `.search-history
 
 ## Popup appearance
 
-Open **Dictionaries → Popup settings → Appearance**. Choose the popup theme, background color, opacity and window size. **Image dimming** starts at 82%. Raising it to 100% hides the image behind the text. Turn off **Match main blur** to adjust the popup image blur independently. The preview shows a sample entry using the current appearance.
+Open **Dictionaries → Popup settings → Appearance**. The popup follows the dictionary theme and pane background by default. Choose a separate lookup theme or turn off **Match dictionary background** to use the popup’s own color, opacity, image dimming and blur. Any earlier custom values are retained. At 100% image dimming the image is hidden. Turn off **Match main blur** to adjust blur independently. The preview shows a sample entry using the current appearance.
 
 ## Entry color presets
 
-Tavern, Midnight, Parchment and Evergreen include colors for headwords, readings, definitions, examples, frequencies and pitch. Select **Theme colors** to switch between these and your personal overrides. Editing a color or loading a preset activates personal overrides. The CSS variables starting with `--ui-entry-` set each theme's entry colors for light and dark backgrounds.
+Tavern, Book, Midnight, Parchment and Evergreen include colors for headwords, readings, definitions, examples, frequencies and pitch. Select **Theme colors** to switch between these and your personal overrides. Editing a color or loading a preset activates personal overrides. The CSS variables starting with `--ui-entry-` set each theme's entry colors for light and dark backgrounds.
 
 In **Settings → Font and Color**, select **Save color preset** beside **Vertical**. Each swatch shows a gradient of the six entry colors. Ukijiten also remembers which color switches were on. Loading a swatch leaves fonts, sizes, writing direction, images and layout alone.
 

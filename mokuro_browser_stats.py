@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sqlite3
 
-DEFAULT_HISTORY = Path.home()/'.local/share/mokuro-browser/reading-history.sqlite3'
+from app_paths import mokuro_history
+
+DEFAULT_HISTORY = mokuro_history()
 
 
 def sync_history(store, filename):

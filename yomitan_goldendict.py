@@ -9,7 +9,7 @@ import sys
 from urllib.parse import parse_qs
 import zipfile
 
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt, QUrl, QSize
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt, QUrl, QSize, QStandardPaths
 from PySide6.QtGui import QAction, QKeySequence, QDesktopServices, QColor, QFont, QFontMetrics
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
@@ -17,10 +17,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QHB
     QTreeWidgetItem, QVBoxLayout, QWidget, QStyledItemDelegate, QStyleOptionViewItem, QStyle)
 
 from dictionary_search import romaji_to_hiragana, romaji_to_hiragana_variants, search_patterns, search_entries
-from dictionary_render import render
+from dictionary_render import render as render, render_definition
 
 from dictionary_database import APP_DIR, DB_PATH, connect_database
-COLLECTION = Path(os.environ.get('UKIJITEN_DICTIONARIES',Path.home()/'Documents/Dictionaries'))
+DOCUMENTS = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+                 or Path.home()/'Documents')
+COLLECTION = Path(os.environ.get('UKIJITEN_DICTIONARIES') or DOCUMENTS/'Dictionaries').expanduser()
 
 def connect():
     return connect_database(DB_PATH)
@@ -379,13 +381,16 @@ class Window(QMainWindow):
     def import_paths(self, paths, **options):
         if not paths:
             return
+        self.start_import(Importer(paths, **options))
+
+    def start_import(self, worker):
         if self.import_thread is not None and self.import_thread.isRunning():
             self.statusBar().showMessage('Please wait for the current import to finish.')
             return
         self.import_thread = QThread(self)
         self.add_dictionary_button.setEnabled(False)
         self.statusBar().showMessage('Importing dictionaries…')
-        self.worker = Importer(paths, **options)
+        self.worker = worker
         self.worker.moveToThread(self.import_thread)
         self.import_thread.started.connect(self.worker.run)
         self.worker.progress.connect(self.statusBar().showMessage)
@@ -437,7 +442,7 @@ class Window(QMainWindow):
             sections.append(f'<article><a name="entry-{number}"></a><h3>{html.escape(term)}</h3>')
             if reading:
                 sections.append(f'<div class="reading">{html.escape(reading)}</div>')
-            sections.append(f'<div class="definition">{render(json.loads(glossary))}</div></article>')
+            sections.append(f'<div class="definition">{render_definition(glossary)}</div></article>')
             if number + 1 == len(self.entries) or self.entries[number + 1][3] != did:
                 sections.append('</section>')
         self.page.setHtml('''<html><head><style>

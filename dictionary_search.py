@@ -183,7 +183,7 @@ def _definition_matches(rows, needle):
             yield (best, len(term), term, reading, rowid), (term, reading, glossary)
 
 
-def search_definitions(db, text):
+def search_definitions(db, text, dictionary_ids=None):
     """Use SQLite to prefilter literal matches, then rank only visible text."""
     text = text.strip()
     if not text:
@@ -192,7 +192,12 @@ def search_definitions(db, text):
     pattern = '%' + re.sub(r'([%_\\])', r'\\\1', escaped) + '%'
     results = []
     # Keep the configured group order. Relevance only sorts entries inside a group.
-    for did, title in db.execute('SELECT id,title FROM dictionaries WHERE enabled=1 ORDER BY sort_order,id'):
+    if dictionary_ids is None:
+        sources = db.execute('SELECT id,title FROM dictionaries WHERE enabled=1 ORDER BY sort_order,id')
+    else:
+        titles = dict(db.execute('SELECT id,title FROM dictionaries'))
+        sources = ((did, titles[did]) for did in dictionary_ids if did in titles)
+    for did, title in sources:
         rows = db.execute("""SELECT rowid,term,reading,glossary FROM entries
             WHERE dictionary_id=? AND glossary LIKE ? ESCAPE '\\'""", (did, pattern))
         for _, entry in nsmallest(40, _definition_matches(rows, text.casefold())):
@@ -200,28 +205,40 @@ def search_definitions(db, text):
     return results
 
 
-def search_entries(db, query):
+def search_entries(db, query, dictionary_ids=None):
     """Indexed candidate lookup; rank metadata before loading large definitions."""
     query = query.strip()
-    if not query:
+    if not query or (dictionary_ids is not None and not dictionary_ids):
         return []
     if query.startswith('/'):
-        return search_definitions(db, query[1:])
+        return search_definitions(db, query[1:], dictionary_ids)
     variants, patterns = search_patterns(query)
     slots = ','.join('?' for _ in variants)
     rank = f'CASE WHEN e.term IN ({slots}) THEN 0 WHEN e.reading IN ({slots}) THEN 1 ELSE 2 END'
     candidates = ' UNION '.join(f'SELECT rowid FROM entries WHERE {column} GLOB ?'
         for column in ('term', 'reading') for _ in patterns)
-    return db.execute(f"""WITH candidates AS ({candidates}), ranked AS (
+    selected = 'd.enabled=1'
+    parameters = (*patterns, *patterns, *variants, *variants, *variants, *variants)
+    if dictionary_ids is not None:
+        selected = 'd.id IN (' + ','.join('?' for _ in dictionary_ids) + ')'
+        parameters += tuple(dictionary_ids)
+    # SQLite's CROSS JOIN preserves the lookup order. With a preset's IN
+    # list it can otherwise start at entries_dictionary and visit every word
+    # in each dictionary, even when the term index found a single match.
+    rows = db.execute(f"""WITH candidates AS ({candidates}), ranked AS (
         SELECT e.rowid AS entry_id,e.term,e.reading,d.id,d.title,d.sort_order,
           {rank} AS match_rank,
           row_number() OVER (PARTITION BY d.id ORDER BY
             {rank},length(e.term),e.term,e.reading,e.rowid) AS entry_number
-        FROM candidates c JOIN entries e ON e.rowid=c.rowid
-        JOIN dictionaries d ON d.id=e.dictionary_id WHERE d.enabled=1)
+        FROM candidates c CROSS JOIN entries e ON e.rowid=c.rowid
+        CROSS JOIN dictionaries d ON d.id=e.dictionary_id WHERE {selected})
         SELECT r.term,r.reading,e.glossary,r.id,r.title FROM ranked r
         JOIN entries e ON e.rowid=r.entry_id WHERE r.entry_number<=40
         ORDER BY r.sort_order,r.id,r.match_rank,length(r.term),r.term,r.reading,r.entry_id""",
-        (*patterns, *patterns, *variants, *variants, *variants, *variants)).fetchall()
+        parameters).fetchall()
+    if dictionary_ids is not None:
+        positions = {did: i for i, did in enumerate(dictionary_ids)}
+        rows.sort(key=lambda row: positions[row[3]])
+    return rows
 
 

@@ -7,10 +7,65 @@ import tempfile
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent/'themes'
-THEMES = {'main': 'Main', 'library': 'Tavern',
+THEMES = {'main': 'Main', 'library': 'Tavern', 'book': 'Book',
           'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
 MAX_CSS = 1024 * 1024
 VIEWS = ('dictionary', 'popup')
+PANE_STYLES = {
+    # Tint, frame color and width in logical pixels. Tint opacity belongs to the pane.
+    'main': ('', '#858ca3', 1),
+    'library': ('#221813', '#bf9055', 3),
+    'parchment': ('#f1ddba', '#94603d', 2),
+    'midnight': ('#131932', '#7888c2', 2),
+    'evergreen': ('#0e2420', '#639e89', 2),
+    'book': ('#f4e7c8', '#5c281a', 24),
+}
+
+
+BOOK_ASSETS = {name: ROOT.parent/'assets'/'book'/f'{name}.webp' for name in ('cover', 'binding')}
+
+
+def frame_preferences(data):
+    result = {}
+    if isinstance(data, dict):
+        if isinstance(data.get('enabled'), bool):
+            result['enabled'] = data['enabled']
+        if isinstance(data.get('match'), bool):
+            result['match'] = data['match']
+        if isinstance(data.get('images'), dict):
+            images = {}
+            for side, item in data['images'].items():
+                if side not in ('top','right','bottom','left') or not isinstance(item, dict):
+                    continue
+                path = item.get('path')
+                if isinstance(item.get('asset'), str) and item['asset'] in BOOK_ASSETS:
+                    path = str(BOOK_ASSETS[item['asset']])
+                if not isinstance(path, str) or not Path(path).is_absolute() or '\0' in path:
+                    continue
+                if Path(path).suffix.lower() not in ('.png','.jpg','.jpeg','.bmp','.webp','.gif'):
+                    continue
+                fit = item.get('fit')
+                images[side] = dict(path=path, hidden=item.get('hidden') is True,
+                                    fit=fit if fit in ('cover','stretch','tile') else 'cover')
+                for asset, source in BOOK_ASSETS.items():
+                    if path == str(source):
+                        images[side] = dict(asset=asset, hidden=images[side]['hidden'], fit=images[side]['fit'])
+            result['images'] = images
+        if type(data.get('width')) is int:
+            result['width'] = max(1, min(128, data['width']))
+        widths = data.get('widths')
+        if isinstance(widths, list) and len(widths) == 4 and all(type(w) is int for w in widths):
+            result['widths'] = [max(1, min(128, w)) for w in widths]
+        if type(data.get('radius')) is int:
+            result['radius'] = max(0, min(120, data['radius']))
+        if re.fullmatch(r'corners:[01]{4}', str(data.get('mode', ''))):
+            result['mode'] = data['mode']
+        if isinstance(data.get('sides'), str) and re.fullmatch('[01]{4}', data['sides']):
+            result['sides'] = data['sides']
+        for key in ('color', 'tint'):
+            if re.fullmatch('#[0-9a-fA-F]{6}', str(data.get(key, ''))):
+                result[key] = data[key]
+    return result
 
 
 def controls_css(name):
@@ -79,6 +134,8 @@ class ThemeLibrary:
     def __init__(self, directory, legacy):
         self.path = directory/'themes.json'
         self.presets = {}
+        self.frames = {}
+        self.facing_page = None
         self.current = validated({})
         self.active = ''
         self.previous = None
@@ -86,6 +143,10 @@ class ThemeLibrary:
             data = json.loads(self.path.read_text(encoding='utf8'))
             self.current = validated(data['current'])
             self.presets = {name: validated(values) for name, values in data.get('presets', {}).items()}
+            frames = data.get('frames')
+            if isinstance(frames, dict):
+                self.frames = {key: frame_preferences(values) for key, values in frames.items()
+                               if key in THEMES or (key.startswith('user/') and key[5:] in self.presets)}
             if data.get('active') in self.presets:
                 self.active = data['active']
                 self.previous = validated(data.get('previous') or {})
@@ -110,6 +171,36 @@ class ThemeLibrary:
                 return True
         return False
 
+    def frame(self, scope='main'):
+        view = self.current.get('views', {}).get(scope)
+        if scope == 'popup' and view is None:
+            return self.frame('dictionary')
+        theme = (view or self.current)['selected']
+        preset = view.get('preset') if view else self.active
+        key = 'user/' + preset if preset else theme
+        tint, color, width = PANE_STYLES[theme]
+        result = dict(key=key, name=preset or THEMES[theme], theme=theme, tint=tint,
+                      color=color, width=width, sides='1111', enabled=theme != 'main' or bool(preset),
+                      match=True, images={})
+        if theme == 'book':
+            facing = self.facing_page if scope == 'main' else None
+            reverse = facing == 'left'
+            result.update(radius=12, sides='0111', widths=[6, 34, 18, 56] if reverse else [6, 56, 18, 34],
+                          match=False, facing=facing,
+                          mode='corners:' + ({'left':'0110', 'right':'1001'}.get(facing, '1111')),
+                          images={('right' if reverse else 'left'): dict(asset='cover', fit='stretch', hidden=False),
+                                  ('left' if reverse else 'right'): dict(asset='binding', fit='stretch', hidden=False)})
+        result.update(self.frames.get(key, {}))
+        images = {}
+        for side, image in result['images'].items():
+            path = BOOK_ASSETS[image['asset']] if 'asset' in image else Path(image['path'])
+            images[side] = dict(image, path=str(path), url=path.as_uri())
+        result['images'] = images
+        return result
+
+    def appearance(self):
+        return {scope: self.frame(scope) for scope in ('main', *VIEWS)}
+
     def styles(self):
         values = self.current
         enabled = values['enabled']
@@ -119,6 +210,10 @@ class ThemeLibrary:
         if not replace:
             for key, view in values.get('views', {}).items():
                 result['popupBase' if key == 'popup' else key] = view_css(view)
+            if 'dictionary' in result and 'popupBase' not in result:
+                result['popupBase'] = result['dictionary']
+        if not replace and (values['selected'] != 'main' or self.active or values.get('views') or 'main' in self.frames):
+            result['appearance'] = self.appearance()
         return result
 
     def state(self):
@@ -128,18 +223,29 @@ class ThemeLibrary:
         if 'views' in current:
             current['views'] = {key: dict(view, source=view_css(view, editing=True))
                                 for key, view in current['views'].items()}
-        return {'current': current, 'active': self.active, 'presets': list(self.presets),
+        return {'current': current, 'active': self.active, 'presets': list(self.presets), 'frame': self.frame(),
                 'themes': THEMES}
 
     def change(self, action, payload):
         presets = self.presets.copy()
+        frames = self.frames.copy()
         current = self.current.copy()
         active, previous = self.active, self.previous
         name = str(payload.get('name', '')).strip()
         scope = payload.get('scope')
         if action == 'source':
             return {'css': editor_source(name)}
-        if action in ('save', 'apply'):
+        if action == 'frame':
+            key = self.frame()['key']
+            if payload.get('key') != key:
+                raise ValueError('The active theme changed. Try again.')
+            if payload.get('reset'):
+                frames[key] = {k: v for k, v in frames.get(key, {}).items() if k == 'tint'}
+            else:
+                frames[key] = {**frames.get(key, {}), **frame_preferences(payload)}
+                if payload.get('resetTint'):
+                    frames[key].pop('tint', None)
+        elif action in ('save', 'apply'):
             current = validated(payload['values'])
             if current.get('source') == editor_source(current['selected']):
                 current.pop('source', None)
@@ -150,6 +256,8 @@ class ThemeLibrary:
                     raise ValueError('Choose a name other than a built-in theme.')
                 if not active:
                     previous = self.current.copy()
+                if name not in presets:
+                    frames['user/' + name] = frame_preferences(self.frame())
                 active = name
                 presets[name] = current.copy()
         elif action == 'select' and scope in VIEWS:
@@ -188,6 +296,7 @@ class ThemeLibrary:
             current = presets[name].copy()
         elif action == 'remove' and name in presets:
             del presets[name]
+            frames.pop('user/' + name, None)
             if name == active:
                 current = previous if previous is not None else validated({})
                 active, previous = '', None
@@ -201,12 +310,12 @@ class ThemeLibrary:
             raise ValueError('Choose an existing theme.')
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile('w', dir=self.path.parent, delete=False, encoding='utf8') as stream:
-            json.dump({'current': current, 'presets': presets, 'active': active, 'previous': previous},
+            json.dump({'current': current, 'presets': presets, 'active': active, 'previous': previous, 'frames': frames},
                       stream, ensure_ascii=False, indent=2)
         os.replace(stream.name, self.path)
-        self.current, self.presets = current, presets
+        self.current, self.presets, self.frames = current, presets, frames
         self.active, self.previous = active, previous
-        return self.state()
+        return self.appearance() if action == 'frame' else self.state()
 
 
 def avatar_style(properties):

@@ -204,7 +204,7 @@ class MangaOcr(QObject):
         elif action == 'close' and self.shared:
             self.status = ''
             self.stop_window()
-        elif action == 'areas_preview' and self.window_state == 'ready':
+        elif action == 'areas_preview' and self.window_state == 'ready' and self.window.isWritable():
             self.window.write(b'{"action":"preview"}\n')
         elif action == 'align_overlay' and self.overlay:
             self.overlay.align()
@@ -306,15 +306,17 @@ class MangaOcr(QObject):
         if self.shared:
             if self.overlay and self.overlay.popup:
                 return
-            if (self.enabled and self.window_state == 'ready' and not self.frame_pending
+            if (self.enabled and self.window_state == 'ready' and self.window.isWritable() and not self.frame_pending
                     and (self.desktop or self.settings['areas']) and not (self.job or self.worker_stopping)
                     and (self.queued or self.remaining or self.settings['auto'])):
                 if self.desktop and self.queued:
                     self.remaining = self.display_count
+                request = {'action': 'frame', 'force': bool(self.queued or self.remaining),
+                           'areas': self.settings['areas']}
+                if self.window.write((json.dumps(request) + '\n').encode()) < 0:
+                    return
                 self.frame_pending = True
                 self.frame_revision = self.area_revision
-                self.window.write((json.dumps({'action': 'frame', 'force': bool(self.queued or self.remaining),
-                                              'areas': self.settings['areas']}) + '\n').encode())
                 self.remaining = max(0, self.remaining - 1)
                 self.queued = False
             return

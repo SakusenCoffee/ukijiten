@@ -30,7 +30,7 @@ def fetch_webdav(connection_path):
     parsed = urllib.parse.urlsplit(root)
     if parsed.username or parsed.password or not parsed.hostname:
         raise ValueError('Invalid Mokuro WebDAV connection address.')
-    if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost')):
+    if parsed.scheme != 'https' and not (parsed.scheme == 'http' and parsed.hostname in ('127.0.0.1', 'localhost', '::1')):
         raise ValueError('Mokuro WebDAV requires HTTPS.')
     username = connection.get('webdav_username', '')
     password = connection.get('webdav_password', '')

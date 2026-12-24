@@ -5,6 +5,7 @@ const statsSourceExpanded=new Set(),statsProviderExpanded=new Set();
 const statsSourceLabels = {gsm:'Texthooker WebSocket',mokuro_browser:'Mokuro Browser',gsm_history:'GSM database',anki:'Anki',mokuro:'Mokuro',ttsu:'Ttsu Reader',jpdb:'jpdb.io',renshuu:'Renshuu',files:'Reading history files'};
 function showStatsSourceSettings() {
   if (!readingStats?.source_settings) return;
+  statsEntryDraft = null;
   statsSettingsDraft = structuredClone(readingStats.source_settings);
   statsSourceExpanded.clear();statsProviderExpanded.clear();
   statsDeckNames = [...statsSettingsDraft.anki.decks];
@@ -14,12 +15,31 @@ function renderStatsSourceSettings() {
   const area=document.getElementById('reading-stats');
   if(!area || !statsSettingsDraft)return;
   area.replaceChildren();
-  const heading=document.createElement('div');heading.className='stats-top';
-  const back=document.createElement('button');back.className='dictionary-back-icon';back.title='Back to Statistics';back.setAttribute('aria-label',back.title);back.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 3 8l5 5M3 8h9M5 20v-4m6 4v-8m6 8V6m5 14H3"/></svg>';
-  back.onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);};
-  const title=document.createElement('h2');title.textContent='Stats settings';const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);heading.append(navigation,title);area.append(heading);
-  const form=document.createElement('form');form.className='stats-source-settings';area.append(form);
-  const description=document.createElement('p');description.className='stats-setting-note';description.textContent='Disabling a source stops updates. Uploaded files stay enabled.';form.append(description);
+  const heading=document.createElement('div');
+  heading.className='stats-top stats-options-heading';
+  heading.innerHTML=`
+    <div class="settings-navigation">
+      <button type="button" class="dictionary-back-icon" title="Back to Statistics" aria-label="Back to Statistics">
+        <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+      </button>
+    </div>
+    <h2>Stats settings</h2>
+    <button type="submit" form="stats-connections" class="stats-options-save">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>Save
+    </button>`;
+  heading.querySelector('.dictionary-back-icon').onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);};
+  const save=heading.querySelector('.stats-options-save');
+  const form=document.createElement('form');
+  form.id='stats-connections';
+  form.className='stats-source-settings';
+  form.addEventListener('invalid',event=>{
+    for(let el=event.target;el!==form;el=el.parentElement) if (el.tagName==='DETAILS') el.open=true;
+  },true);
+  area.append(heading,form);
+  const status = document.createElement('p');
+  status.id='stats-source-save-status';
+  status.setAttribute('role','status');
+  form.append(status);
   function rememberExpanded(details,key,expanded){
     details.open=expanded.has(key);
     details.addEventListener('toggle',()=>{if(!details.isConnected)return;if(details.open)expanded.add(key);else expanded.delete(key);});
@@ -76,11 +96,32 @@ function renderStatsSourceSettings() {
   const dayInput=field(dayCard,'Hours after midnight',statsSettingsDraft.day.cutoff_hour,()=>{},'number','');
   dayInput.id='stats-day-cutoff';dayInput.min=0;dayInput.max=23;dayInput.step=1;dayInput.required=true;
   const dayNote=document.createElement('p');dayNote.className='stats-setting-note';dayCard.append(dayNote);
-  const describeDay=()=>dayNote.textContent='Before '+String(statsSettingsDraft.day.cutoff_hour).padStart(2,'0')+':00 counts toward the previous day. Imported daily totals keep their dates.';
+  const describeDay=()=>dayNote.textContent=statsSettingsDraft.day.cutoff_hour ?
+    'Reading before '+String(statsSettingsDraft.day.cutoff_hour).padStart(2,'0')+':00 counts toward the previous day. Imported totals keep their dates.' :
+    'Each day starts at midnight. Imported totals keep their dates.';
   dayInput.oninput=()=>{if(dayInput.value!==''&&dayInput.checkValidity()){statsSettingsDraft.day.cutoff_hour=Number(dayInput.value);describeDay();}};
   describeDay();form.append(dayCard);
-  for(const [source,label] of Object.entries(statsSourceLabels)) {
-    const conf=statsSettingsDraft[source],card=document.createElement('details');card.className='stats-surface stats-source-setting';card.dataset.source=source;
+  const grid=document.createElement('div');
+  grid.className='stats-source-columns';
+  form.append(grid);
+  const groups={};
+  const studyStack=document.createElement('div');
+  studyStack.className='stats-source-stack';
+  for (const [title,keys,icon] of [
+    ['Reading',['gsm','gsm_history','mokuro_browser','mokuro','ttsu'],'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+    ['Study',['anki','jpdb','renshuu'],'M4 6h16v14H4zM8 3v5m8-5v5M4 10h16m-12 5 3 2 5-5'],
+    ['Imports',['files'],'M4 14v6h16v-6m-8-11v12m-5-5 5 5 5-5']
+  ]) {
+    const section=document.createElement('section');
+    section.className='stats-surface stats-source-group';
+    section.innerHTML=`<h3><svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg>${title}</h3>`;
+    if(title==='Reading') grid.append(section,studyStack);
+    else studyStack.append(section);
+    for(const key of keys)groups[key]=section;
+  }
+  for(const source of Object.keys(groups)) {
+    const label=statsSourceLabels[source];
+    const conf=statsSettingsDraft[source],card=document.createElement('details');card.className='stats-source-setting';card.dataset.source=source;
     rememberExpanded(card,source,statsSourceExpanded);card.append(sourceHeading(label,conf));
     const content=document.createElement('div');content.className='stats-source-body';card.append(content);
     const setup=document.createElement('div');setup.className='stats-source-setup';content.append(setup);
@@ -89,6 +130,12 @@ function renderStatsSourceSettings() {
     const choices=['gsm','gsm_history','mokuro','mokuro_browser','ttsu','files'].includes(source)?[['include_characters','Include characters'],['include_time','Include time']]:source==='anki'?[['include_time','Include review time']]:[['include_activity','Include study activity'],...(source==='jpdb'?[['include_anki_reviews','Include reviews imported from Anki']]:[])];
     for(const [key,title] of choices){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=metricConfig[key]!==false;input.dataset.metricSource=metricSource;input.dataset.metric=key;input.onchange=()=>{metricConfig[key]=input.checked;for(const other of document.querySelectorAll('[data-metric-source="'+metricSource+'"][data-metric="'+key+'"]'))other.checked=input.checked;};label.append(input,document.createTextNode(title));metrics.append(label);}setup.append(metrics);
     if(source==='gsm_history'){const note=document.createElement('p');note.className='stats-setting-note';note.textContent='Character and time selection is shared with live text to keep overlapping GSM records consistent.';setup.append(note);}
+    if (['gsm','anki','mokuro_browser'].includes(source)) {
+      const state = document.createElement('p');
+      state.className='stats-setting-note';
+      state.dataset.sourceStatus=source;
+      setup.append(state);
+    }
     if(source==='gsm') field(setup,'WebSocket URL',conf.url,value=>conf.url=value,'text','Default: ws://127.0.0.1:55000/ws/texthooker');
     if(source==='mokuro_browser') field(setup,'History database',conf.path,value=>conf.path=value,'text','Updates automatically while reading. Time is estimated between scans up to 90 seconds apart.');
     if(['gsm_history','mokuro','files','ttsu','jpdb','renshuu'].includes(source)) paths(setup,source);
@@ -101,7 +148,7 @@ function renderStatsSourceSettings() {
       const choose=document.createElement('button');choose.type='button';choose.textContent='Choose export folder…';choose.onclick=()=>app.stats_pick_import_folder('ttsu',path=>{if(path){conf.folder=path;input.value=path;}});setup.append(choose);
     }
     if(source==='renshuu'){
-      field(setup,'API key','',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'');
+      field(setup,'API key',conf.key||'',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'');
       const saveConnection=document.createElement('button');saveConnection.type='button';saveConnection.textContent='Save connection';saveConnection.onclick=()=>{saveConnection.disabled=true;app.stats_save_sources(JSON.stringify({renshuu:{...conf,enabled:true}}),response=>{if(!form.isConnected)return;const result=JSON.parse(response);saveConnection.disabled=false;if(result.error){document.getElementById('stats-source-save-status').textContent=result.error;return;}readingStats.source_settings=result.settings;statsSettingsDraft.renshuu=result.settings.renshuu;renderStatsSourceSettings();document.getElementById('stats-source-save-status').textContent='Connection saved. Use Refresh to update activity.';});};setup.append(saveConnection);
     }
     if(source==='mokuro') {
@@ -125,12 +172,30 @@ function renderStatsSourceSettings() {
       const webdav=conf.webdav,body=provider(setup,'webdav','WebDAV');
       field(body,'WebDAV URL',webdav.webdav_server_url,v=>webdav.webdav_server_url=v,'url','The folder containing mokuro-reader/volume-data.json.');
       field(body,'Username',webdav.webdav_username,v=>webdav.webdav_username=v);
-      field(body,'Password','',v=>{if(v)webdav.webdav_password=v;else delete webdav.webdav_password;},'password',webdav.webdav_password_saved?'Saved. Leave blank to keep.':'');
-      field(body,'Bearer token','',v=>{if(v)webdav.webdav_token=v;else delete webdav.webdav_token;},'password','Optional alternative to a password.');
+      field(body,'Password',webdav.webdav_password||'',v=>{if(v)webdav.webdav_password=v;else delete webdav.webdav_password;},'password',webdav.webdav_password_saved?'Saved. Leave blank to keep.':'');
+      field(body,'Bearer token',webdav.webdav_token||'',v=>{if(v)webdav.webdav_token=v;else delete webdav.webdav_token;},'password','Optional alternative to a password.');
       const webdavActions=document.createElement('div');webdavActions.className='cloud-actions';
       const connectWebdav=document.createElement('button');connectWebdav.type='button';connectWebdav.id='stats-webdav-save';
       connectWebdav.textContent=webdav.webdav_password_saved||webdav.webdav_token_saved?'Save connection':'Connect';webdavActions.append(connectWebdav);body.append(webdavActions);
       const webdavStatus=document.createElement('p');webdavStatus.id='stats-webdav-status';webdavStatus.className='stats-setting-note';webdavStatus.setAttribute('role','status');body.append(webdavStatus);
+      const check=document.createElement('button');
+      check.type='button';
+      check.id='stats-webdav-check';
+      check.textContent='Test connection';
+      webdavActions.prepend(check);
+      check.onclick=()=>{
+        if(![...body.querySelectorAll('input')].every(input=>input.reportValidity()))return;
+        check.disabled=true;
+        const id=crypto.randomUUID();
+        check.dataset.request=id;
+        webdavStatus.textContent='Checking connection…';
+        app.check_webdav(id,JSON.stringify(webdav));
+      };
+      body.addEventListener('input',()=>{
+        delete check.dataset.request;
+        check.disabled=false;
+        webdavStatus.textContent='';
+      });
       connectWebdav.onclick=()=>{
         if(![...body.querySelectorAll('input')].every(input=>input.reportValidity()))return;
         connectWebdav.disabled=true;webdavStatus.textContent='Saving…';
@@ -156,7 +221,7 @@ function renderStatsSourceSettings() {
       backend.value=conf.backend;backend.onchange=()=>{conf.backend=backend.value;renderStatsSourceSettings();};row.append(caption,backend);setup.append(row);
       if(conf.backend==='connect') {
         field(setup,'AnkiConnect URL',conf.url,value=>conf.url=value,'url','Open Anki with the AnkiConnect add-on. Default port: 8765.');
-        field(setup,'API key', '',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'Optional.');
+        field(setup,'API key',conf.key||'',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'Optional.');
         if(conf.key_saved){const clear=document.createElement('button');clear.type='button';clear.textContent='Clear saved API key';clear.onclick=()=>{conf.key='';conf.key_saved=false;renderStatsSourceSettings();};setup.append(clear);}
       } else paths(setup,'anki');
       const load=document.createElement('button');load.type='button';load.id='stats-load-decks';load.textContent='Load decks';
@@ -165,21 +230,19 @@ function renderStatsSourceSettings() {
       const decks=document.createElement('div');decks.id='stats-deck-list';decks.className='stats-deck-list';setup.append(decks);renderStatsDeckChoices();
     }
     const uploads=document.createElement('div');uploads.className='stats-uploaded-files';uploads.dataset.assetSource=source;content.append(uploads);
-    form.append(card);
+    groups[source].append(card);
     // Deck list belongs to this card; render after it is attached.
     if(source==='anki')renderStatsDeckChoices();
   }
   renderManualEntries(form);
   refreshUploadedFiles();
   updateCloudConnections();
-  const status=document.createElement('p');status.id='stats-source-save-status';status.setAttribute('role','status');form.append(status);
-  const actions=document.createElement('div');actions.className='stats-actions';const save=document.createElement('button');save.type='submit';save.textContent='Save';actions.append(save);form.append(actions);
   setupStatsBackToTop();
   form.onsubmit=event=>{event.preventDefault();if(!form.reportValidity())return;save.disabled=true;
     app.stats_save_sources(JSON.stringify(statsSettingsDraft),response=>{
       if(!form.isConnected)return;
       const result=JSON.parse(response);save.disabled=false;
-      if(result.error){status.textContent=result.error;return;}
+      if(result.error){status.textContent=result.error;status.scrollIntoView({block:'nearest'});return;}
       readingStats.refresh_notice='';readingStats.source_settings=result.settings;statsSettingsDraft=null;statsNotice='Settings saved';updateReadingStats(readingStats);
     });
   };
@@ -244,7 +307,22 @@ function renderManualEntries(parent) {
   parent.append(card);
 }
 
+function webdavChecked(id, message) {
+  const check = document.getElementById('stats-webdav-check');
+  if (!check || check.dataset.request !== id) return;
+  delete check.dataset.request;
+  check.disabled=false;
+  document.getElementById('stats-webdav-status').textContent=message;
+}
+
 function updateCloudConnections() {
+  for (const [source,key] of [['gsm','texthooker_status'],['anki','anki_status'],['mokuro_browser','browser_status']]) {
+    const state=document.querySelector('[data-source-status="'+source+'"]');
+    if (!state) continue;
+    const configured=readingStats?.source_settings?.[source];
+    state.textContent=configured?.enabled ? readingStats[key] || '' : '';
+    state.hidden=!state.textContent;
+  }
   const labels={connected:'Connected',saved:'Saved connection',disconnected:'Not connected',needs_auth:'Sign-in required',connecting:'Signing in…',error:'Could not refresh'};
   for(const key of ['google_drive','mega','onedrive']) {
     const connection=readingStats?.cloud_connections?.[key]||{state:'disconnected'};

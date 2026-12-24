@@ -4,6 +4,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from app_paths import config_path
 import sqlite3
 
 from reading_stats import ReadingStats, gsm_line_key, local_timestamp,japanese_characters
@@ -171,7 +172,7 @@ def import_manga(store, path):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--database', type=Path, default=Path.home()/'.config/yomitan-floating/reading-stats.sqlite3')
+    parser.add_argument('--database', type=Path, default=config_path('yomitan-floating')/'reading-stats.sqlite3')
     parser.add_argument('--gsm', type=Path)
     parser.add_argument('--manga', type=Path)
     args = parser.parse_args()

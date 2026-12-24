@@ -2,7 +2,9 @@
 from pathlib import Path
 import sqlite3
 
-APP_DIR = Path.home() / '.local/share/yomitan-goldendict'
+from app_paths import data_path
+
+APP_DIR = data_path('yomitan-goldendict')
 DB_PATH = APP_DIR / 'dictionaries.sqlite3'
 
 def connect_database(path=DB_PATH):

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
+from app_paths import anki_collections, mokuro_history
 
 
 def validate_url(value, schemes, label):
@@ -17,20 +18,22 @@ def validate_url(value, schemes, label):
     return value.rstrip('/')
 
 
+def _origin(address):
+    url = urlsplit(address)
+    return url.scheme, url.hostname, url.port or (443 if url.scheme == 'https' else 80)
+
+
 class StatsSettings:
     def __init__(self, directory):
         self.directory = Path(directory)
         self.path = self.directory / 'stats-sources.json'
-        home = Path.home()
-        paths = sorted({str(p) for pattern in (
-            '.local/share/Anki2/*/collection.anki2', 'Library/Application Support/Anki2/*/collection.anki2',
-            '.var/app/net.ankiweb.Anki/data/Anki2/*/collection.anki2',
-            '.local/share/anki-sync-server/data/*/collection.anki2') for p in home.glob(pattern)})
+        paths = anki_collections()
+        history = mokuro_history()
         defaults = {
             'day': {'cutoff_hour': 0},
             'gsm': {'enabled': True, 'url': 'ws://127.0.0.1:55000/ws/texthooker'},
             'gsm_history': {'enabled': False, 'path': ''},
-            'mokuro_browser': {'enabled': (home/'.local/share/mokuro-browser/reading-history.sqlite3').is_file(), 'path': str(home/'.local/share/mokuro-browser/reading-history.sqlite3')},
+            'mokuro_browser': {'enabled': history.is_file(), 'path': str(history)},
             'anki': {'enabled': False, 'backend': 'connect',
                      'url': 'http://127.0.0.1:8765', 'key': '', 'decks': [], 'paths': paths},
             'mokuro': {'enabled': False, 'paths': [],
@@ -59,6 +62,9 @@ class StatsSettings:
             saved = json.loads(self.path.read_text())
         except (OSError, ValueError):
             saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+        saved = {name: value for name, value in saved.items() if isinstance(value, dict)}
         old_webdav = saved.pop('manga', None)
         mokuro = saved.get('mokuro', {})
         if old_webdav:
@@ -94,6 +100,41 @@ class StatsSettings:
             values['mokuro']['webdav'][field+'_saved'] = bool(values['mokuro']['webdav'].pop(field, ''))
         return values
 
+    def webdav_connection(self, draft, required=True):
+        if not isinstance(draft, dict):
+            raise ValueError('Invalid WebDAV connection.')
+        saved = self.values['mokuro']['webdav']
+        conf = {key: draft.get(key, old) for key, old in saved.items()}
+        if not all(isinstance(value, str) for key, value in conf.items() if key != 'enabled'):
+            raise ValueError('Invalid WebDAV connection.')
+        address = conf['webdav_server_url'].strip().rstrip('/')
+        if address:
+            address = validate_url(address, ('http', 'https'), 'WebDAV')
+            url = urlsplit(address)
+            if url.scheme != 'https' and url.hostname not in ('localhost', '127.0.0.1', '::1'):
+                raise ValueError('Use HTTPS for WebDAV.')
+            if url.query or url.fragment:
+                raise ValueError('Enter the WebDAV folder address without a query or fragment.')
+        conf['webdav_server_url'] = address
+        if _origin(saved['webdav_server_url']) != _origin(address):
+            for key in ('webdav_password', 'webdav_token'):
+                conf[key] = draft.get(key, '')
+        if draft.get('webdav_token') and not draft.get('webdav_password'):
+            conf['webdav_password'] = ''
+        elif draft.get('webdav_password'):
+            conf['webdav_token'] = ''
+        if required and (not address or not (conf['webdav_password'] or conf['webdav_token'])):
+            raise ValueError('Enter the WebDAV address and login.')
+        return conf
+
+    def anki_connection(self, draft):
+        saved = self.values['anki']
+        conf = dict(saved, **draft)
+        conf['url'] = validate_url(str(conf['url']), ('http', 'https'), 'AnkiConnect')
+        if _origin(conf['url']) != _origin(saved['url']):
+            conf['key'] = draft.get('key', '')
+        return conf
+
     def save(self, incoming):
         values = copy.deepcopy(self.values)
         if not isinstance(incoming, dict):
@@ -105,6 +146,8 @@ class StatsSettings:
             for field in fields:
                 if field in supplied:
                     if isinstance(fields[field], dict):
+                        if not isinstance(supplied[field], dict):
+                            raise ValueError('Invalid connection settings.')
                         fields[field].update({key:value for key,value in supplied[field].items() if key in fields[field]})
                     else:
                         fields[field] = supplied[field]
@@ -115,8 +158,9 @@ class StatsSettings:
             if type(fields['enabled']) is not bool:
                 raise ValueError('Invalid source switch.')
             if any(type(value) is not bool for field,value in fields.items() if field.startswith('include_')):raise ValueError('Invalid data selection.')
-        for name, schemes in [('gsm', ('ws', 'wss')), ('anki', ('http', 'https'))]:
-            values[name]['url'] = validate_url(str(values[name]['url']), schemes, name.upper())
+        values['gsm']['url'] = validate_url(str(values['gsm']['url']), ('ws','wss'), 'GSM')
+        anki_draft = self.anki_connection(incoming.get('anki', {}))
+        values['anki'].update(url=anki_draft['url'], key=anki_draft['key'])
         if values['anki']['backend'] not in ('connect', 'collection'):
             raise ValueError('Choose an Anki connection type.')
         for source in ('anki','renshuu'):
@@ -139,14 +183,8 @@ class StatsSettings:
         for provider in ('webdav','google_drive','mega','onedrive','local_folder'):
             if type(mokuro[provider]['enabled']) is not bool:
                 raise ValueError('Invalid Mokuro source switch.')
-        webdav = mokuro['webdav']
-        if mokuro['enabled'] and webdav['enabled'] and (not webdav['webdav_server_url'] or not (webdav['webdav_password'] or webdav['webdav_token'])):
-            raise ValueError('Enter the WebDAV address and login.')
-        if webdav['webdav_server_url']:
-            webdav['webdav_server_url'] = validate_url(webdav['webdav_server_url'], ('http', 'https'), 'WebDAV')
-            url = urlsplit(webdav['webdav_server_url'])
-            if url.scheme != 'https' and url.hostname not in ('localhost', '127.0.0.1'):
-                raise ValueError('Use HTTPS for WebDAV.')
+        mokuro['webdav'] = self.webdav_connection(incoming.get('mokuro', {}).get('webdav', {}),
+                                                   mokuro['enabled'] and mokuro['webdav']['enabled'])
         if mokuro['enabled'] and mokuro['local_folder']['enabled'] and not mokuro['local_folder']['path']:
             raise ValueError('Choose the local Mokuro folder.')
         self.directory.mkdir(parents=True, exist_ok=True)

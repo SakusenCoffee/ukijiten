@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from reading_stats import ReadingStats, japanese_characters
 from search_history import SearchHistory
 from dictionary_detail import lookup_detail
-from dictionary_groups import DictionaryGroups, METADATA_KEYS, dictionary_snapshot
+from dictionary_groups import DictionaryGroups, METADATA_KEYS, dictionary_snapshot, lookup_sources, resolve_group
 from dictionary_render import render_definition
 from dictionary_media import DictionaryImages
 from mokuro_browser_feed import MokuroBrowserFeed
@@ -15,7 +15,7 @@ from reading_history import query_history,delete_history,history_text
 from stats_feed import StatsFeed
 from anki_stats_feed import AnkiStatsFeed
 from anki_insights import load_insights, kanji_options, clean_kanji_preferences
-from stats_refresh import refresh_configured
+from stats_refresh import fetch_webdav, refresh_configured
 from stats_settings import StatsSettings
 from anki_stats import available_decks, config_version
 import copy
@@ -49,7 +49,7 @@ from word_audio import save_preferences as save_audio_preferences
 from theme_library import ThemeLibrary, avatar_style
 from PySide6.QtGui import QShortcut, QKeySequence
 from entry_fonts import font_choices, normalize_font, normalize_entry_order
-from lookup_layout import layout_settings, pane_views, slot_queries, slot_sizes, slot_views, valid_grid, weights
+from lookup_layout import layout_settings, pane_groups, pane_views, slot_queries, slot_sizes, slot_views, valid_grid, weights
 import subprocess
 import shutil
 import sqlite3
@@ -69,18 +69,19 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMessageBox, QMenu, QPushButton, QSizeGrip, QGraphicsOpacityEffect, QSplitter, QSystemTrayIcon, QVBoxLayout, QWidget
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
-from PySide6.QtWebEngineWidgets import QWebEngineView
+from web_menu import DictionaryView
+from app_paths import config_path, data_path, gsm_directory
 
-from yomitan_goldendict import Window as DictionaryManager, connect, render, search_entries, DB_PATH
+from yomitan_goldendict import Window as DictionaryManager, connect, search_entries, DB_PATH
 
 ROOT = Path(__file__).resolve().parent
-CONFIG_DIR = Path.home() / '.config/yomitan-floating'
+CONFIG_DIR = config_path('yomitan-floating')
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
 STYLE_FILE = CONFIG_DIR / 'style.css'
 DEFAULT_AVATAR = ROOT / 'assets/avatar.svg'
 DEFAULT_CSS = (ROOT / 'floating_style.css').read_text(encoding='utf-8')
 SOCKET_NAME = f'yomitan-floating-{os.getuid()}'
-KWIN_RULES_FILE = Path.home() / '.config/kwinrulesrc'
+KWIN_RULES_FILE = config_path('kwinrulesrc')
 
 
 def read_keep_above_rule():
@@ -325,12 +326,14 @@ class Bridge(QObject):
     lookup_detail_ready = Signal(int, int, str)
     stats_opened = Signal(str, str)
     stats_updated = Signal(str)
+    webdav_checked = Signal(str, str)
     stats_insights = Signal(str, str)
     manga_area_preview = Signal(str)
     capture_opened = Signal(str)
     capture_updated = Signal(str, str)
     word_reply = Signal(str, str)
     theme_changed = Signal(str)
+    frame_changed = Signal(str)
     popup_content = Signal(str, str, bool, str)
     popup_appearance = Signal(str)
     entry_image_ready = Signal(str, str)
@@ -384,11 +387,23 @@ class Bridge(QObject):
             if action == 'styles':
                 return json.dumps(library.styles())
             result = library.change(action, json.loads(raw))
+            if action == 'frame':
+                self.frame_changed.emit(json.dumps(result))
             if action in ('apply', 'save', 'load', 'select', 'remove', 'reset'):
                 self.theme_changed.emit(json.dumps(library.styles()))
             return json.dumps(result)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             return json.dumps({'error': str(error)})
+
+    @Slot(str)
+    def panel_shape(self, raw):
+        values = json.loads(raw)
+        if (isinstance(values, list) and len(values) == 7 and
+                all(type(v) in (int, float) and 0 <= v <= 4096 for v in values[:6]) and
+                re.fullmatch('corners:[01]{4}', str(values[6]))):
+            values[4] = self.owner.web.zoomFactor()
+            self.owner.panel_shape = values
+            self.owner.apply_background_blur()
 
     @Slot(str)
     def avatar_css(self, raw):
@@ -638,7 +653,7 @@ class Bridge(QObject):
     def stats_history_text(self,key):
         try:
             configured=self.owner.source_settings.values['gsm_history']['path']
-            root=Path.home()/'.config/GameSentenceMiner'
+            root=gsm_directory()
             paths=[configured] if configured else []
             paths.extend(str(path) for pattern in ('*.db','*.sqlite3','data/*.db') for path in root.glob(pattern))
             return json.dumps(history_text(self.owner.stats_store,key,paths),ensure_ascii=False)
@@ -684,8 +699,32 @@ class Bridge(QObject):
             self.owner.source_settings.save(values)
             self.owner.configure_stats_sources()
             return json.dumps({'ok': True, 'settings': self.owner.source_settings.public()})
-        except (ValueError, TypeError, KeyError) as error:
+        except (ValueError, TypeError, KeyError, OSError) as error:
             return json.dumps({'error': str(error)})
+
+    @Slot(str, str)
+    def check_webdav(self, request_id, payload):
+        # Read the same file Refresh uses without changing settings or the ledger.
+        from PySide6.QtCore import QThreadPool
+        try:
+            config = self.owner.source_settings.webdav_connection(json.loads(payload))
+        except (ValueError, TypeError, KeyError) as error:
+            self.webdav_checked.emit(request_id, str(error))
+            return
+
+        def check():
+            try:
+                fetch_webdav(config)
+                message = 'Connected. Reading history is accessible.'
+            except ValueError as error:
+                message = str(error)
+            except Exception:
+                message = 'Could not read WebDAV history.'
+            try:
+                self.webdav_checked.emit(request_id, message)
+            except RuntimeError:
+                pass  # The window closed while the request was in progress.
+        QThreadPool.globalInstance().start(check)
 
     @Slot(str)
     def stats_load_decks(self, payload):
@@ -818,6 +857,10 @@ class Bridge(QObject):
         if kind not in ('avatar','background'):return
         path=self.owner.settings['avatar' if kind=='avatar' else 'background_image']
         if path and Path(path).is_file():self.owner.edit_image(path,kind,keep_folder=True)
+
+    @Slot(str, bool)
+    def edit_border_image(self, side, choose):
+        self.owner.edit_border_image(side, choose)
 
     @Slot(str, str, bool, result=str)
     def edit_navbar_icon(self, identifier, icons, replace_image):
@@ -1017,6 +1060,14 @@ class Bridge(QObject):
     def dictionary_action(self,action,payload):
         self.owner.dictionary_action(action,json.loads(payload))
 
+    @Slot(result=str)
+    def collection_state(self):
+        return json.dumps(self.owner.collection_import().state())
+
+    @Slot(str, str)
+    def collection_action(self, action, payload):
+        self.owner.collection_import().action(self.owner, action, json.loads(payload))
+
     @Slot()
     def swap(self):
         self.owner.flip_horizontal()
@@ -1073,6 +1124,7 @@ class FloatingDictionary(QWidget):
         self.grid_lookup_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='lookup-grid')
         self.extra_queries = {}
         self.extra_workers = {}
+        self.pane_presets = {}
         self.secondary_worker = AsyncLookup(self, executor=self.grid_lookup_pool)
         self.secondary_worker.ready.connect(lambda q,entries,error:self.display_search_results(q,entries,error,True))
         QApplication.instance().aboutToQuit.connect(self.secondary_worker.shutdown)
@@ -1127,7 +1179,7 @@ class FloatingDictionary(QWidget):
         self.hover_worker.ready.connect(self.show_hover_results)
         QApplication.instance().aboutToQuit.connect(self.hover_worker.shutdown)
         self.popup_config = PopupSettings(CONFIG_DIR / 'popup-settings.json', self.scanner_dictionaries(),
-            CONFIG_DIR / 'yomitan-settings.json', Path.home()/'.local/share/floating-yomitan-browser/yomitan-options.json')
+            CONFIG_DIR / 'yomitan-settings.json', data_path('floating-yomitan-browser/yomitan-options.json'))
         self.popup_config.save()
         database_path=Path(self.db.execute('PRAGMA database_list').fetchone()[2])
         self.detail_database_path=database_path
@@ -1187,7 +1239,7 @@ class FloatingDictionary(QWidget):
         self.tray_media = None
         self.avatar_files = []
         self.configure_avatar_rotation()
-        self.web = QWebEngineView()
+        self.web = DictionaryView()
         self.web.setAcceptDrops(True)
         self.web.installEventFilter(self)
         self.installEventFilter(self)
@@ -1198,7 +1250,7 @@ class FloatingDictionary(QWidget):
         self.web.setSizePolicy(web_policy)
         self.web.setMinimumWidth(300)
         self.web.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.web.setStyleSheet('background: transparent;')
+        self.web.setStyleSheet('QWebEngineView { background: transparent; }')
         self.bridge = Bridge(self)
         self.reset_style_shortcut = QShortcut(QKeySequence('Ctrl+Alt+0'), self)
         self.reset_style_shortcut.activated.connect(lambda: self.bridge.theme_command('reset', '{}'))
@@ -1255,6 +1307,8 @@ class FloatingDictionary(QWidget):
             (E.LeftEdge | E.BottomEdge, C.SizeBDiagCursor),
             (E.RightEdge | E.BottomEdge, C.SizeFDiagCursor)]]
         self.update_resize_edges()
+        self.bridge.theme_changed.connect(self.update_book_page)
+        self.bridge.frame_changed.connect(self.update_book_page)
         self.apply_side()
         self.load_page()
         self.server = QLocalServer(self)
@@ -1547,6 +1601,26 @@ class FloatingDictionary(QWidget):
         handle.setMask(QRegion(image_rect))
         self._panel_input_masked = True
 
+    def sync_facing_page(self):
+        facing = None
+        if (self.settings['split_orientation'] == 'horizontal' and self.settings['avatar_enabled']
+                and not self.settings['avatar_hidden']):
+            facing = 'right' if self.settings['avatar_right'] else 'left'
+        if self.themes.facing_page != facing:
+            self.themes.facing_page = facing
+            if self.page_loaded and self.themes.current['selected'] == 'book':
+                self.bridge.frame_changed.emit(json.dumps(self.themes.styles().get('appearance', {})))
+                return
+        self.update_book_page()
+
+    def update_book_page(self, *_):
+        frame = self.themes.frame()
+        custom = self.themes.current['enabled'] and self.themes.current['override']
+        self.avatar.book_page = (frame if frame.get('facing') and frame['enabled']
+                                 and '1' in frame['sides'] and not custom else None)
+        self.avatar.update()
+        self.set_splitter_handle_visible(self.panel_visible)
+
     def set_splitter_handle_visible(self, visible):
         is_vertical = self.settings['split_orientation'] == 'vertical'
         margin = '2px' if is_vertical else '85px 2px'
@@ -1554,7 +1628,13 @@ class FloatingDictionary(QWidget):
         handle = self.splitter.handle(1)
         if handle:
             handle.setEnabled(visible)
-        if visible:
+        if visible and self.avatar.book_page:
+            self.splitter.setStyleSheet(
+                'QSplitter { background: transparent; }'
+                'QSplitter::handle { margin:7px 0 12px 0; background: qlineargradient('
+                'x1:0,y1:0,x2:1,y2:0,stop:0 #552e12,stop:.48 #170b05,stop:1 #653715); }'
+                'QSplitter::handle:hover { background:#643e24; }')
+        elif visible:
             self.splitter.setStyleSheet(
                 'QSplitter { background: transparent; }'
                 f'QSplitter::handle {{ background: rgba(255,255,255,35); border-radius: 3px; margin: {margin}; }}'
@@ -1577,9 +1657,24 @@ class FloatingDictionary(QWidget):
         region = QRegion()
         panes = ((self.web, self.settings['blur_px'] > 0 and self.panel_visible),
                  (self.avatar, self.settings['avatar_blur'] and self.settings.get('avatar_enabled',True) and not self.settings.get('avatar_hidden',False)))
+        from image_effects import corner_path
         for widget, enabled in panes:
-            if enabled:
-                region = region.united(QRegion(QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())))
+            if not enabled or not widget.isVisible():
+                continue
+            rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+            if widget is self.web:
+                left, top, right, bottom, scale, radius, mode = getattr(
+                    self, 'panel_shape', (4, 7, 8, 12, 1, self.settings['dictionary_corner_radius'],
+                                          self.settings['dictionary_corner_mode']))
+                rect.adjust(round(left*scale), round(top*scale), -round(right*scale), -round(bottom*scale))
+                radius *= scale
+            else:
+                values = self.settings | self.avatar.css_values
+                radius, mode = values['avatar_corner_radius'], values['avatar_corner_mode']
+                if self.avatar.book_page:
+                    rect = self.avatar.page_rect(widget.size()).translated(rect.topLeft())
+            if not rect.isEmpty():
+                region = region.united(QRegion(corner_path(rect, radius, mode).toFillPolygon().toPolygon()))
         KDE_BLUR(shiboken6.getCppPointer(self.windowHandle())[0], not region.isEmpty(),
                  shiboken6.getCppPointer(region)[0])
 
@@ -1819,7 +1914,7 @@ class FloatingDictionary(QWidget):
     def apply_side(self):
         is_vertical = self.settings['split_orientation'] == 'vertical'
         self.splitter.setOrientation(Qt.Orientation.Vertical if is_vertical else Qt.Orientation.Horizontal)
-        self.set_splitter_handle_visible(self.panel_visible)
+        self.sync_facing_page()
         avatar_index = ((0 if self.settings['avatar_top'] else 1) if is_vertical
                         else (1 if self.settings['avatar_right'] else 0))
         self.splitter.insertWidget(avatar_index, self.avatar)
@@ -1880,7 +1975,7 @@ class FloatingDictionary(QWidget):
 
     def load_page(self):
         self.page_loaded = False
-        custom = (ROOT / 'theme_editor.css').read_text(encoding='utf8')
+        custom = (ROOT / 'theme_editor.css').read_text(encoding='utf8') + (ROOT / 'pane_frame.css').read_text(encoding='utf8')
         markup = (ROOT / 'floating_page.html').read_text(encoding='utf-8')
         markup = markup.replace('/* DISCLOSURE_JS */',(ROOT/'disclosures.js').read_text())
         markup = markup.replace('/* CONTRAST_JS */', (ROOT / 'appearance_contrast.js').read_text())
@@ -1904,7 +1999,7 @@ class FloatingDictionary(QWidget):
         page_settings.update({key:value for key,value in self.settings.items() if key.startswith(('avatar_auto_mirror_','background_auto_mirror_','background_mirror_')) or key=='avatar_fill_pane'})
         page_settings.update({key:self.settings[key] for key in ('dictionary_image_blur','dictionary_image_opacity','avatar_image_opacity','avatar_image_blur','avatar_background_color','avatar_corner_radius','avatar_corner_mode','dictionary_corner_radius','dictionary_corner_mode')})
         page_settings.update({key:value for key,value in self.settings.items() if key.startswith('background_show_')})
-        page_settings.update({key:self.settings[key] for key in ('lookup_grid','lookup_pane_views','lookup_slot_views','lookup_slot_sizes','lookup_slot_queries','lookup_column_weights','lookup_row_weights')})
+        page_settings.update({key:self.settings[key] for key in ('lookup_grid','lookup_pane_views','lookup_pane_groups','lookup_slot_views','lookup_slot_sizes','lookup_slot_queries','lookup_column_weights','lookup_row_weights')})
         page_settings.update({key:value for key,value in self.settings.items() if key.startswith(('entry_color_','entry_override_'))})
         page_settings['font_family'] = self.settings['font_family']
         page_settings['entry_order'] = self.settings['entry_order']
@@ -1941,6 +2036,8 @@ class FloatingDictionary(QWidget):
         data['refreshing'] = bool(self.stats_refresh_future)
         data['refresh_notice'] = self.stats_refresh_notice
         data['anki_status'] = self.anki_stats_feed.status
+        data['texthooker_status'] = self.stats_feed.status
+        data['browser_status'] = self.mokuro_browser_feed.status
         active_sources = []
         if self.screen_ocr.collecting_stats:
             active_sources.append('Screen OCR (OBS)' if self.screen_ocr.settings['source'] == 'obs' else 'Screen OCR')
@@ -2280,7 +2377,7 @@ class FloatingDictionary(QWidget):
             return
         try:
             draft = json.loads(payload)
-            config = dict(self.source_settings.values['anki'], **draft)
+            config = self.source_settings.anki_connection(draft)
             self.stats_decks_future = self.stats_import_pool.submit(available_decks, config)
             self.stats_decks_poll.start()
         except (ValueError, TypeError):
@@ -2460,7 +2557,7 @@ class FloatingDictionary(QWidget):
         self.popup_markup=markup
         self.popup_title=title
         if self.hover_popup is None:
-            self.hover_popup=QWebEngineView(self)
+            self.hover_popup=DictionaryView(self)
             self.hover_popup.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
             self.hover_popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
             self.hover_popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -2483,7 +2580,9 @@ class FloatingDictionary(QWidget):
         values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
         values.update({key:self.popup_config.values[key] for key in CONTENT_KEYS})
         values['background_color']=self.popup_config.values['background_color']
-        for key in ('opacity', 'image_dim', 'image_blur'):
+        values.update({key: self.settings[key] for key in ('panel_color', 'panel_darkness', 'panel_opacity',
+                       'dictionary_corner_radius', 'dictionary_corner_mode', 'background_hidden')})
+        for key in ('match_pane', 'opacity', 'image_dim', 'image_blur'):
             values[key] = self.popup_config.values[key]
         values.update(background_url=self.background_url(),background_show_popup=self.settings.get('background_show_popup',True),dictionary_image_blur=self.settings.get('dictionary_image_blur',0),dictionary_image_opacity=self.settings.get('dictionary_image_opacity',100),background_mirror_x=self.settings.get('background_mirror_x',False),background_mirror_y=self.settings.get('background_mirror_y',False))
         if self._popup_style != values:
@@ -2521,6 +2620,7 @@ class FloatingDictionary(QWidget):
             worker = AsyncLookup(self, executor=self.grid_lookup_pool)
             worker.metadata_cache = self.metadata_cache
             worker.metadata_selection_provider = self.metadata_selection
+            worker.preset = self.pane_presets.get(pane_id)
             worker.ready.connect(lambda q, entries, error, pid=pane_id:self.display_search_results(q, entries, error, pane_id=pid))
             self.extra_workers[pane_id] = worker
         self.extra_workers[pane_id].submit(self.extra_queries[pane_id])
@@ -2597,7 +2697,7 @@ class FloatingDictionary(QWidget):
         title = html.escape(entry[4]) if entry else 'JMdict'
         if entry:
             try:
-                definition = render(json.loads(entry[2]))
+                definition = render_definition(entry[2])
             except (ValueError, TypeError):
                 definition = 'to read'
         else:
@@ -2679,7 +2779,8 @@ class FloatingDictionary(QWidget):
             self.settings['custom_text_color']=value
             self.settings['text_color_mode']='custom'
         elif scope == 'dictionary':
-            self.settings['panel_color'] = value
+            if self.themes.frame()['key'] == 'main':
+                self.settings['panel_color'] = value
             opacity = (self.settings['panel_darkness'] or 50) if opacity is None else opacity
             self.settings['panel_darkness'] = opacity
             if getattr(self, 'manager_background', None):self.update_manager_background_color()
@@ -2697,6 +2798,9 @@ class FloatingDictionary(QWidget):
         original_mode=self.settings['text_color_mode']
         original_palette=self.settings['entry_override_theme']
         original = self.settings['entry_color_'+scope[6:]] if scope.startswith('entry:') else self.settings['custom_text_color'] if scope=='text' else self.settings['avatar_background_color'] if scope=='avatar' else self.settings['panel_color'] if scope == 'dictionary' else self.popup_config.values['background_color']
+        frame = self.themes.frame()
+        if scope == 'dictionary':
+            original = frame['tint'] or original
         opacity_key = {'avatar': 'avatar_background_opacity', 'dictionary': 'panel_darkness'}.get(scope)
         original_opacity = self.settings.get(opacity_key)
         dialog = QColorDialog(QColor(original or '#000000'), self)
@@ -2719,7 +2823,17 @@ class FloatingDictionary(QWidget):
             elif scope=='text':
                 self.settings['text_color_mode']=original_mode if result!=QDialog.DialogCode.Accepted else 'custom'
                 self.update_preference('custom_text_color',value)
-            elif scope == 'dictionary':self.update_preference('panel_color', value)
+            elif scope == 'dictionary':
+                if frame['key'] == 'main':
+                    self.update_preference('panel_color', value)
+                else:
+                    if result == QDialog.DialogCode.Accepted and value != original:
+                        try:
+                            state = self.themes.change('frame', {'key': frame['key'], 'tint': value})
+                            self.bridge.frame_changed.emit(json.dumps(state))
+                        except (OSError, ValueError) as error:
+                            QMessageBox.warning(self, 'Dictionary background color', str(error))
+                    self.update_preference('panel_darkness', self.settings['panel_darkness'])
             elif scope=='avatar':
                 self.update_preference('avatar_background_color',value)
             else:
@@ -2769,6 +2883,41 @@ class FloatingDictionary(QWidget):
             if folder and (was_cycling or keep_folder) and not self.settings.get('avatar_hidden' if kind=='avatar' else 'background_hidden',False):
                 timer.start(self.settings['avatar_seconds' if kind=='avatar' else 'background_seconds']*1000)
             self.image_editor=None;editor.deleteLater();self.last_active=None;QTimer.singleShot(0,self.sync_focus)
+
+    def edit_border_image(self, side, choose):
+        frame = self.themes.frame()
+        if self.image_editor or frame['match'] or side not in ('top','right','bottom','left'):
+            return
+        images = frame['images']
+        path = images.get(side, {}).get('path', '')
+        if choose:
+            path, _ = QFileDialog.getOpenFileName(self, 'Choose ' + side + ' border image', path,
+                                                  'Images (*.png *.gif *.webp *.jpg *.jpeg *.bmp)')
+        if not path:
+            return
+        try:
+            editor = ImageEditDialog(path, self.settings, 'border', self)
+        except (OSError, ValueError) as error:
+            QMessageBox.information(self, 'Edit border image', str(error))
+            return
+        self.image_editor = editor
+        try:
+            while editor.exec() == QDialog.DialogCode.Accepted:
+                try:
+                    path = export_edit(editor.source, editor.specification(), CONFIG_DIR / 'edited-images')
+                    # A replacement must drop the stock Book asset ID. Otherwise
+                    # reloading the theme would resolve the built-in image again.
+                    images[side] = dict(path=path, hidden=False, fit=images.get(side, {}).get('fit','cover'))
+                    state = self.themes.change('frame', {'key': frame['key'], 'images': images})
+                    self.bridge.frame_changed.emit(json.dumps(state))
+                    break
+                except (OSError, ValueError) as error:
+                    editor.notice.setText(str(error))
+        finally:
+            self.image_editor = None
+            editor.deleteLater()
+            self.last_active = None
+            QTimer.singleShot(0, self.sync_focus)
 
     def edit_navbar_icon(self, identifier, action_icons, replace_image=False):
         if self.image_editor:
@@ -3001,7 +3150,7 @@ class FloatingDictionary(QWidget):
             'fade_in_ms', 'fade_out_ms','avatar_reveal_hover','avatar_reveal_click'}
         if key == 'avatar_reveal_click' and value not in ('off','click','double'):return
         if key == 'avatar_reveal_hover':value=bool(value)
-        allowed.update(('font_family','lookup_grid','lookup_pane_views','lookup_slot_views','lookup_column_weights','lookup_row_weights'))
+        allowed.update(('font_family','lookup_grid','lookup_pane_views','lookup_pane_groups','lookup_slot_views','lookup_column_weights','lookup_row_weights'))
         allowed.update(('avatar_fill_pane','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','background_auto_mirror_sides','background_auto_mirror_vertical'))
         allowed.add('entry_override_theme')
         allowed.update('entry_'+kind+'_'+part for kind in ('color','override') for part in ENTRY_COLOR_PARTS)
@@ -3038,11 +3187,18 @@ class FloatingDictionary(QWidget):
                 return
             if isinstance(value, dict):
                 self.settings['lookup_pane_views'] = pane_views(value.get('views'), grid)
+                if 'groups' in value:
+                    self.settings['lookup_pane_groups'] = pane_groups(value['groups'], grid)
                 if 'columns' in value:
                     self.settings['lookup_column_weights'] = weights(value['columns'], len(grid[0]))
                 if 'rows' in value:
                     self.settings['lookup_row_weights'] = weights(value['rows'], len(grid))
             value = grid
+        if key == 'lookup_pane_groups':
+            self.settings[key] = pane_groups(value, self.settings['lookup_grid'])
+            self.update_dictionary_availability()
+            self.save_preferences()
+            return
         if key == 'lookup_pane_views':
             value = pane_views(value, self.settings['lookup_grid'])
             self.settings[key] = value
@@ -3104,6 +3260,8 @@ class FloatingDictionary(QWidget):
             count=len(self.settings['lookup_grid'][0]) if key=='lookup_column_weights' else len(self.settings['lookup_grid'])
             self.settings[key]=weights(value,count)
         if key in ('lookup_grid','lookup_column_weights','lookup_row_weights'):
+            if key == 'lookup_grid':
+                self.update_dictionary_availability()
             self.save_preferences()
             return
         if key=='avatar_hidden' or (key=='avatar_folder' and not value):
@@ -3160,6 +3318,8 @@ class FloatingDictionary(QWidget):
         self.avatar.update()
         if key in {'avatar_right', 'avatar_vertical_position'}:
             self.apply_side()
+        if key in {'avatar_enabled','avatar_hidden'}:
+            self.sync_facing_page()
         self.update_avatar_fade()
         self.apply_background_blur()
         self.save_preferences()
@@ -3308,17 +3468,36 @@ class FloatingDictionary(QWidget):
         return [self.popup_config.values, catalog, self.manager.statusBar().currentMessage(), group_state]
 
     def publish_dictionary_group_state(self, error=''):
+        self.update_dictionary_availability()
         snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
         state = self.dictionary_groups.summary(snapshot)
         self.web.page().runJavaScript('updateLookupViews("updateDictionaryGroupControls",'
                                       +json.dumps(state)+','+json.dumps(error)+')')
 
     def update_dictionary_availability(self):
-        enabled = self.db.execute("""SELECT 1 FROM dictionaries WHERE enabled=1
-            AND has_frequency=0 AND has_pitch=0 AND has_kanji=0 AND has_kanji_frequency=0
-            LIMIT 1""").fetchone()
-        self.web.page().runJavaScript("lookupArea.classList.toggle('no-dictionaries'," +
-                                      json.dumps(not enabled) + ")")
+        # Snapshot the chosen sources once per settings change. Search workers never
+        # write a pane's selection to the shared dictionary catalog.
+        catalog = self.dictionary_catalog()
+        current = dictionary_snapshot(catalog, self.popup_config.values)
+        data = self.dictionary_groups.load()
+        saved = data['groups']
+        groups = {pid: name for pid, name in self.settings['lookup_pane_groups'].items() if name in saved}
+        self.settings['lookup_pane_groups'] = groups
+        presets = {name: lookup_sources(resolve_group(saved[name], current), catalog) for name in set(groups.values())}
+        self.pane_presets = {int(pid): presets[name] for pid, name in groups.items()}
+        workers = {0: self.lookup_worker, 1: self.secondary_worker, **self.extra_workers}
+        active = {pid for row in self.settings['lookup_grid'] for pid in row}
+        for pid, worker in workers.items():
+            selection = self.pane_presets.get(pid)
+            if worker.preset != selection:
+                worker.preset = selection
+                if pid in active and getattr(worker, 'query', ''):
+                    worker.submit(worker.query)
+        selected = data['selected']
+        state = dict(names=list(saved), selected=selected, changed=bool(selected and saved.get(selected) != current),
+                     groups=groups, empty=not lookup_sources(current, catalog)[0],
+                     emptyGroups=[name for name, (ids, _) in presets.items() if not ids])
+        self.web.page().runJavaScript('updateLookupPresets(' + json.dumps(state) + ')')
 
     def refresh_dictionary_settings(self,*_):
         if self.page_loaded:
@@ -3343,6 +3522,16 @@ class FloatingDictionary(QWidget):
             self.downloads.changed.connect(lambda: self.web.page().runJavaScript(
                 'updateLookupViews("updateDownloadDialog")'))
         return self.downloads
+
+    def collection_import(self):
+        self.ensure_dictionary_manager()
+        if not hasattr(self, 'collection_loader'):
+            from collection_import import CollectionImport
+            path = self.manager.db.execute('PRAGMA database_list').fetchone()[2]
+            self.collection_loader = CollectionImport(self.manager, Path(path).parent / 'yomitan-collections')
+            self.collection_loader.changed.connect(lambda: self.web.page().runJavaScript(
+                'updateLookupViews("updateCollectionDialog")'))
+        return self.collection_loader
 
     def open_manager(self):
         self.hover_worker.cancel();self.lookup_worker.cancel()
@@ -3372,7 +3561,12 @@ class FloatingDictionary(QWidget):
         elif action=='toggle':
             with self.db:self.db.execute('UPDATE dictionaries SET enabled=? WHERE id=?',(int(bool(data['enabled'])),int(data['id'])))
         elif action=='all':
-            with self.db:self.db.execute('UPDATE dictionaries SET enabled=? WHERE has_frequency=0 AND has_pitch=0 AND has_kanji=0 AND has_kanji_frequency=0',(int(bool(data)),))
+            kind, enabled = (data.get('kind'), data.get('enabled')) if isinstance(data, dict) else ('terms', data)
+            if kind not in ('terms', 'kanji', 'kanji_frequency') or not isinstance(enabled, bool):
+                return
+            ids = [(int(enabled), row['id']) for row in self.dictionary_catalog() if row[kind]]
+            with self.db:
+                self.db.executemany('UPDATE dictionaries SET enabled=? WHERE id=?', ids)
         elif action=='order':
             with self.db:self.db.executemany('UPDATE dictionaries SET sort_order=? WHERE id=?',[(i,int(did)) for i,did in enumerate(data)])
         elif action=='remove':
@@ -3600,12 +3794,12 @@ class FloatingDictionary(QWidget):
 
 
 def popup_styles():
-    return '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css'))
+    return '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css', 'pane_frame.css'))
 
 
 def entry_scripts():
     return '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
-                     ('renderer_memory.js', 'entry_fonts.js', 'entry_media.js'))
+                     ('renderer_memory.js', 'entry_fonts.js', 'entry_media.js', 'pane_frame.js', 'web_menu.js'))
 
 
 def initialize_webengine():

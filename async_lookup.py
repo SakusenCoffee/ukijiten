@@ -15,12 +15,12 @@ from dictionary_database import DB_PATH
 _results = ByteCache()
 
 
-def lookup(query, cancelled, path=DB_PATH):
+def lookup(query, cancelled, path=DB_PATH, dictionary_ids=None):
     if cancelled.is_set():
         return []
     path = Path(path).resolve()
     stamp = database_stamp(path)
-    key = (str(path), stamp, query.strip())
+    key = (str(path), stamp, query.strip(), dictionary_ids)
     cached = _results.get(key)
     if cached is not None:
         return list(cached)
@@ -28,7 +28,7 @@ def lookup(query, cancelled, path=DB_PATH):
     db = sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True, timeout=1)
     try:
         db.set_progress_handler(lambda: cancelled.is_set() or monotonic() > deadline, 2000)
-        rows = search_entries(db, query)
+        rows = search_entries(db, query) if dictionary_ids is None else search_entries(db, query, dictionary_ids)
         if not cancelled.is_set() and database_stamp(path) == stamp:
             stored = tuple(rows)
             size = sys.getsizeof(stored) + sum(sys.getsizeof(row) + sum(sys.getsizeof(v) for v in row) for row in stored)
@@ -66,6 +66,7 @@ class AsyncLookup(QObject):
         self.pending = None
         self.metadata_cache = None
         self.metadata_selection_provider = lambda: ((), ())
+        self.preset = None
         self.cancelled = Event()
         self.completed.connect(self.collect, Qt.ConnectionType.QueuedConnection)
 
@@ -84,8 +85,13 @@ class AsyncLookup(QObject):
             self.pending.cancel()
         self.cancelled = Event()
         self.query = query
-        selection = self.metadata_selection_provider()
-        self.pending = self.executor.submit(prepare_lookup, lookup, query, self.cancelled, self.metadata_cache, selection)
+        sources = {}
+        if self.preset is None:
+            selection = self.metadata_selection_provider()
+        else:
+            sources['dictionary_ids'], selection = self.preset
+        self.pending = self.executor.submit(prepare_lookup, lookup, query, self.cancelled,
+                                            self.metadata_cache, selection, **sources)
         self.watch()
 
     def collect(self, finished):

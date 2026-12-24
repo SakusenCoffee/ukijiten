@@ -83,6 +83,14 @@ def slot_queries(value):
             and isinstance(query, str) and query.strip()}
 
 
+def pane_groups(value, grid):
+    if not isinstance(value, dict):
+        return {}
+    active = {str(pid) for row in grid for pid in row if pid is not None and pid >= 0}
+    return {key: name for key, name in value.items()
+            if key in active and isinstance(name, str) and 0 < len(name) <= 80}
+
+
 def layout_settings(data):
     grid = data.get('lookup_grid')
     if not valid_grid(grid):
@@ -113,6 +121,7 @@ def layout_settings(data):
             ratio = .5
         column_weights = [ratio, 1 - ratio]
     return dict(lookup_grid=grid, lookup_pane_views=views, lookup_slot_views=remembered,
+                lookup_pane_groups=pane_groups(data.get('lookup_pane_groups'), grid),
                 lookup_slot_sizes=slot_sizes(data.get('lookup_slot_sizes'), remembered),
                 lookup_slot_queries=slot_queries(data.get('lookup_slot_queries')),
                 lookup_column_weights=weights(column_weights, columns),

@@ -13,6 +13,34 @@ class ThemesTest(unittest.TestCase):
         self.legacy = self.path/'style.css'
         self.library = ThemeLibrary(self.path, self.legacy)
 
+    def test_border_preferences_are_per_theme_and_preserve_disabled_sides(self):
+        self.assertFalse(self.library.frame()['enabled'])
+        self.library.change('select', {'name':'midnight'})
+        self.assertTrue(self.library.frame()['enabled'])
+        self.library.change('frame', {'key':'midnight','enabled':False,'match':False,
+            'sides':'1010','mode':'corners:1001','widths':[200,25,12,-1],'tint':'#314159'})
+        self.library.change('select', {'name':'book'})
+        self.library.facing_page = 'right'
+        right = self.library.frame()
+        self.assertEqual(right['sides'], '0111')
+        self.assertGreater(right['widths'][1],right['widths'][2])
+        self.assertEqual(right['images']['right']['asset'], 'binding')
+        self.assertTrue(Path(right['images']['left']['path']).is_file())
+        self.library.facing_page = 'left'
+        self.assertEqual(self.library.frame()['images']['left']['asset'], 'binding')
+        self.assertIsNone(self.library.frame('popup')['facing'])
+        self.library.change('select', {'name':'midnight'})
+        restored = ThemeLibrary(self.path, self.legacy)
+        frame = restored.frame()
+        self.assertFalse(frame['enabled'])
+        self.assertEqual(frame['widths'], [128,25,12,1])
+        self.assertEqual(frame['mode'], 'corners:1001')
+        restored.change('frame', {'key':'midnight','reset':True})
+        self.assertTrue(restored.frame()['enabled'])
+        self.assertEqual(restored.frame()['tint'], '#314159')
+        restored.change('select', {'name':'main'})
+        self.assertFalse(restored.frame()['enabled'])
+
     def test_builtins_do_not_reposition_controls_or_set_user_images(self):
         self.assertEqual(self.library.styles(), {'base': '', 'main': '', 'popup': ''})
         for name in THEMES:
@@ -69,7 +97,7 @@ class ThemesTest(unittest.TestCase):
         restored.change('reset', {})
         restored.change('select', {'name': 'user/Test mix', 'scope': 'dictionary'})
         self.assertIn('.entry { color: green; }', restored.styles()['dictionary'])
-        self.assertNotIn('popupBase', restored.styles())
+        self.assertEqual(restored.styles()['popupBase'], restored.styles()['dictionary'])
         restored.change('select', {'scope':'dictionary', 'name':'follow'})
         self.assertEqual(restored.styles(), {'base': '', 'main': '', 'popup': ''})
 
@@ -84,7 +112,7 @@ class ThemesTest(unittest.TestCase):
         self.assertEqual(saved['active'], 'Garden')
         restored = ThemeLibrary(self.path, self.legacy)
         self.assertEqual(restored.state(), saved)
-        self.assertEqual(restored.styles(), dict(base=custom['source'], main=custom['main'], popup=custom['popup']))
+        self.assertEqual(restored.styles(), dict(base=custom['source'], main=custom['main'], popup=custom['popup'], appearance=restored.appearance()))
         restored.change('select', {'name': 'main'})
         self.assertEqual(restored.styles(), dict(base='', main='', popup=''))
         restored.change('load', {'name': 'Garden'})

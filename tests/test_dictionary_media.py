@@ -11,6 +11,24 @@ from popup_settings import PopupSettings
 
 
 class DictionaryMediaTests(unittest.TestCase):
+    def test_plain_glosses_are_separate_but_structured_fragments_stay_inline(self):
+        self.assertEqual(render_definition('["teacher","instructor"]'), 'teacher<br>instructor')
+        rich = [{'type':'structured-content','content':['教', {'tag':'b','content':'師'}, '。']}]
+        self.assertEqual(render_definition(json.dumps(rich)), '教<b>師</b>。')
+
+    def test_popup_inherits_pane_without_losing_previous_custom_background(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'popup-settings.json'
+            path.write_text(json.dumps({'background_color':'#185f2d','image_dim':47}))
+            popup = PopupSettings(path, [])
+            self.assertTrue(popup.values['match_pane'])
+            popup.update('match_pane', False)
+            popup.save()
+            restored = PopupSettings(path, []).values
+            self.assertFalse(restored['match_pane'])
+            self.assertEqual(restored['background_color'], '#185f2d')
+            self.assertEqual(restored['image_dim'], 47)
+
     def test_registered_zip_only_and_dictionary_replacement(self):
         with tempfile.TemporaryDirectory() as folder:
             reader = DictionaryImages()

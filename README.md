@@ -22,19 +22,27 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 ### Add dictionaries
 
 1. Open **Dictionaries** using the book icon.
-2. Choose **Download dictionaries…** and select a word language and a definition language. Click **Download** beside a dictionary to install it. For ZIPs you already have, use **Add dictionaries…** and leave them compressed.
-3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Save a dictionary group to switch between source lists.
+2. Select **Download** to browse by word language and definition language. For ZIPs you already have, choose **Add ZIPs** and leave them compressed. If you use Yomitan in a browser, see [Import a Yomitan collection](#import-a-yomitan-collection).
+3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Use **Dictionary preset → Save new…** to keep the selection and order.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
 You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
 
-Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Open **Download dictionaries…** regularly and select **Update** to get newer releases.
+Each ZIP needs an `index.json` and supported term, term metadata, kanji or kanji metadata banks at its root. Ukijiten builds a local SQLite index. You can use the dictionary offline after import. Open **Download** again and select **Update** to get newer releases.
 
 Keep the original ZIP in place for illustrations and character images. Ukijiten loads them from the archive as you scroll. Click an illustration to enlarge it. In vertical view, large illustrations appear below the text. Links to other entries open in the current pane, and web links open in your default browser.
 
 Under **Dictionaries → Entry content**, toggle **Images**, **Links to entries** and **Web links** independently. These settings apply to dictionary panes and lookup popups. Turning links off keeps their text visible.
 
 The catalog includes JMdict, JMnedict and KANJIDIC from James William Breen and the Electronic Dictionary Research and Development Group, Jitendex, and multilingual Wiktionary downloads. See [dictionary sources, licenses and updates](docs/dictionary-sources.md).
+
+### Import a Yomitan collection
+
+1. In your browser, open **Yomitan settings → Backup → Export Dictionary Collection**.
+2. In Ukijiten, choose **Dictionaries → Import from Yomitan**. Choose **Latest export** for a recent collection in Downloads or **Choose JSON…** to locate the export.
+3. Review the list. All new dictionaries start selected. Uncheck any you want to skip, then choose **Import selected**. Existing titles are kept.
+
+Ukijiten reads the collection locally and stores the selected dictionaries in its data directory. You can keep using Yomitan independently. For deck and note settings, use the separate [Yomitan settings import](#audio-and-anki).
 
 ### Search and compare entries
 
@@ -46,6 +54,7 @@ The catalog includes JMdict, JMnedict and KANJIDIC from James William Breen and 
 | Look up a kanji | Click the character in a headword. |
 | Reopen a search | Click the magnifying glass beside the input and select a history entry. |
 | Compare searches | Focus a pane, then split right or down. Drag a divider to resize. |
+| Use different dictionaries side by side | Save a preset in **Dictionaries**, then choose its name next to the history button in each search pane. Choose **Follow settings** to rejoin the shared selection. |
 | Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
 | Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |
 
@@ -103,16 +112,18 @@ See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add
 
 ## Reading statistics
 
-**Reading statistics** shows daily character counts, reading time, characters per minute, streaks, review time and activity heatmaps. Click a section heading to collapse it. The section list on the left opens a section and scrolls to it. In narrow panes the list moves above the cards.
+**Reading statistics** shows daily character counts, reading time, characters per minute, streaks, review time and activity heatmaps. Click a section heading to collapse it. Click **Statistics** to jump to a section. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
 
-Open **Stats settings** to choose reading sources, import history, set the day boundary and choose which Anki decks contribute to the totals. Available sources include OCR, texthooker WebSockets, Mokuro, Mokuro Browser, ttsu, JPDB, Renshuu and local files. Anki review time can come from AnkiConnect or a local collection. Reading speed excludes review time.
+Open **Stats settings** to set the day boundary and configure reading and study sources. For Mokuro WebDAV, **Test connection** checks access to the reading history without saving credentials or importing records. Available sources include OCR, texthooker WebSockets, Mokuro, Mokuro Browser, ttsu, JPDB, Renshuu and local files. Anki review time can come from AnkiConnect or a local collection. Reading speed excludes review time.
 
 ## Appearance and navigation
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
-- **Side pane** and **Main pane** control images, position and opacity.
+- **Side pane** and **Main pane** control images, position and opacity. Under **Main pane → Border**, choose the visible edges and adjust widths and corners. Turn off **Match sides** to give each edge a different image.
 - In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
-- **Themes** includes Main, Tavern, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit it and choose **Save as theme** to keep a copy in the same list. **Ctrl+Alt+0** restores Main and disables extra CSS while keeping saved themes. See the [CSS guide](docs/appearance.md).
+- **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS while keeping saved themes. See the [CSS guide](docs/appearance.md).
+
+![Book theme with the dictionary on the left and the avatar on the facing page](docs/screenshots/book.png)
 
 To compare three Settings layouts and three Stats layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
 
@@ -125,9 +136,11 @@ To compare three Settings layouts and three Stats layouts with sample data, run 
 
 See [Desktop support](docs/desktop-support.md) for global shortcuts, window positioning, compositor features and tray behavior. Optional integrations include `rclone` for cloud imports and a configured local model server or API for translation.
 
+Ukijiten uses the desktop's `XDG_DATA_HOME` and `XDG_CONFIG_HOME` when set. The default locations are below. If you change either directory, Ukijiten still looks for your existing files in the default location.
+
 | Location | Contents |
 | --- | --- |
-| `~/.local/share/yomitan-goldendict/` | Dictionary index |
+| `~/.local/share/yomitan-goldendict/` | Dictionary index, downloads and archives imported from Yomitan collections |
 | `~/.config/yomitan-floating/` | Settings, presets, custom icons, audio indexes, reading statistics and search history |
 | `ocr-runtime/python/` | Optional OCR environment in the application directory |
 

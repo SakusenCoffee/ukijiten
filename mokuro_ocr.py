@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from app_paths import config_path, data_path
 import secrets
 import shutil
 import socket
@@ -39,14 +40,12 @@ class MokuroOcrClient:
         override = os.environ.get("MOKURO_BROWSER_HOME")
         if override:
             return Path(override) / "config" / "pairing-token"
-        config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        return config_home / "mokuro-browser" / "pairing-token"
+        return config_path('mokuro-browser/pairing-token')
 
     @staticmethod
     def _server_command():
         candidates = [shutil.which("mokuro-browser"), str(Path.home() / ".local/bin/mokuro-browser")]
-        data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
-        install_record = data_home / "mokuro-browser-installer" / "install.json"
+        install_record = data_path('mokuro-browser-installer/install.json')
         try:
             environment = json.loads(install_record.read_text(encoding="utf-8")).get("environment")
             if environment:

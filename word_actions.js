@@ -264,7 +264,8 @@ function appendAudioSettings(page, navigation, area) {
   page.append(card);
   const shortcut = document.createElement('button');
   shortcut.id = 'dictionary-audio';
-  shortcut.textContent = 'Audio & Anki';
+  shortcut.innerHTML = dictionaryIcon('audio');
+  shortcut.append('Audio & Anki');
   shortcut.onclick = () => {
     section.open = anki.open = true;
     if (shortcut.matches(':focus-visible')) section.querySelector('summary').focus({preventScroll:true});

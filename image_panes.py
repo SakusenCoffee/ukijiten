@@ -1,9 +1,75 @@
 """Avatar and background painting, animation, and pointer handling."""
 from PySide6.QtCore import Property, QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, Qt, Signal
-from PySide6.QtGui import QColor, QImageReader, QMovie, QPainter, QPixmap
+from PySide6.QtGui import QColor, QImageReader, QLinearGradient, QMovie, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QSizePolicy, QWidget
 from image_editor import avatar_rect
 from image_effects import blur_pixmap, corner_path
+from theme_library import BOOK_ASSETS
+
+
+def facing_page_rect(size, frame):
+    """Use the same page margins for paint, image positioning and hit testing."""
+    w, h = size.width(), max(0, size.height() - 19)
+    right = frame['facing'] == 'right'
+
+    def edge(i, limit):
+        if frame['sides'][i] == '0':
+            return 0
+        return min(frame['width'] if frame['match'] else frame['widths'][i], limit)
+
+    top, bottom = edge(0, h * 15 // 100), edge(2, h * 15 // 100)
+    outer = edge(3 if right else 1, w // 5)
+    gutter = edge(1 if right else 3, w // 4)
+    return QRect(gutter if right else outer, 7 + top, w - gutter - outer, h - top - bottom)
+
+
+def paint_facing_page(painter, bounds, frame, opacity):
+    """Continue the web pane's book across the splitter, behind the side image."""
+    painter.save()
+    try:
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        right = frame['facing'] == 'right'
+        painter.translate(bounds.width() if right else 0, 7)
+        if right:
+            painter.scale(-1, 1)
+        w, h = bounds.width(), bounds.height() - 19
+        if w <= 0 or h <= 0:
+            return
+        painter.setClipPath(corner_path(QRect(0, 0, w, h), frame['radius'], 'left'))
+        rect = facing_page_rect(bounds.size(), frame)
+        top, bottom = rect.top() - 7, h + 6 - rect.bottom()
+        outer = w - rect.right() - 1 if right else rect.x()
+        gutter = w - rect.width() - outer
+        page = QLinearGradient(0, 0, w, 0)
+        sheet = QColor(frame['tint'])
+        sheet.setAlphaF(opacity)
+        for t, color in [(0, sheet.darker(108)), (.15, sheet), (.82, sheet.lighter(102)), (1, sheet.darker(109))]:
+            page.setColorAt(t, color)
+        if top:
+            painter.fillRect(0, 0, w, top, QColor(frame['color']))
+        painter.fillRect(0, top, w, rect.height(), page)
+        cover = round(bottom * .26)
+        if bottom:
+            painter.fillRect(0, h-bottom, w, bottom, QColor(frame['color']))
+            for row in range(bottom-cover):
+                color = ('#bd9668','#fff3d6','#e5cda4','#a37e53')[row % 4]
+                painter.fillRect(4, h-bottom+row, w-4, 1, QColor(color))
+        if outer:
+            pix = QPixmap(str(BOOK_ASSETS['cover']))
+            painter.drawPixmap(QRect(0, 0, outer, h-cover), pix, QRect(0, 0, round(pix.width()/3.25), pix.height()))
+        if gutter:
+            pix = QPixmap(str(BOOK_ASSETS['binding']))
+            fold = QPainterPath()
+            fold.moveTo(w-gutter, 0)
+            fold.lineTo(w, 0)
+            fold.lineTo(w, h-cover)
+            fold.lineTo(w-.08*gutter, h-cover)
+            fold.lineTo(w-gutter, h-bottom)
+            fold.closeSubpath()
+            painter.setClipPath(fold, Qt.ClipOperation.IntersectClip)
+            painter.drawPixmap(QRect(w-gutter, 0, gutter, h-cover), pix, QRect(0, 0, pix.width()//2, pix.height()))
+    finally:
+        painter.restore()
 
 
 class AvatarPane(QLabel):
@@ -12,6 +78,7 @@ class AvatarPane(QLabel):
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
+        self.book_page = None
         self.css_values = {}
         self.base_image_path = ''
         self.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter)
@@ -154,13 +221,20 @@ class AvatarPane(QLabel):
             self.avatar_transition.start()
         self.image_geometry_changed.emit()
 
+    def page_rect(self, size):
+        return facing_page_rect(size, self.book_page) if self.book_page else QRect(QPoint(), size)
+
+    def placed_avatar(self, image_size, size):
+        page = self.page_rect(size)
+        return avatar_rect(image_size, page.size(), self.paint_settings()).translated(page.topLeft())
+
     def display_pixmap(self):
         pixmap=self.movie.currentPixmap() if self.movie else self.original
         render_size = self._pane_render_size if self._pane_render_size is not None else self.size()
         if not pixmap or pixmap.isNull() or render_size.isEmpty():return QPixmap()
         settings=self.paint_settings()
         mirror_x=settings.get('avatar_mirror_x',False);mirror_y=settings.get('avatar_mirror_y',False)
-        rect=avatar_rect(pixmap.size(),render_size,settings)
+        rect=self.placed_avatar(pixmap.size(),render_size)
         blur=settings.get('avatar_image_blur',0)
         opacity=settings.get('avatar_image_opacity',100)
         key=(pixmap.cacheKey(),rect.x(),rect.y(),rect.width(),rect.height(),mirror_x,mirror_y,blur,opacity)
@@ -203,7 +277,7 @@ class AvatarPane(QLabel):
                 painter.drawPixmap(self._rendered_rect.topLeft(), pixmap)
             else:
                 source = self.movie.currentPixmap() if self.movie else self.original
-                rect = avatar_rect(source.size(), self.size(), self.paint_settings())
+                rect = self.placed_avatar(source.size(), self.size())
                 painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
                 painter.drawPixmap(rect, pixmap, pixmap.rect())
             painter.restore()
@@ -215,7 +289,10 @@ class AvatarPane(QLabel):
             painter = QPainter(self)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             settings = self.paint_settings()
-            painter.setClipPath(corner_path(self.rect(),settings.get('avatar_corner_radius',23),settings.get('avatar_corner_mode','all')))
+            if self.book_page:
+                painter.setOpacity(opacity)
+                paint_facing_page(painter, self.rect(), self.book_page, settings['panel_darkness'] / 100)
+            painter.setClipPath(corner_path(self.page_rect(self.size()),settings.get('avatar_corner_radius',23),settings.get('avatar_corner_mode','all')))
             painter.setOpacity(opacity)
             background_opacity = settings['avatar_background_opacity']
             background_color=settings.get('avatar_background_color','#000000')
@@ -227,12 +304,12 @@ class AvatarPane(QLabel):
 
     def image_rect(self):
         if self.owner.settings.get('avatar_hidden',False):return QRect()
-        return self.current_image_rect().united(self.previous_avatar_rect).intersected(self.rect())
+        return self.current_image_rect().united(self.previous_avatar_rect).intersected(self.page_rect(self.size()))
 
     def current_image_rect(self):
         if self._pane_render_size is not None:
             source = self.movie.currentPixmap() if self.movie else self.original
-            return avatar_rect(source.size(), self.size(), self.paint_settings())
+            return self.placed_avatar(source.size(), self.size())
         pixmap = self.display_pixmap()
         if not pixmap or pixmap.isNull():
             return QRect()

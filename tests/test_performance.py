@@ -40,6 +40,30 @@ def database(path=':memory:'):
 
 
 class SearchTests(unittest.TestCase):
+    def test_preset_lookup_does_not_walk_all_selected_entries(self):
+        db = database()
+        self.addCleanup(db.close)
+        db.execute('CREATE INDEX entries_dictionary ON entries(dictionary_id)')
+        db.executemany('INSERT INTO entries VALUES(?,?,?,?)',
+                       ((i%2+1, '田'+str(i), '', '[]') for i in range(15000)))
+        # Count virtual machine instructions instead of relying on CPU speed.
+        # An accidental scan of both dictionaries crosses this bound.
+        db.set_progress_handler(lambda: 1, 20000)
+        rows = search_entries(db, '先生方', (1, 2))
+        self.assertEqual([row[3] for row in rows], [1, 2])
+
+    def test_two_panes_can_reverse_order_and_see_globally_disabled_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'panes.db'
+            db = database(path)
+            db.close()
+            for query in ['先生', '/definition']:
+                for ids, expected in [((3,),[3]), ((1,2),[1,2]), (None,[2,1]), ((),[]),
+                                      ((3,2),[3,2]), ((3,),[3])]:
+                    with self.subTest(query=query, ids=ids):
+                        rows = lookup(query, Event(), path, dictionary_ids=ids)
+                        self.assertEqual(list(dict.fromkeys(row[3] for row in rows)), expected)
+
     def setUp(self): self.db=database()
     def tearDown(self): self.db.close()
     def test_slash_search_uses_visible_definitions(self):

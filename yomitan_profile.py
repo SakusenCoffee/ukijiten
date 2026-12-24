@@ -7,7 +7,7 @@ options files work independently of this adapter.
 """
 from pathlib import Path
 import json
-import os
+from app_paths import config_path
 import struct
 
 LIMIT = 16 * 1024 * 1024
@@ -148,9 +148,8 @@ def parse_profile(data):
 
 
 def overlay_profile():
-    config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
     for folder in ('ukijiten-overlay', 'gsm_overlay'):
-        directory = config/folder/'Local Extension Settings'
+        directory = config_path(folder)/'Local Extension Settings'
         for store in directory.glob('*'):
             try:
                 profile = profile_in(store)

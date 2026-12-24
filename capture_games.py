@@ -6,7 +6,7 @@ from difflib import SequenceMatcher
 from html import unescape
 import io
 import json
-import os
+from app_paths import gsm_directory
 from pathlib import Path
 import re
 import sqlite3
@@ -186,9 +186,7 @@ def jpeg_url(data):
 
 
 def gsm_database_path(path):
-    config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
-    gsm_dir = Path(os.environ.get('GSM_DATA_DIR') or config / 'GameSentenceMiner')
-    return Path(path).expanduser() if path else gsm_dir / 'gsm.db'
+    return Path(path).expanduser() if path else gsm_directory() / 'gsm.db'
 
 
 def gsm_gallery(path, include_images=True):

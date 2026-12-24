@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+from app_paths import anki_roots
 import re
 import sqlite3
 import tempfile
@@ -41,10 +42,8 @@ class Clip:
 
 def installed_library():
     """Detect the collection shipped separately from the add-on on Unix desktops."""
-    home = Path.home()
-    for data in (Path(os.getenv('XDG_DATA_HOME') or home/'.local/share'),
-                 home/'.var/app/net.ankiweb.Anki/data', home/'Library/Application Support'):
-        directory = data/'Anki2/addons21/1045800357/user_files'
+    for root in anki_roots():
+        directory = root/'addons21/1045800357/user_files'
         if (directory/'entries.db').is_file():
             return directory
     return None
@@ -325,7 +324,7 @@ def glossary_key(marker):
 
 def note_metadata(database, term, reading, fields=None):
     """Resolve explicit Anki sources independently of the visible lookup group."""
-    from dictionary_render import render
+    from dictionary_render import render_definition
     from pitch_accent import hiragana, morae, render_variant
     glossaries, frequencies, pitches = {}, {}, []
     requested = None if fields is None else {
@@ -346,7 +345,7 @@ def note_metadata(database, term, reading, fields=None):
                 if kana and source and hiragana(source) != kana:
                     continue
                 try:
-                    text = render(json.loads(raw))
+                    text = render_definition(raw)
                 except (ValueError, TypeError):
                     continue
                 if text:

@@ -1,0 +1,36 @@
+/* Book. Carbon ink on laid paper. */
+:root {
+  --ui-heading-font:Georgia,"Noto Serif CJK JP","Noto Serif",serif;
+  --ui-heading:light-dark(#201b14,#ffe6be);
+  --ui-entry-headword:light-dark(#16130e,#fff0d6);
+  --ui-entry-reading:light-dark(#342e24,#ffeac4);
+  --ui-entry-frequency:light-dark(#403a2d,#fce5c4);
+  --ui-entry-pitch:light-dark(#262219,#fce5c4);
+  --ui-entry-definition:light-dark(#211d17,#fff1d7);
+  --ui-entry-example:light-dark(#453e31,#f5d6aa);
+  --ui-scheme:light;
+  --ui-panel:#f2e7ca; --ui-fg:#211c14; --ui-quiet:#5d5141;
+  --ui-stroke:#89734c; --ui-active:#33281c; --ui-on:#fff5d8;
+  --ui-focus:#a46d32; --ui-mark:#473721; --ui-slot:#fdf6df;
+  --ui-corner:3px; --ui-card-corner:5px;
+  --ui-control:linear-gradient(#fbf2d8,#eee1bd);
+  --ui-selected:linear-gradient(175deg,#44392b,#1c1713);
+  --ui-group:linear-gradient(155deg,#f8efda,#eadfbe);
+  --ui-paper:repeating-linear-gradient(174deg,#75541804 0 1px,transparent 1px 4px),linear-gradient(95deg,#f2e4c6,#fbf3de 62%,#f2e5c8);
+  --ui-binding:inset 0 0 0 3px #f6e7c8,inset 0 0 0 4px #8e78513d,0 2px 4px #421f1024;
+  --ui-relief:inset 0 0 0 1px #fff1c95c,0 1px 0 #77603547;
+  --ui-shadow:none;
+  --navbar-default-highlight:bottom;
+}
+html .dictionary .entry, html #content article { font-family:"Noto Serif CJK JP","Yu Mincho","Noto Serif",serif; }
+html .searchbar input { color:light-dark(#191712,#fff0cf); }
+html #toolbar#toolbar button:not(:disabled):not(:is(:hover,.navbar-highlighted,:focus-visible,.active)) {
+  --ui-control:linear-gradient(150deg,#fff7de66,#e3d4b044);
+  --ui-relief:inset 0 -1px 0 #21180e35;
+}
+html .dictionary .entry,html #content article {
+  border-color:transparent !important;
+  background:linear-gradient(to right,transparent,#685e47aa 15% 46%,transparent 46% 54%,#685e47aa 54% 85%,transparent) center 3px/100% 1px no-repeat,
+             radial-gradient(ellipse at center,#514737 0 22%,transparent 27%) center top/9px 7px no-repeat;
+}
+html #content article { background-position:center bottom 3px,center bottom; }
