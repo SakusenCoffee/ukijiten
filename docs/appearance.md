@@ -26,6 +26,15 @@ Each theme has a pane color. Changing themes preserves the opacity set under **S
 - **Reset border** restores the current theme's border defaults. It keeps the pane color and opacity.
 - **Book** draws a page edge and binding on the main pane. The binding follows the avatar when you swap sides. The side pane keeps its own image, color, opacity and corners.
 
+## Animation
+
+Open **Settings → Main pane → Animation** below the border controls. Choose **Falling snow**, **Sakura tree**, **Rain** or **Thunderstorm**. The effects are silent and start off. The layer appears over the text and controls. You can still select, click and drag through it. Changing the theme or turning the border off leaves the animation unchanged.
+
+- **Choose image…** loads a local GIF, animated WebP or APNG. Still images work too. The file selector lists the formats available on your system. Images fill the selected panes and keep their proportions. Transparent images leave the text underneath visible.
+- **Choose folder…** rotates through supported images in filename order. Change **Interval (s)** to set the time for each file. The eye switches a source on or off. **×** forgets the selection and leaves the original files in place.
+- **Include side pane** extends the same effect across the avatar. **Except when faded** hides it on both panes when the main pane fades. Both options start on. Turn the latter off to keep the effect on a visible avatar while the dictionary is faded.
+- Adjust **Opacity** to keep entries readable. Select **Off** to stop the effect. Playback also stops when the window is minimized or closed to the tray.
+
 ## CSS editor
 
 Right-click an entry, field or control without a dedicated menu to use **Copy CSS selector** or **Copy CSS rule**. The rule includes the selected element’s current text and border styles.
@@ -39,7 +48,7 @@ Selecting a theme applies it and loads its CSS. Click a section name beside its 
 
 **Extra CSS** keeps the separate window and popup overrides from earlier versions. Enable **Use extra CSS** to apply them after the selected themes. **Replace themes** skips the selected themes and applies only the extra rules over the standard interface.
 
-If a rule hides the controls, focus the main window and press **Ctrl+Alt+0**. This restores Main and disables extra CSS. Saved themes remain available.
+If CSS or an opaque animation hides the controls, focus the main window and press **Ctrl+Alt+0**. This restores Main and disables extra CSS and animation. Saved themes and chosen animation files remain available.
 
 The editor accepts CSS, including variables, media queries, container queries, pseudo-elements and keyframes supported by Qt WebEngine. Each editor accepts up to 1 MiB. Use trusted stylesheets, particularly when they include external URLs. Scripts and native commands are separate from the CSS editor.
 

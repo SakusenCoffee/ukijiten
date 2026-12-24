@@ -222,6 +222,7 @@ function applyPreferences(values) {
   }
   syncPaneTint();
   document.querySelector('.border-controls')?.sync();
+  document.querySelector('.animation-controls')?.sync();
   const folderStatus=document.getElementById('avatar-folder-status');
   if(folderStatus) { folderStatus.textContent=values.avatar_folder || ''; folderStatus.hidden=!values.avatar_folder; }
   for (const [name, value] of Object.entries({
@@ -581,6 +582,7 @@ function showSettings(values) {
 
   }
   appendBorderControls(backgroundSection,cornerControls);
+  appendAnimationControls(backgroundSection);
   area.querySelector('[data-section="main-background-appearance"]')?.remove();
   controls.remove();
   const firstSection=area.querySelector('details');firstSection.before(avatarSection,backgroundSection);

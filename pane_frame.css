@@ -90,6 +90,12 @@ html.popup-page body::before {
 html.popup-page body>:is(header,main) { z-index:2; }
 #inline-settings .frame-options [hidden] { display:none!important; }
 #inline-settings .border-controls { display:grid;gap:9px;justify-items:start;margin:14px 0; }
+#inline-settings .animation-controls { display:grid;gap:9px;justify-items:start;margin:16px 0; }
+#inline-settings .animation-controls .settings-source-buttons { margin:0; }
+#inline-settings .animation-controls select { width:10.75em;max-width:44vw;min-height:26px;white-space:nowrap; }
+#inline-settings .animation-controls .animation-opacity { display:flex;align-items:center;gap:9px;font-size:13px; }
+#inline-settings .animation-controls output { min-width:4ch;color:var(--muted);font-size:12px;text-align:right; }
+#inline-settings .animation-controls input[type=range] { width:135px; }
 #inline-settings .frame-options { display:flex;align-items:center;flex-wrap:wrap;gap:8px; }
 #inline-settings .frame-options :is(.behavior-group,.frame-color,.frame-match,.frame-sides) {
   display:inline-flex;align-items:center;min-height:36px;gap:9px;

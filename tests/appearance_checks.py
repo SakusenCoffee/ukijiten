@@ -40,6 +40,15 @@ def check_appearance(window, root, js, wait_until):
         .every(e=>getComputedStyle(e).backgroundColor==='rgba(0, 0, 0, 0)');
     })()"""
     assert js(frame_check)
+    # A settings pane controls the same animation as the main window.
+    js("""(()=>{
+        const view=lookupCells.get(1).frame.contentWindow;
+        const sel=view.document.querySelector('.animation-controls select');
+        sel.value='sakura';sel.dispatchEvent(new view.Event('change'));
+    })()""")
+    wait("motion.animation.effect==='sakura' && "
+         "lookupCells.get(1).frame.contentWindow.lookupPanePreferences().animation.effect==='sakura'")
+    assert window.pane_animation.clock.isActive()
     theme('parchment', 'dictionary')
     wait("paneTheme('dictionary').theme==='parchment' && lookupCells.get(1).frame.contentWindow.effectivePaneColor()===effectivePaneColor()")
     assert js(frame_check)
@@ -79,6 +88,46 @@ def check_appearance(window, root, js, wait_until):
     wait("document.documentElement.dataset.paneFrame==='midnight'")
     theme('book')
     wait("document.documentElement.dataset.paneFrame==='none' && !document.querySelector('.border-controls [data-show]').checked")
+    # Effects aren't part of the border, and switching themes leaves them alone.
+    assert js("""(()=>{
+        const section=document.querySelector('.animation-controls');
+        return section.previousElementSibling.classList.contains('border-controls') &&
+          section.querySelector('select').value==='sakura' && section.querySelector('[data-side]').checked &&
+          section.querySelector('[data-faded]').checked && section.querySelector('select').offsetHeight>0;
+    })()""")
+    js("document.querySelector('.animation-controls [data-side]').click()")
+    wait("!motion.animation.side && document.querySelector('.animation-controls [data-faded]').disabled")
+    js("document.querySelector('.animation-controls [data-side]').click()")
+    wait("motion.animation.side")
+    js("document.querySelector('.animation-controls [data-faded]').click()")
+    wait("!motion.animation.except_faded")
+    js("""(()=>{
+        const opacity=document.querySelector('.animation-controls input[type=range]');
+        opacity.value=35;opacity.dispatchEvent(new Event('input'));opacity.dispatchEvent(new Event('change'));
+    })()""")
+    wait("motion.animation.opacity===35 && document.querySelector('.animation-controls output').textContent==='35%'")
+    with patch.object(QFileDialog,'getOpenFileName',return_value=(str(root/'background.gif'),'')):
+        js("document.querySelector('[data-animation=image] button').click()")
+        wait("motion.animation.effect==='image'")
+    assert window.pane_animation.movie and not window.pane_animation.clock.isActive()
+    with patch.object(QFileDialog,'getExistingDirectory',return_value=str(root)):
+        js("document.querySelector('[data-animation=folder] button').click()")
+        wait("motion.animation.effect==='folder' && !document.querySelector('.animation-controls [data-interval]').hidden")
+    js("document.querySelector('[data-animation=folder] .image-visibility').click()")
+    wait("motion.animation.effect==='off' && !!motion.animation.folder")
+    assert not window.pane_animation.isVisible() and window.pane_animation.movie is None
+    js("document.querySelector('[data-animation=image] .image-visibility').click()")
+    wait("motion.animation.effect==='image'")
+    window.reset_appearance()
+    wait("motion.animation.effect==='off' && !!motion.animation.image && paneTheme().theme==='main'")
+    js("document.querySelector('[data-animation=image] .image-visibility').click()")
+    wait("motion.animation.effect==='image'")
+    js("document.querySelector('[data-animation=image] .image-remove').click()")
+    js("document.querySelector('[data-animation=folder] .image-remove').click()")
+    wait("!motion.animation.image && !motion.animation.folder && motion.animation.effect==='off'")
+    assert (root/'background.gif').is_file() and not window.pane_animation.rotate.isActive()
+    theme('book')
+    wait("paneTheme().theme==='book' && document.documentElement.dataset.paneFrame==='none'")
     js("document.querySelector('.border-controls [data-show]').click()")
     wait("document.documentElement.dataset.paneFrame==='book'")
     # Replace a stock Book edge with a local file, hide it, and reset it.

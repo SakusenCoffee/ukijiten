@@ -36,6 +36,7 @@ from character_lookup import CharacterLookup, headword_markup, is_character
 from translation import Translator, detect_language, load_models, connect_codex, translate
 from image_editor import ImageEditDialog, export_edit, source_and_edit
 from image_panes import AvatarPane, PaneBackground
+from pane_animation import PaneAnimation, animation_settings
 from image_ocr import ImageOcr
 from manga_ocr import MangaOcr
 from manga_overlay import MangaOverlay
@@ -217,6 +218,7 @@ def load_settings():
         if avatar_is_second:
             splitter_ratio = 1 - splitter_ratio
     return {'avatar': data.get('avatar', str(DEFAULT_AVATAR)),
+            'animation': animation_settings(data.get('animation')),
             'background_image': data.get('background_image', ''),
             'background_folder': data.get('background_folder', ''),
             'background_crossfade': bool(data.get('background_crossfade', False)) and int(data.get('background_fade_ms',600)) > 0,
@@ -377,6 +379,20 @@ class Bridge(QObject):
         if self.owner.hover_popup is not None:
             self.owner.popup_ready = True
             self.owner.update_popup_content()
+
+    @Slot(int)
+    def preview_animation_opacity(self, value):
+        self.owner.pane_animation.preview_opacity = max(0, min(100, value))
+        self.owner.pane_animation.sync()
+
+    @Slot(str, str, result=str)
+    def animation_command(self, action, raw):
+        animation = self.owner.pane_animation
+        try:
+            animation.change(action, json.loads(raw))
+            return json.dumps({'state': animation.settings})
+        except (ValueError, OSError, TypeError) as error:
+            return json.dumps({'state': animation.settings, 'error': str(error)})
 
     @Slot(str, str, result=str)
     def theme_command(self, action, raw):
@@ -1112,6 +1128,7 @@ class Bridge(QObject):
         self.owner.panel_visible = visible
         if changed:
             self.owner.fade_dictionary_overlay(visible)
+            self.owner.pane_animation.panel_changed()
         self.owner.update_panel_input_mask(visible)
         self.owner.set_splitter_handle_visible(visible)
         self.owner.update_avatar_fade()
@@ -1266,7 +1283,7 @@ class FloatingDictionary(QWidget):
         self.web.setStyleSheet('QWebEngineView { background: transparent; }')
         self.bridge = Bridge(self)
         self.reset_style_shortcut = QShortcut(QKeySequence('Ctrl+Alt+0'), self)
-        self.reset_style_shortcut.activated.connect(lambda: self.bridge.theme_command('reset', '{}'))
+        self.reset_style_shortcut.activated.connect(self.reset_appearance)
         self.connect_web_page()
         self.renderer_released = False
         self.closed_view = {}
@@ -1302,6 +1319,7 @@ class FloatingDictionary(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.splitter)
+        self.pane_animation = PaneAnimation(self)
         self._input_mask_timer = QTimer(self)
         self._input_mask_timer.setSingleShot(True)
         self._input_mask_timer.timeout.connect(self.apply_panel_input_mask)
@@ -1419,9 +1437,19 @@ class FloatingDictionary(QWidget):
         if self.screen_ocr.settings['source'] == 'obs' and self.screen_ocr.settings['obs_source']:
             QTimer.singleShot(0, self.screen_ocr.probe_game)
 
+    def reset_appearance(self):
+        # An opaque custom image can cover the controls needed to remove it.
+        if self.settings['animation']['effect'] != 'off':
+            self.pane_animation.change('effect', 'off')
+            self.web.page().runJavaScript(
+                "updateLookupViews('setPaneAnimation'," + json.dumps(self.settings['animation']) + ")")
+        self.bridge.theme_command('reset', '{}')
+
     def update_resize_edges(self):
         if not hasattr(self, 'resize_edges'):
             return
+        if self.pane_animation.isVisible():
+            self.pane_animation.raise_()
         w, h, b = self.width(), self.height(), 7
         rects = [(0,b,b,h-2*b), (w-b,b,b,h-2*b), (b,0,w-2*b,b), (b,h-b,w-2*b,b),
                  (0,0,b,b), (w-b,0,b,b), (0,h-b,b,b), (w-b,h-b,b,b)]
@@ -1432,6 +1460,7 @@ class FloatingDictionary(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.pane_animation.sync()
         self.grip.move(self.width() - self.grip.width(), self.height() - self.grip.height())
         self.update_resize_edges()
         if getattr(self, 'dictionary_overlay', None):
@@ -1646,28 +1675,32 @@ class FloatingDictionary(QWidget):
             self.web.page().runJavaScript('applyDesktopSupport('+json.dumps(self.desktop_support.public())+')')
         self.apply_background_blur()
 
+    def pane_clip_path(self, widget):
+        from image_effects import corner_path
+        rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+        if widget is self.web:
+            left, top, right, bottom, scale, radius, mode = getattr(
+                self, 'panel_shape', (4, 7, 8, 12, 1, self.settings['dictionary_corner_radius'],
+                                      self.settings['dictionary_corner_mode']))
+            rect.adjust(round(left*scale), round(top*scale), -round(right*scale), -round(bottom*scale))
+            radius *= scale
+        else:
+            values = self.settings | self.avatar.css_values
+            radius, mode = values['avatar_corner_radius'], values['avatar_corner_mode']
+        return corner_path(rect, radius, mode)
+
     def apply_background_blur(self):
+        if hasattr(self, 'pane_animation') and self.settings['animation']['effect'] != 'off':
+            self.pane_animation.sync()
         if not KDE_BLUR or not self.windowHandle() or not self.desktop_support.blur:
             return
         region = QRegion()
         panes = ((self.web, self.settings['blur_px'] > 0 and self.panel_visible),
                  (self.avatar, self.settings['avatar_blur'] and self.settings.get('avatar_enabled',True) and not self.settings.get('avatar_hidden',False)))
-        from image_effects import corner_path
         for widget, enabled in panes:
             if not enabled or not widget.isVisible():
                 continue
-            rect = QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
-            if widget is self.web:
-                left, top, right, bottom, scale, radius, mode = getattr(
-                    self, 'panel_shape', (4, 7, 8, 12, 1, self.settings['dictionary_corner_radius'],
-                                          self.settings['dictionary_corner_mode']))
-                rect.adjust(round(left*scale), round(top*scale), -round(right*scale), -round(bottom*scale))
-                radius *= scale
-            else:
-                values = self.settings | self.avatar.css_values
-                radius, mode = values['avatar_corner_radius'], values['avatar_corner_mode']
-            if not rect.isEmpty():
-                region = region.united(QRegion(corner_path(rect, radius, mode).toFillPolygon().toPolygon()))
+            region = region.united(QRegion(self.pane_clip_path(widget).toFillPolygon().toPolygon()))
         KDE_BLUR(shiboken6.getCppPointer(self.windowHandle())[0], not region.isEmpty(),
                  shiboken6.getCppPointer(region)[0])
 
@@ -1678,6 +1711,8 @@ class FloatingDictionary(QWidget):
 
     def changeEvent(self, event):
         super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and hasattr(self, 'pane_animation'):
+            self.pane_animation.sync()
         if event.type() in (QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and getattr(self, 'page_loaded', False):
             self.update_resize_edges()
             if (self.isActiveWindow() and not QApplication.activePopupWidget() and not self.has_owned_popup()
@@ -1834,8 +1869,15 @@ class FloatingDictionary(QWidget):
             previous.deleteLater()
         self.connect_web_page()
 
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.pane_animation.sync()
+
     def showEvent(self, event):
         super().showEvent(event)
+        if self.windowHandle():
+            self.windowHandle().installEventFilter(self.pane_animation)
+        self.pane_animation.sync()
         self.renderer_idle.stop()
         if self.tray_media is not None:
             rotate_avatar, rotate_background = self.tray_media
@@ -2010,6 +2052,7 @@ class FloatingDictionary(QWidget):
         page_settings['avatar_top'] = self.settings['avatar_top']
         page_settings['avatar_right'] = self.settings['avatar_right']
         page_settings['split_orientation'] = self.settings['split_orientation']
+        page_settings['animation'] = self.settings['animation']
         markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
         scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
@@ -2017,6 +2060,7 @@ class FloatingDictionary(QWidget):
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
         scripts += '\n' + (ROOT / 'theme_editor.js').read_text()
         scripts += '\n' + (ROOT / 'font_presets.js').read_text()
+        scripts += '\n' + (ROOT / 'pane_animation.js').read_text()
         markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() + '</style>', 1)
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
@@ -3658,6 +3702,7 @@ class FloatingDictionary(QWidget):
         self.web.page().runJavaScript("document.querySelector('.panel').classList.add('dictionary-manager-open')")
         self.dictionary_manager_open = True
         self.panel_visible = True
+        self.pane_animation.panel_changed()
         self.dictionary_fade.stop()
         self.dictionary_opacity.setOpacity(1.0)
         self.web.page().runJavaScript("matchMedia('(prefers-reduced-motion: reduce)').matches", self.animate_dictionary_page)

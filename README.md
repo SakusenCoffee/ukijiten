@@ -120,8 +120,9 @@ Open **Stats settings** to set the day boundary and configure reading and study 
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
 - **Side pane** and **Main pane** control images, position and opacity. Under **Main pane → Border**, choose the visible edges and adjust widths and corners. Turn off **Match sides** to give each edge a different image.
+- **Main pane → Animation** adds falling snow, cherry blossoms, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
 - In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
-- **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS while keeping saved themes. See the [CSS guide](docs/appearance.md).
+- **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS and animation while keeping saved themes. See the [CSS guide](docs/appearance.md).
 
 ![Book theme with side-by-side English and Japanese definitions for 先生](docs/screenshots/book.png)
 
