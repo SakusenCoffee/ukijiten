@@ -301,7 +301,7 @@ class AvatarPane(QLabel):
             self.reveal_press = None
             if (self.owner.settings.get('avatar_reveal_click') == 'click'
                     and self.image_rect().contains(event.position().toPoint())):
-                self.reveal_dictionary()
+                self.toggle_dictionary()
         self.drag_offset = None
         super().mouseReleaseEvent(event)
 
@@ -309,14 +309,14 @@ class AvatarPane(QLabel):
         if (event.button() == Qt.MouseButton.LeftButton and self.owner.settings.get('avatar_reveal_click') == 'double'
                 and self.image_rect().contains(event.position().toPoint())):
             self.reveal_press = None
-            self.reveal_dictionary()
+            self.toggle_dictionary()
             event.accept()
             return
         super().mouseDoubleClickEvent(event)
 
-    def reveal_dictionary(self):
+    def toggle_dictionary(self):
         if self.owner.page_loaded:
-            self.owner.web.page().runJavaScript('showPanel()')
+            self.owner.web.page().runJavaScript('togglePanelFromAvatar()')
 
     def enterEvent(self, event):
         self.update_image_hover(event.position().toPoint())

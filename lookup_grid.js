@@ -117,7 +117,9 @@ function lookupPaneBridge(frame) {
     popup_settings: () => show('popup'),
     collapse_settings: () => show('collapse-defaults'),
     capture_game_history: identifier => frame.contentWindow.loadLookupView('capture-history', identifier),
-    panel_visible: visible => { if (visible && panel.classList.contains('faded')) showPanel(); },
+    panel_visible: visible => {
+      if (visible && !panelHiddenByAvatar && panel.classList.contains('faded')) showPanel();
+    },
     translation_cancel: () => app.translation_cancel_pane(String(id)),
     search: text => {
       const cell = lookupCells.get(id);
@@ -958,7 +960,10 @@ function renderPaneResults(id,markup,expectedQuery){
   fillLookupResults(cell.output,markup.replaceAll('id="dict-','id="'+prefix).replaceAll('href="#dict-','href="#'+prefix));
   animatePaneContent(cell.output);
   cell.output.scrollTop=0;
-  if(!cell.root.hidden){updateDictionaryNavToggle(cell.output);showPanel();}
+  if (!cell.root.hidden) {
+    updateDictionaryNavToggle(cell.output);
+    if (!panelHiddenByAvatar) showPanel();
+  }
 }
 function renderSecondaryResults(markup,expectedQuery){renderPaneResults(1,markup,expectedQuery);}
 window.addEventListener('resize',()=>{for(const cell of lookupCells.values())if(!cell.root.hidden)updateDictionaryNavToggle(cell.output);});

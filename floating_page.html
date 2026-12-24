@@ -212,7 +212,7 @@ function applyPreferences(values) {
     const input=document.querySelector('[data-setting="'+key+'"] input');if(input)input.checked=!!motion[key];
   }
   updatePaneFadeToggle();
-  if(!motion.auto_fade)showPanel();
+  if (!motion.auto_fade && !panelHiddenByAvatar) showPanel();
   if(!motion.background_crossfade)finishBackgroundFade();
 
   document.querySelectorAll('[data-folder-control]').forEach(control => { control.disabled = !(control.dataset.folderControl === 'background' ? motion.background_folder : motion.avatar_folder); });
@@ -714,6 +714,7 @@ function showSettings(values) {
 let app = lookupPaneFrame ? parent.lookupPaneBridge(lookupPaneFrame) : null;
 let timer = null;
 let fadeTimer = null;
+let panelHiddenByAvatar = false;
 let imageHovered = false;
 let panelHovered = false;
 let nativePanelHovered = false;
@@ -918,23 +919,24 @@ document.documentElement.style.setProperty('--blur-radius', (motion.desktop_supp
 document.documentElement.style.setProperty('--fade-in-duration', motion.fade_in_ms + 'ms');
 document.documentElement.style.setProperty('--fade-out-duration', motion.fade_out_ms + 'ms');
 if (motion.panel_opacity === 0) document.querySelector('.panel').classList.add('no-glass');
-function setPanelVisible(visible) {
+function setPanelVisible(visible, hiddenByAvatar = false) {
+  panelHiddenByAvatar = hiddenByAvatar;
   if (!visible) updateLookupViews('dismissTransientPopups');
   panel.classList.toggle('faded', !visible);
   panel.style.setProperty('opacity', visible ? '1' : '0', 'important');
   panel.style.setProperty('pointer-events', visible ? 'auto' : 'none', 'important');
   panel.style.setProperty('transition', 'opacity ' + (visible ? motion.fade_in_ms : motion.fade_out_ms) + 'ms ease', 'important');
-  if (app) app.panel_visible(visible);
+  if (app) app.panel_visible(visible, hiddenByAvatar);
 }
 function scheduleFade() {
   clearTimeout(fadeTimer);
-  if (motion.auto_fade && !imageHovered && !panelHovered && !nativePanelHovered && !fadePaused && !colorPreviewOpen && !windowActive && !ownedPopupOpen && !dictionaryTransferOpen()) {
+  if (motion.auto_fade && !panelHiddenByAvatar && !imageHovered && !panelHovered && !nativePanelHovered && !fadePaused && !colorPreviewOpen && !windowActive && !ownedPopupOpen && !dictionaryTransferOpen()) {
     fadeTimer = setTimeout(() => setPanelVisible(false), motion.fade_delay_ms);
   }
 }
 panel.addEventListener('pointerenter', () => {
   panelHovered = true;
-  showPanel();
+  if (!panelHiddenByAvatar) showPanel();
 });
 panel.addEventListener('pointerleave', () => {
   panelHovered = false;
@@ -943,6 +945,14 @@ panel.addEventListener('pointerleave', () => {
 function showPanel() {
   setPanelVisible(true);
   scheduleFade();
+}
+function togglePanelFromAvatar() {
+  if (panel.classList.contains('faded')) {
+    showPanel();
+  } else {
+    clearTimeout(fadeTimer);
+    setPanelVisible(false, true);
+  }
 }
 function dismissTransientPopups() {
   window.dispatchEvent(new Event('ukijiten-dismiss-menus'));
@@ -959,6 +969,7 @@ function setWindowActive(active, popupOpen = ownedPopupOpen) {
     return;
   }
   if(!active){updateLookupViews('dismissTransientPopups');hideNavbar();}
+  if (panelHiddenByAvatar) return;
   if (active) {
     if((motion.avatar_enabled!==false&&motion.avatar_reveal_hover)||!motion.auto_fade||!panel.classList.contains('faded'))showPanel();
     if (!document.getElementById('inline-settings') && !lookupCells.get(activeLookup)?.frame &&
@@ -970,7 +981,7 @@ function setWindowActive(active, popupOpen = ownedPopupOpen) {
 }
 function dictionaryHover(inside) {
   nativePanelHovered = inside;
-  if (inside) showPanel(); else scheduleFade();
+  if (inside && !panelHiddenByAvatar) showPanel(); else scheduleFade();
 }
 function avatarHover(inside) {
   imageHovered = inside && motion.avatar_reveal_hover;
@@ -1269,7 +1280,7 @@ function renderResults(markup, expectedQuery) {
   results.scrollTop = 0;
   requestAnimationFrame(()=>updateDictionaryNavToggle());
   updateBackToTop();
-  showPanel();
+  if (!panelHiddenByAvatar) showPanel();
 }
 
 applyEntryFonts(motion);

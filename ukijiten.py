@@ -1163,10 +1163,11 @@ class Bridge(QObject):
         if self.owner.windowHandle():
             self.owner.windowHandle().startSystemMove()
 
-    @Slot(bool)
-    def panel_visible(self, visible):
+    @Slot(bool, bool)
+    def panel_visible(self, visible, hidden_by_avatar):
         changed = self.owner.panel_visible != visible
         self.owner.panel_visible = visible
+        self.owner.panel_hidden_by_avatar = hidden_by_avatar
         if changed:
             self.owner.fade_dictionary_overlay(visible)
             self.owner.pane_animation.panel_changed()
@@ -1285,6 +1286,7 @@ class FloatingDictionary(QWidget):
         QTimer.singleShot(2500,self.refresh_desktop_support)
         self.keep_above_enabled = read_keep_above_rule() if self.desktop_support.kwin else bool(self.settings.get('keep_above',False))
         self.panel_visible = True
+        self.panel_hidden_by_avatar = False
         self.lookup_prompt = None
         self.lookup_prompt_requested = False
         self.manager = None
@@ -1648,7 +1650,7 @@ class FloatingDictionary(QWidget):
 
     def update_panel_input_mask(self, visible):
         self._input_mask_timer.stop()
-        if visible or not self.settings.get('auto_fade',True):
+        if visible or not (self.panel_hidden_by_avatar or self.settings.get('auto_fade', True)):
             if self._panel_input_masked:
                 if self.windowHandle():
                     self.windowHandle().setMask(QRegion())
@@ -1661,7 +1663,7 @@ class FloatingDictionary(QWidget):
             self.apply_panel_input_mask()
 
     def apply_panel_input_mask(self):
-        if self.panel_visible or not self.settings.get('auto_fade',True):
+        if self.panel_visible or not (self.panel_hidden_by_avatar or self.settings.get('auto_fade', True)):
             if self._panel_input_masked and self.windowHandle():self.windowHandle().setMask(QRegion());self._panel_input_masked=False
             return
         if not self.settings.get('avatar_enabled',True):
@@ -1750,7 +1752,7 @@ class FloatingDictionary(QWidget):
                  shiboken6.getCppPointer(region)[0])
 
     def update_avatar_fade(self):
-        hidden = self.settings['fade_avatar'] and not self.panel_visible
+        hidden = self.settings['fade_avatar'] and not self.panel_visible and not self.panel_hidden_by_avatar
         duration = self.settings['fade_out_ms'] if hidden else self.settings['fade_in_ms']
         self.avatar.fade_to(0.0 if hidden else 1.0, duration)
 
@@ -3403,7 +3405,8 @@ class FloatingDictionary(QWidget):
                     except ValueError:self.avatar_index=-1
                     self.avatar_timer.start(self.settings['avatar_seconds']*1000)
 
-        if key=='auto_fade' and not value:self.update_panel_input_mask(True)
+        if key == 'auto_fade' and not value and not self.panel_hidden_by_avatar:
+            self.update_panel_input_mask(True)
         if key=='avatar_enabled':
             if not value:
                 self.avatar_timer.stop()

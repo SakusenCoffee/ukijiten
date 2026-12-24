@@ -27,6 +27,7 @@ class Owner(QWidget):
         self.settings = {'avatar_background_opacity': 0, 'split_orientation': 'horizontal',
                          'avatar_vertical_position': 'bottom', 'avatar_right': True}
         self.panel_visible = False
+        self.panel_hidden_by_avatar = False
         self._panel_input_masked = False
         self.avatar = AvatarPane(self)
         self.avatar.setParent(self)

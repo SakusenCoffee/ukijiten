@@ -2428,6 +2428,19 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.settings['avatar_reveal_click']=='double' and not window.settings['avatar_reveal_hover'])
         assert floating.load_settings()['avatar_reveal_click']=='double'
         assert not js("avatarHover(true);imageHovered")
+        original_avatar = window.avatar.base_image_path
+        window.avatar.set_image(str(floating.DEFAULT_AVATAR))
+        point = window.avatar.image_rect().center()
+        assert window.avatar.image_rect().contains(point)
+        QTest.mouseClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
+        QTest.qWait(80)
+        assert window.panel_visible
+        QTest.mouseDClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
+        wait_until(lambda:window.panel_hidden_by_avatar and not window.panel_visible)
+        assert js("setWindowActive(false);setWindowActive(true);panel.classList.contains('faded')")
+        QTest.mouseDClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
+        wait_until(lambda:window.panel_visible and not window.panel_hidden_by_avatar)
+        window.avatar.set_image(original_avatar)
         marker = root/'navbar-command-ran'
         with patch.object(QInputDialog,'getMultiLineText',return_value=(f'printf ok > "{marker}"',True)):
             js(f"navbarDisabled.querySelector('[data-navbar-button={first}]').click();document.querySelector('.navbar-icon-actions [data-action=command]').click()")
