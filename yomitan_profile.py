@@ -7,10 +7,13 @@ options files work independently of this adapter.
 """
 from pathlib import Path
 import json
+import os
 from app_paths import config_path
 import struct
+import tempfile
 
 LIMIT = 16 * 1024 * 1024
+PENDING_IMPORT = 'yomitan-anki-import.json'
 
 
 def _number(data, offset):
@@ -141,6 +144,10 @@ def parse_profile(data):
     options = json.loads(data)
     if isinstance(options, str):
         options = json.loads(options)
+    # The browser's backup export wraps the stored options with version
+    # and environment metadata. LevelDB contains the options directly.
+    if isinstance(options, dict) and not options.get('profiles'):
+        options = options.get('options')
     if not isinstance(options, dict) or not options.get('profiles'):
         return None
     profile = options['profiles'][options.get('profileCurrent', 0)]
@@ -172,3 +179,74 @@ def term_formats(profile):
             formats.append({'name': item.get('name') or item['model'], 'deck': item['deck'],
                             'model': item['model'], 'fields': fields, 'tags': ' '.join(anki.get('tags') or [])})
     return formats
+
+
+def imported_settings(profile):
+    """Only transfer note mappings and sentence rules, never keys, servers or custom templates."""
+    anki = profile['anki']
+    formats = []
+    for item in anki.get('cardFormats') or [anki.get('terms')]:
+        if not item or item.get('type', 'term') != 'term' or not item.get('fields'):
+            continue
+        if not all(isinstance(item.get(key), str) and item[key] for key in ('deck', 'model')):
+            continue
+        fields = {}
+        for key, value in item['fields'].items():
+            field = value if isinstance(value, dict) else {'value': value}
+            mode = field.get('overwriteMode')
+            if mode not in ('coalesce', 'coalesce-new', 'skip', 'append', 'prepend', 'overwrite'):
+                mode = 'coalesce'
+            fields[key] = {'value': str(field.get('value', '')), 'overwriteMode': mode}
+        icon = item.get('icon')
+        if icon not in ('big-circle', 'small-circle', 'big-square', 'big-diamond'):
+            icon = 'big-circle'
+        formats.append(dict(name=str(item.get('name') or 'Expression'), type='term', icon=icon,
+                            deck=item['deck'], model=item['model'], fields=fields))
+    if not formats:
+        raise ValueError('No configured term card formats found.')
+    settings = {'anki': {'cardFormats': formats}}
+    for key in ('enable', 'checkForDuplicates', 'duplicateScopeCheckAllModels', 'suspendNewCards'):
+        if isinstance(anki.get(key), bool):
+            settings['anki'][key] = anki[key]
+    if anki.get('duplicateScope') in ('deck', 'collection'):
+        settings['anki']['duplicateScope'] = anki['duplicateScope']
+    if isinstance(anki.get('tags'), list):
+        settings['anki']['tags'] = [tag for tag in anki['tags'] if isinstance(tag, str)]
+    rules = profile.get('sentenceParsing') or {}
+    if isinstance(rules.get('terminationCharacters'), list):
+        chars = []
+        for item in rules['terminationCharacters']:
+            if not isinstance(item, dict) or not isinstance(item.get('character1'), str):
+                continue
+            end = item.get('character2')
+            chars.append(dict(character1=item['character1'], character2=end if isinstance(end, str) else None,
+                              enabled=bool(item.get('enabled', True)),
+                              includeCharacterAtStart=bool(item.get('includeCharacterAtStart')),
+                              includeCharacterAtEnd=bool(item.get('includeCharacterAtEnd', True))))
+        mode = rules.get('terminationCharacterMode')
+        if mode in ('custom', 'custom-no-newlines', 'newlines', 'none'):
+            settings['sentenceParsing'] = dict(terminationCharacters=chars, terminationCharacterMode=mode)
+            if type(rules.get('scanExtent')) is int and rules['scanExtent'] >= 0:
+                settings['sentenceParsing']['scanExtent'] = rules['scanExtent']
+    return settings
+
+
+def queue_import(directory, settings):
+    """Hand a one-time update to the helper that owns the extension store."""
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', dir=directory, delete=False, encoding='utf8') as stream:
+        json.dump(settings, stream, ensure_ascii=False)
+    os.replace(stream.name, directory / PENDING_IMPORT)
+
+
+def with_pending_import(directory, profile):
+    """Keep the dictionary's fields usable even before the first OCR session."""
+    try:
+        pending = json.loads((directory / PENDING_IMPORT).read_text(encoding='utf8'))
+        settings = imported_settings(pending)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return profile
+    result = dict(profile or {})
+    for key, values in settings.items():
+        result[key] = {**(result.get(key) or {}), **values}
+    return result

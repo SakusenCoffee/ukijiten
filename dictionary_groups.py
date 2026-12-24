@@ -20,20 +20,21 @@ def dictionary_snapshot(dictionaries, preferences):
 
 
 def ordered_members(order, available):
+    """Keep the user's order together, underneath any newly installed sources."""
     present = set(available)
     ranked = set(order)
-    return [path for path in order if path in present] + [path for path in available if path not in ranked]
+    return [path for path in available if path not in ranked] + [path for path in order if path in present]
 
 
 def resolve_group(saved, current):
     """Merge a saved preset with the installed catalog without changing global settings."""
-    enabled = dict(current['catalog']) | dict(saved['catalog'])
-    order = ordered_members([row[0] for row in saved['catalog']], [row[0] for row in current['catalog']])
-    resolved = {'catalog': [[path, enabled[path]] for path in order]}
+    enabled = dict(saved['catalog'])
+    order = ordered_members(enabled, [row[0] for row in current['catalog']])
+    resolved = {'catalog': [[path, enabled.get(path, False)] for path in order]}
     for kind in METADATA_KINDS:
         previous, live = saved[kind], current[kind]
         paths = ordered_members(previous['order'], live['order'])
-        selected = set(previous['paths']) | (set(live['paths']) - set(previous['order']))
+        selected = set(previous['paths'])
         resolved[kind] = {'order': paths, 'paths': [path for path in paths if path in selected]}
     return resolved
 
@@ -59,8 +60,9 @@ class DictionaryGroups:
     def summary(self, current):
         data = self.load()
         selected = data['selected']
+        saved = data['groups'].get(selected)
         return {'selected': selected, 'names': list(data['groups']),
-                'changed': bool(selected and data['groups'].get(selected) != current)}
+                'changed': bool(saved and resolve_group(saved, current) != current)}
 
     def save(self, name, current, overwrite=False):
         data = self.load()

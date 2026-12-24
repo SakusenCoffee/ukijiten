@@ -13,24 +13,22 @@ function updateLookupPresets(state) {
 
 function syncLookupPreset(cell) {
   if (!lookupPresets) return;
-  const {names, selected, changed, empty, emptyGroups} = lookupPresets;
-  const preset = motion.lookup_pane_groups?.[cell.id] || '';
+  const {names, selected, empty, emptyGroups} = lookupPresets;
+  const preset = motion.lookup_split && motion.lookup_pane_groups?.[cell.id] || '';
   cell.root.classList.toggle('no-dictionaries', preset ? emptyGroups.includes(preset) : empty);
   const control = cell.preset;
-  control.hidden = !names.length;
+  control.hidden = !motion.lookup_split || !names.length;
   if (control.hidden) return;
   const select = control.querySelector('select');
-  const current = changed ? selected + ' (modified)' : selected || 'Current setup';
-  const name = preset || current;
+  const name = preset || selected || 'Current setup';
   control.querySelector('span').textContent = name;
   control.title = 'Dictionary preset · ' + name;
-  const follow = selected ? 'Follow settings · ' + current : 'Follow settings';
-  const signature = JSON.stringify([follow, ...names]);
+  const signature = JSON.stringify(names);
   if (control.optionsKey !== signature) {
     control.optionsKey = signature;
-    select.replaceChildren(new Option(follow, ''), ...names.map(value => new Option(value, value)));
+    select.replaceChildren(new Option('Follow settings', ''), ...names.map(value => new Option(value, value)));
   }
-  select.value = preset;
+  if (select.value !== preset) select.value = preset;
 }
 
 function createLookupPreset(cell) {
@@ -46,7 +44,6 @@ function createLookupPreset(cell) {
     app.preference('lookup_pane_groups', JSON.stringify(motion.lookup_pane_groups));
     cell.input.focus({preventScroll:true});
   };
-  cell.search.querySelector('.search-icon').after(control);
   cell.preset = control;
   syncLookupPreset(cell);
 }
@@ -411,6 +408,7 @@ function saveLookupGrid(grid, {moveSearches=false,restoreMovedSearches=false}={}
   if(deduplicateLookupViews(grid))saveLookupSlots();
   motion.lookup_grid = grid;
   const activeIds = new Set(grid.flat());
+  if (grid.length===1 && grid[0].length===1) activeIds.clear();
   for (const id of Object.keys(motion.lookup_pane_groups || {})) {
     if (!activeIds.has(Number(id))) delete motion.lookup_pane_groups[id];
   }
@@ -669,7 +667,7 @@ function registerLookupCell(id,root){
   close.setAttribute('aria-label', close.title);
   close.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/></svg>';
   close.onclick = () => closeLookupPane(cell);
-  actions.append(...createLookupViewPicker(cell),cell.handle,close);root.append(actions);
+  actions.append(cell.preset,...createLookupViewPicker(cell),cell.handle,close);root.append(actions);
   const top=id===0?document.getElementById('back-to-top'):document.createElement('button');
   top.removeAttribute('style');top.type='button';top.className='lookup-back-to-top';top.title='Back to top';top.setAttribute('aria-label','Back to top');top.textContent='↑';top.hidden=true;root.append(top);cell.top=top;
   if(id!==0){
@@ -760,6 +758,7 @@ function applyLookupGrid(){
     if(cell){
       cell.position=`${row+1}x${column+1}`;
       root.dataset.position=cell.position;
+      syncLookupPreset(cell);
       root.hidden=false;
       root.style.flex='';
     } else root.className='lookup-empty-slot';
@@ -909,8 +908,7 @@ function closeExtraLookups(){
   for(const cell of lookupCells.values())if(!cell.root.hidden)rememberLookupSlot(cell);
   saveLookupSlots();
   const firstView=motion.lookup_slot_views['1x1'];
-  const firstPreset=motion.lookup_pane_groups?.[motion.lookup_grid[0][0]];
-  motion.lookup_pane_groups=firstPreset ? {0:firstPreset} : {};
+  motion.lookup_pane_groups={};
   if(firstView)motion.lookup_pane_views[0]=firstView;
   else delete motion.lookup_pane_views[0];
   secondaryQuery.value='';

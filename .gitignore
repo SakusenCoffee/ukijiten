@@ -30,6 +30,7 @@ screen-ocr*.json
 screen-ocr-portal-token
 themes.json
 word-audio.json
+yomitan-anki-import.json
 /assets/avatar*.png
 /audio-index/
 /capture-covers/

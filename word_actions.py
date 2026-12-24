@@ -9,7 +9,7 @@ from threading import Lock
 from PySide6.QtCore import QObject, Signal, Slot
 
 import word_audio as audio
-from yomitan_profile import overlay_profile
+from yomitan_profile import overlay_profile, with_pending_import
 
 
 class WordActions(QObject):
@@ -47,7 +47,9 @@ class WordActions(QObject):
         if action == 'add':
             context = payload.get('context')
             if isinstance(context, str) and context in self.owner.screen_ocr.overlay_contexts:
-                payload['sentence'] = self.owner.screen_ocr.overlay_contexts[context][1]
+                selected = self.owner.screen_ocr.overlay_contexts[context]
+                payload['sentence'], payload['sentence_offset'] = selected.sentence(
+                    str(payload.get('term') or ''), str(payload.get('reading') or ''))
             else:
                 payload.pop('context', None)
         config = dict(self.owner.source_settings.values['anki'])
@@ -63,7 +65,8 @@ class WordActions(QObject):
     def execute(self, action, payload, config, recent, database):
         if action == 'index':
             return {'message': audio.index_directory(self.cache, payload['path'])}
-        values, formats, anki = audio.resolved_settings(self.directory, config, overlay_profile())
+        profile = with_pending_import(self.directory, overlay_profile())
+        values, formats, anki = audio.resolved_settings(self.directory, config, profile)
         if action == 'settings':
             return {'values': values, 'formats': formats}
         if action == 'choices':

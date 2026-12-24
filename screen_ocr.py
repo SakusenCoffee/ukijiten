@@ -25,6 +25,8 @@ from screen_ocr_engine import OCR_DEFAULTS, OCR_MODELS, OCR_SCRIPTS
 from vision_ocr import PROVIDERS as VISION_PROVIDERS
 from screen_ocr_gamepad import OverlayGamepad
 from study_day import study_date
+from mining_sentence import MiningContext, sentence_stops
+from yomitan_profile import PENDING_IMPORT, overlay_profile, with_pending_import
 
 
 ROOT = Path(__file__).resolve().parent
@@ -1110,6 +1112,11 @@ class ScreenOcr(QObject):
         if self.overlay_stopping:
             return
         if socket_available(self.socket_path):
+            if (self.overlay_tool and self.overlay_attempts < 20 and self.overlay_process.processId()
+                    and (self.config.parent / PENDING_IMPORT).exists()):
+                # Open options after the newly imported settings are available.
+                self.overlay_attempts += 1
+                return
             if self.overlay_tool:
                 self.overlay_tool = False
                 with socket.socket(socket.AF_UNIX) as client:
@@ -1155,6 +1162,13 @@ class ScreenOcr(QObject):
         return Path(os.environ.get("UKIJITEN_GSM_APPDIR") or (
             bundled if (bundled / 'gamesentenceminer').is_file() else Path.home() / "gsm-controller-capture/AppDir"))
 
+    def yomitan_resources(self):
+        if self.local_overlay:
+            return None
+        root = self.overlay_appdir() / 'resources/GSM_Overlay'
+        return next((folder for folder in root.glob('gsm_overlay-linux-*/resources')
+                     if (folder / 'app.asar').is_file() and (folder / 'yomitan/manifest.json').is_file()), None)
+
     def launch_overlay(self):
         appdir = self.overlay_appdir()
         executable = appdir / "gamesentenceminer"
@@ -1168,6 +1182,13 @@ class ScreenOcr(QObject):
         environment.insert("GSM_OVERLAY_CHILD", "1")
         environment.insert("UKIJITEN_OVERLAY_HELPER", "1")
         environment.insert("UKIJITEN_GAMEPAD_JS", str(ROOT / 'overlay_gamepad.js'))
+        resources = self.yomitan_resources()
+        if resources:
+            environment.insert("GSM_OVERLAY_RESOURCES_PATH", str(ROOT / 'overlay_host'))
+            environment.insert("UKIJITEN_OVERLAY_RESOURCES", str(resources))
+            environment.insert("UKIJITEN_YOMITAN_IMPORT", str(self.config.parent / PENDING_IMPORT))
+            profile = with_pending_import(self.config.parent, overlay_profile())
+            environment.insert("UKIJITEN_SENTENCE_STOPS", sentence_stops(profile))
         icon = self.config.with_name('ukijiten-overlay.png')
         if application_icon().pixmap(64, 64).save(str(icon)):
             environment.insert('UKIJITEN_OVERLAY_ICON', str(icon))
@@ -1222,6 +1243,13 @@ class ScreenOcr(QObject):
             if not opened and self.passthrough_disabled and self.overlay_started and not self.local_overlay:
                 self.overlay_socket.write(packet({"type": "overlay_clear"}))
 
+    def remember_context(self, source, text, offset=-1):
+        context = uuid4().hex
+        self.overlay_contexts[context] = MiningContext(source, text, offset)
+        if len(self.overlay_contexts) > 128:
+            self.overlay_contexts.popitem(last=False)
+        return context
+
     def publish_overlay_result(self):
         if self.passthrough_disabled:
             return
@@ -1232,10 +1260,7 @@ class ScreenOcr(QObject):
             scope = json.dumps([self.settings["source"], source, self.game_source, scan_area,
                                 None if source else self.settings["monitor"]])
             self.gamepad.set_geometry(scope, region)
-            context = uuid4().hex
-            self.overlay_contexts[context] = (self.game_source, self.recognized)
-            if len(self.overlay_contexts) > 128:
-                self.overlay_contexts.popitem(last=False)
+            context = self.remember_context(self.game_source, self.recognized)
             if self.local_overlay:
                 self.local_overlay.update(self.display, self.latest_result.get("data", []), context)
             else:
@@ -1259,10 +1284,9 @@ class ScreenOcr(QObject):
         term = term.strip()[:300]
         if not term:
             return
-        source, text = context
         reading = str(event.get("reading") or "").strip()[:300]
-        sentence = next((line for line in text.splitlines() if term in line or (reading and reading in line)), text)
-        self.word_mined.emit(note, source, term, reading, sentence[:1500])
+        sentence, _ = context.sentence(term, reading)
+        self.word_mined.emit(note, context.source, term, reading, sentence[:1500])
 
     def overlay_disconnected(self):
         self.gamepad.set_session(False)

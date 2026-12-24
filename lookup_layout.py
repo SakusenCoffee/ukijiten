@@ -84,7 +84,7 @@ def slot_queries(value):
 
 
 def pane_groups(value, grid):
-    if not isinstance(value, dict):
+    if not isinstance(value, dict) or (len(grid) == 1 and len(grid[0]) == 1):
         return {}
     active = {str(pid) for row in grid for pid in row if pid is not None and pid >= 0}
     return {key: name for key, name in value.items()

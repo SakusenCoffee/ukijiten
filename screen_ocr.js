@@ -122,7 +122,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   const controls = document.createElement('section');
   controls.className = 'stats-surface capture-controls';
   controls.innerHTML = `
-    <header class="capture-section-header"><h3 class="capture-section-title">Game window</h3></header>
+    <header class="capture-section-header"></header>
     <div id="capture-game-window-section"></div>
     <section class="capture-ocr-settings">
       <header class="capture-section-header"><h3 class="capture-section-title">OCR</h3></header>
@@ -158,19 +158,18 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
     group.append(row);
     return row;
   }
-  const sourceRow = document.createElement('label');
+  const sourceRow = document.createElement('div');
+  sourceRow.className = 'capture-actions capture-area-actions';
+  const sourceLabel = document.createElement('label');
   const source = document.createElement('select');
   source.id = 'capture-source';
   source.add(new Option(state.native_source_label, 'screen'));
   source.add(new Option('OBS', 'obs'));
   source.value = state.settings.source;
   source.onchange = () => save({source: source.value});
-  sourceRow.append(document.createTextNode('Capture source'), source);
+  sourceLabel.append('Capture source', source);
+  sourceRow.append(sourceLabel);
   sourceFields.append(sourceRow);
-  field('obs_port', 'OBS WebSocket port', 'number', {min: 1, max: 65535, required: true}, sourceFields)
-    .classList.add('capture-obs-field');
-  field('obs_password', 'OBS WebSocket password', 'password', {autocomplete: 'off'}, sourceFields)
-    .classList.add('capture-obs-field');
   const obsSourceRow = document.createElement('label');
   obsSourceRow.className = 'capture-obs-field';
   const obsSource = document.createElement('select');
@@ -190,6 +189,11 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
     row.id = 'capture-monitor-row';
     sourceFields.append(row);
   }
+  const connection = document.createElement('div');
+  connection.className = 'capture-obs-field capture-obs-connection';
+  field('obs_port', 'WebSocket port', 'number', {min: 1, max: 65535, required: true}, connection);
+  field('obs_password', '', 'password', {autocomplete: 'off', ariaLabel: 'OBS WebSocket password'}, connection);
+  sourceFields.append(connection);
   field('automatic', 'Auto', 'checkbox', {}, ocrSettings.firstElementChild).className = 'capture-auto-setting';
   field('ocr_model', 'Model', 'select', state.ocr_models);
   field('ocr_two_pass', 'Two-pass OCR', 'checkbox');
@@ -340,15 +344,16 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
     container.append(item);
     return item;
   }
-  const actions = document.createElement('div');
-  actions.className = 'capture-actions capture-area-actions';
-  button(actions, 'capture-preview-button', 'Draw area…', () => app.screen_ocr_action('preview'));
-  button(actions, 'capture-reset-area', 'Use full monitor', () => {
+  const areaButtons = document.createElement('div');
+  areaButtons.className = 'capture-actions';
+  sourceRow.append(areaButtons);
+  button(areaButtons, 'capture-preview-button', 'Draw area…', () => app.screen_ocr_action('preview'));
+  button(areaButtons, 'capture-reset-area', 'Use full monitor', () => {
     save({[captureAreaKeys(screenOcrState).region]: [0, 0, 1, 1]});
     app.screen_ocr_action('region_saved');
   });
-  button(actions, 'capture-pick-window', 'Pick window…', () => app.screen_ocr_action('pick_scan_window'));
-  button(actions, 'capture-reselect', 'Change shared screen…', () => app.screen_ocr_action('reselect_source'));
+  button(sourceRow, 'capture-pick-window', 'Pick window…', () => app.screen_ocr_action('pick_scan_window'));
+  button(sourceRow, 'capture-reselect', 'Change shared screen…', () => app.screen_ocr_action('reselect_source'));
   const previewHost = document.createElement('div');
   previewHost.id = 'capture-preview-host';
 
@@ -375,7 +380,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   status.id = 'capture-status';
   status.setAttribute('role', 'status');
   controls.firstElementChild.append(scanning);
-  controls.querySelector('#capture-game-window-section').append(actions, overlayRow, status, previewHost, sourceFields);
+  controls.querySelector('#capture-game-window-section').append(overlayRow, status, previewHost, sourceFields);
   const sidebar = document.createElement('div');
   sidebar.className = 'capture-sidebar';
   sidebar.append(reading, captureGameCard(id => select('games', id)));
@@ -852,10 +857,12 @@ function updateScreenOcr(state) {
     (catalogState.loading ? 'Loading models…' : catalogState.names && !names.length ? 'No models found.' :
     'The local server receives each scan image. Choose a vision model that returns text coordinates.');
   for (const row of document.querySelectorAll('.capture-two-pass-field')) row.hidden = !state.settings.ocr_two_pass;
-  document.getElementById('capture-source').disabled = !idle;
+  const source = document.getElementById('capture-source');
+  if (source.value !== settings.source) source.value = settings.source;
+  source.disabled = !idle;
   for (const row of document.querySelectorAll('.capture-obs-field')) {
     row.hidden = !obs;
-    row.lastElementChild.disabled = !idle;
+    for (const input of row.querySelectorAll('select, input')) input.disabled = !idle;
   }
   const obsSource = document.getElementById('capture-obs-source');
   const selectedSource = state.settings.obs_source || '';
@@ -864,11 +871,20 @@ function updateScreenOcr(state) {
   const catalog = JSON.stringify([autoLabel, sourceNames]);
   if (obsSource.dataset.catalog !== catalog) {
     obsSource.dataset.catalog = catalog;
-    obsSource.replaceChildren(new Option(autoLabel, ''), ...sourceNames.map(name => new Option(name, name)));
+    // Refreshing OBS on focus must leave existing options (including the
+    // keyboard or mouse target in an open picker) in place.
+    const options = new Map([...obsSource.options].map(option => [option.value, option]));
+    for (const [index, name] of ['', ...sourceNames].entries()) {
+      const option = options.get(name) || new Option(name, name);
+      if (!name && option.text !== autoLabel) option.text = autoLabel;
+      if (obsSource.options[index] !== option) obsSource.insertBefore(option, obsSource.options[index] || null);
+      options.delete(name);
+    }
+    for (const option of options.values()) option.remove();
   }
-  obsSource.value = selectedSource;
+  if (obsSource.value !== selectedSource) obsSource.value = selectedSource;
   const password = document.querySelector('.capture-obs-field input[type=password]');
-  password.placeholder = state.obs_password_saved ? 'Saved' : '';
+  password.placeholder = state.obs_password_saved ? 'Saved' : 'Password';
   const available = !captureLocks.manga && (idle || shared) && !state.selecting && !state.paused && !state.popup_open && !state.picking_window;
   const pick = document.getElementById('capture-pick-window');
   pick.hidden = obs || !state.can_pick_window || state.shared_region;

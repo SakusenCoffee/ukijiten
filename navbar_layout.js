@@ -431,28 +431,30 @@ function renderNavbarItem(id, side) {
 
 // Store button centres in toolbar coordinates. The packed widths are a lower
 // bound, never a saved layout. Growing the window restores the exact anchors.
-function placeNavbarItems() {
-  if (lookupPaneFrame || !navbar.classList.contains('navbar-positioned')) return;
+function navbarSlots(bar, expanded = false) {
   const positions = motion.navbar_layout.positions || {};
-  const bar = navbar.getBoundingClientRect();
-  if (!bar.width) return;
-  const spacing = parseFloat(getComputedStyle(navbar).columnGap) || 0;
-  const entries = navbarPositions.flatMap(side => [...navbarGroups[side].children].map(node => ({node,side})));
-  const items = [];
   const style = getComputedStyle(navbar);
+  const spacing = parseFloat(style.columnGap) || 0;
+  const entries = navbarPositions.flatMap(side => {
+    const nodes = expanded ? motion.navbar_layout[side].map(id => document.getElementById(id)) : [...navbarGroups[side].children];
+    return nodes.map(node => ({node,side}));
+  });
+  const items = [];
   let x = parseFloat(style.paddingLeft);
   for (const {node,side} of entries) {
+    if (!node) continue;
     const box = node.getBoundingClientRect();
     if (!box.width) continue;
     const css = getComputedStyle(node);
-    const offset = parseFloat(node.style.getPropertyValue('--navbar-shift')) || 0;
+    const offset = parseFloat(css.translate) || 0;
     const left = box.left + navbar.scrollLeft - bar.left - offset;
     x += parseFloat(css.marginLeft);
     const id = node.dataset.navbarButton;
-    items.push({node,side,id,x,left,center:x + box.width / 2});
+    items.push({node,side,id,x,left,width:box.width,center:x + box.width / 2});
     x += box.width + parseFloat(css.marginRight) + spacing;
   }
-  const slack = Math.max(0,bar.width - x + spacing - parseFloat(style.paddingRight));
+  const width = x - spacing + parseFloat(style.paddingRight);
+  const slack = Math.max(0,bar.width - width);
   let pivot = 0;
   const priority = Object.keys(positions);
   for (const [i,item] of items.entries()) {
@@ -473,10 +475,19 @@ function placeNavbarItems() {
   // Move neighbours just enough to fit. The last dragged item takes priority.
   for (let i=pivot-1;i>=0;i--) items[i].extra = Math.min(items[i].extra,items[i+1].extra);
   for (let i=pivot+1;i<items.length;i++) items[i].extra = Math.max(items[i].extra,items[i-1].extra);
+  return {items, width:Math.max(bar.width,width)};
+}
+
+function placeNavbarItems() {
+  if (lookupPaneFrame || !navbar.classList.contains('navbar-positioned')) return;
+  const bar = navbar.getBoundingClientRect();
+  if (!bar.width) return;
+  const {items} = navbarSlots(bar);
   for (const item of items) {
     item.node.style.setProperty('--navbar-shift',(item.x+item.extra-item.left).toFixed(2)+'px');
   }
   paintNavbarColors();
+  positionNavbarTools();
 }
 
 const navbarPositionObserver = new ResizeObserver(placeNavbarItems);
@@ -512,6 +523,7 @@ function packNavbarMenus(layout) {
 }
 
 function renderNavbarLayout() {
+  if (tools.matches(':popover-open')) closeNavbarTools();
   const layout = motion.navbar_layout;
   navbarPositionObserver.disconnect();
   const free = navbarEditing || !!Object.keys(layout.positions || {}).length || !!layout.palette?.bands.length || !!layout.palette?.blends.length;
@@ -521,6 +533,8 @@ function renderNavbarLayout() {
     const visible = [];
     for (const id of layout[side]) {
       const item = renderNavbarItem(id, side);
+      navbarPushAnimations.get(item)?.cancel();
+      item.style.removeProperty('--navbar-push');
       item.style.removeProperty('--navbar-shift');
       const owner = layout.menu_owners?.[id];
       if (owner) item.dataset.menuOwner = owner;
@@ -638,13 +652,6 @@ function highlightNavbarCheck() {
 function updateNavbarLayout(layout) {
   motion.navbar_layout = layout;
   if (!lookupPaneFrame) {
-    if (tools.matches(':popover-open')) {
-      navbarToolsAnimation?.cancel();
-      navbarToolsAnimation = null;
-      navbarToolsClosing = false;
-      tools.hidePopover();
-      tools.style.removeProperty('opacity');
-    }
     renderNavbarLayout();
   }
 }
@@ -875,12 +882,16 @@ document.addEventListener('pointerup', event => {
   }
   const bar = navbar.getBoundingClientRect();
   const targetId = item?.dataset.navbarButton;
-  const intoMenu = side !== 'disabled' && targetId && !navbarMenuDirection(drag.id) &&
-    !isNavbarDivider(drag.id) && navbarMenuDirection(targetId);
+  const canJoin = side !== 'disabled' && targetId && !navbarMenuDirection(drag.id) && !isNavbarDivider(drag.id);
+  const owner = canJoin ? (navbarMenuDirection(targetId) ? targetId : item.dataset.menuOwner) : '';
   let fraction = (event.clientX - bar.left + navbar.scrollLeft) / bar.width;
-  if (intoMenu) {
-    const ids = motion.navbar_layout[side].filter(id=>id!==drag.id);
-    before = navbarMenuDirection(targetId)==='right' ? ids[ids.indexOf(targetId)+1] || '' : targetId;
+  if (owner) {
+    // A marked member keeps the pointer's before/after insertion point.
+    // Only a drop on the trigger itself goes next to the trigger.
+    if (owner === targetId) {
+      const ids = motion.navbar_layout[side].filter(id=>id!==drag.id);
+      before = navbarMenuDirection(owner)==='right' ? ids[ids.indexOf(owner)+1] || '' : owner;
+    }
     fraction = null;
   } else if (side !== 'disabled') {
     const neighbors = [...lane.children].filter(node => node.dataset.navbarButton !== drag.id);
@@ -896,7 +907,7 @@ document.addEventListener('pointerup', event => {
     else if (near) fraction = null;
     else fraction = snapNavbarColorDrop(event.clientX) ?? fraction;
   }
-  moveNavbarItem(drag.id, side, before, false, drag.source, fraction, intoMenu ? targetId : '');
+  moveNavbarItem(drag.id, side, before, false, drag.source, fraction, owner);
 });
 
 document.addEventListener('pointercancel', event => {

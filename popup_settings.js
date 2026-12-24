@@ -175,7 +175,7 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
     const group=makeSettingsSection(label,'metadata-'+prefix+capability);
     group.className='metadata-selector';group.dataset.kind=capability;
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
-    const candidates=dictionaries.filter(dictionary=>dictionary[capability]).sort((a,b)=>(rank.get(a.path)??rank.size)-(rank.get(b.path)??rank.size));
+    const candidates=dictionaries.filter(dictionary=>dictionary[capability]).sort((a,b)=>(rank.get(a.path)??-1)-(rank.get(b.path)??-1));
     if (prefix === 'main_') dictionaryBulkActions(group, capability, candidates.length, enabled => {
       const inputs = [...list.querySelectorAll('input[data-metadata-key]')];
       inputs.forEach(input => input.checked = enabled);
@@ -189,7 +189,10 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
       const label=document.createElement('label');label.className='popup-dictionary-label';
       const name=document.createElement('span');name.textContent=dictionary.title;
       const input=document.createElement('input');input.type='checkbox';input.checked=(values[key]||[]).includes(dictionary.path);input.dataset.metadataKey=key;input.dataset.path=dictionary.path;
-      input.onchange=()=>{const selected=new Set(values[key]||[]);if(input.checked)selected.add(dictionary.path);else selected.delete(dictionary.path);values[key]=[...selected];save(key,values[key]);};
+      input.onchange=()=>{
+        values[key] = [...list.querySelectorAll('input[data-metadata-key]:checked')].map(item=>item.dataset.path);
+        save(key,values[key]);
+      };
       label.append(name,input);row.append(label);
       const moves=document.createElement('div');moves.className='popup-order-buttons';
       appendDictionaryMoves(moves,list,row,dictionary.title,persist);
@@ -377,7 +380,8 @@ function showPopupSettings(values, dictionaries) {
   const order=new Map((values.dictionary_order||[]).map((path,index)=>[path,index]));
   dictionaries.sort((a,b)=>(order.get(a.path)??order.size)-(order.get(b.path)??order.size));
   const toggles=[];
-  const persistOrder=()=>save('dictionary_order',[...list.children].map(row=>row.dataset.path));
+  const persistOrder=()=>save('dictionary_order',[...list.children].map(row=>row.dataset.path)
+    .concat(dictionaries.filter(item=>!isWordDictionary(item)).map(item=>item.path)));
   let dragging=null;
   for(const dictionary of dictionaries.filter(isWordDictionary)){
     const row=document.createElement('div');row.className='settings-row popup-dictionary-row';row.dataset.path=dictionary.path;row.draggable=true;

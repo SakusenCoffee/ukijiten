@@ -1,6 +1,8 @@
 # Dictionary downloads
 
-Open **Dictionaries → Download dictionaries…**. Choose the language of the words you want to search, then choose the language of their definitions. For a Japanese monolingual dictionary choose **Japanese** in both menus. The available pairs depend on the current releases. A short translation list generally has less detail than a full Wiktionary dictionary.
+Open **Dictionaries → Download**. Choose the word language and the language of the definitions. For a Japanese monolingual dictionary choose **日本語 (Japanese)** in both menus. Available pairs depend on the current releases. A short translation list generally has less detail than a full Wiktionary dictionary.
+
+For Chinese words with English definitions, choose **中文 (Chinese)** and **English**, then install the full **Wiktionary** dictionary. **官话 (Mandarin Chinese)** is a separate, smaller collection. Enable the new dictionary in **Dictionaries** and overwrite any saved preset that should use it.
 
 Ukijiten checks the release catalogs when you open the dialog and when you click **Refresh**. Open it regularly and choose **Update** for the dictionaries you use. Updates replace the same catalog archive and preserve its order and enabled state. A separate ZIP you imported yourself remains independent. Choose one JMdict edition to avoid repeated entries. If you also use JMnedict, choose the edition without proper names.
 

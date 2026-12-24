@@ -151,6 +151,47 @@
     colorControl('save').click();
     navbarEditCancel.click();
     verify(before===JSON.stringify(layout()),'applied colors retained on layout cancel');
+
+    // Exercise the live toolbar, including the custom-icon trigger, without
+    // saving these two small test arrangements to the user's layout.
+    const original = layout();
+    const finishSlides = () => {
+      for (const node of navbar.querySelectorAll('[data-navbar-button]')) navbarPushAnimations.get(node)?.finish();
+    };
+    try {
+      for (const right of [false,true]) {
+        const owner = right ? icon : navbarMoreId;
+        const fixture = structuredClone(original);
+        const members = ['translation-button','swap'];
+        const outside = ['reading-stats-button','avatar-toggle'];
+        fixture.left = right ? [outside[0],owner,...members,outside[1]] : [];
+        fixture.right = right ? [] : [outside[0],...members,owner,outside[1]];
+        fixture.menu_owners = Object.fromEntries(members.map(id => [id,owner]));
+        fixture.positions = {};
+        fixture.palette = {bands:[[0,.22,'#995544'],[.22,.78,'#226688'],[.78,1,'#448822']],blends:[]};
+        if (right) Object.assign(fixture.icons[owner],{action:navbarMoreId,direction:'right'});
+        else fixture.designs[owner] = {direction:'left'};
+        updateNavbarLayout(fixture);
+        const order = [...fixture.left,...fixture.right];
+        const colors = () => order.map(id=>el(id).style.getPropertyValue('--navbar-paint')).join('|');
+        const paint = colors();
+        const neighbour = el(outside[right?1:0]);
+        const x = () => neighbour.getBoundingClientRect().left;
+        const closed = x();
+        el(owner).click();
+        finishSlides();
+        positionNavbarTools();
+        verify(tools.matches(':popover-open') && !tools.classList.contains('navbar-tools-below'),'group opens inline');
+        const boxes = order.map(id=>el(id).getBoundingClientRect());
+        verify(boxes.every((box,i)=>box.width>0 && (!i || boxes[i-1].right<box.left)),'direction and clearance');
+        verify((right ? x()-closed : closed-x())>50,'neighbour pushed');
+        paintNavbarColors();
+        verify(colors()===paint && paint.split('|').every(Boolean),'expanded colors stay assigned');
+        closeNavbarTools(true);
+        finishSlides();
+        verify(Math.abs(x()-closed)<1 && colors()===paint,'closing restores position and paint');
+      }
+    } finally { updateNavbarLayout(original); }
     return 'passed';
   } catch (error) {return error.message+' '+error.stack;}
 })()

@@ -279,16 +279,16 @@ function paintNavbarColors() {
   if (!show && !palette.bands.length && !palette.blends.length && !navbar.querySelector('.has-navbar-paint')) return;
   const bar = navbar.getBoundingClientRect();
   if (!bar.width) return;
-  const boxes = [];
-  for (const group of Object.values(navbarGroups)) {
-    for (const item of group.children) {
-      const button = item.querySelector('button.brand') || item;
-      const rect = button.getBoundingClientRect();
-      if (!rect.width) continue;
-      boxes.push({button,left:rect.left-bar.left+navbar.scrollLeft,width:rect.width});
-    }
-  }
-  const width = Math.max(bar.width,navbar.scrollWidth);
+  // Sample the editor's full layout, even if one or several menus are
+  // collapsed. Opening a menu moves controls without repainting them.
+  const expanded = !navbarEditing && !!toolItems.childElementCount;
+  if (expanded) tools.classList.add('navbar-measuring');
+  const {items,width} = navbarSlots(bar,expanded);
+  if (expanded) tools.classList.remove('navbar-measuring');
+  const boxes = items.map(item => ({
+    button:item.node.querySelector('button.brand') || item.node,
+    left:item.x+item.extra, width:item.width,
+  }));
   if (show || palette.blends.length) {
     const gap = parseFloat(getComputedStyle(navbar).columnGap)||0;
     const standard = boxes.find(box=>box.button.matches('button:not(.brand)'))?.width || 32;

@@ -67,8 +67,8 @@ An **Audio file** URL should return audio bytes directly. The selected endpoint 
 
 Start Anki with AnkiConnect installed and open the intended profile. In **Dictionaries → Audio & Anki → Anki**, check the deck, note type and fields before using **+**. Clicking **+** checks whether Anki accepts the note, then sends it immediately. Clicking the resulting book icon opens that note in Browse.
 
-- **Use Yomitan settings** follows the active compatible overlay profile. If it has multiple term formats, select the one to use. The reader accesses the local overlay settings in read-only mode. It does not start a browser.
-- **Load settings file…** takes a snapshot of the term formats in a Yomitan JSON export. Use this for a regular browser profile, including when automatic detection is unavailable.
+- **Use Yomitan settings** follows the active compatible overlay profile. If it has multiple term formats, select the one to use. Ukijiten can read the local overlay settings without opening a browser.
+- **Load settings file…** uses the active profile in a browser Yomitan settings export. With the compatible OCR helper, the overlay imports term formats, tags, supported Anki options and sentence rules when it is running or next starts. Imported term formats replace formats of the same name. Other formats and kanji cards are preserved. Your local server address, API key and custom templates stay unchanged. With the built-in overlay, the imported fields are saved locally.
 - **Load decks and note types** asks the connected Anki instance for current choices. Selecting a new note type suggests mappings based on the field names. Check **Fields** before adding a word.
 - Changes to deck, note type, tags or fields become local overrides. Re-enable **Use Yomitan settings** to follow the overlay again. Audio source changes are independent.
 - With no configured format, Ukijiten can suggest the most recently mined note's deck and note type, or a deck named `Mining` and the `Basic` note type when available. If no usable target exists, set one explicitly.

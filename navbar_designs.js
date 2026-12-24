@@ -57,7 +57,7 @@ function paintNavbarDesign(node,id) {
   else {
     const symbols = navbarPictures(id);
     node.innerHTML = symbols[design.variant] || symbols[0];
-    if (id === 'avatar-toggle' && node.querySelector('.side-pane-division')) updateSidePaneButton();
+    if (id === 'avatar-toggle' && node.querySelector('.side-pane-division')) updateSidePaneButton(node);
   }
   if (design.flipped && !node.firstElementChild) {
     const glyph = document.createElement('span');

@@ -38,6 +38,9 @@ class CharacterLookupTests(unittest.TestCase):
         messages = []
         importer.finished.connect(messages.append)
         importer.run()
+        # These tests exercise lookups after the user opts into the sources.
+        with self.db:
+            self.db.executemany('UPDATE dictionaries SET enabled=1 WHERE path=?', [(str(p),) for p in paths])
         return messages[-1]
 
     def lookup(self, char, ids=None):

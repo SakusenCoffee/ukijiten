@@ -23,7 +23,7 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 
 1. Open **Dictionaries** using the book icon.
 2. Select **Download** to browse by word language and definition language. For ZIPs you already have, choose **Add ZIPs** and leave them compressed. If you use Yomitan in a browser, see [Import a Yomitan collection](#import-a-yomitan-collection).
-3. Choose which dictionaries to use and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Use **Dictionary preset → Save new…** to keep the selection and order.
+3. New dictionaries appear at the top, switched off. Enable the ones you want and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Use **Dictionary preset → Save new…** to keep the selection and order.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
 You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
@@ -54,7 +54,7 @@ Ukijiten reads the collection locally and stores the selected dictionaries in it
 | Look up a kanji | Click the character in a headword. |
 | Reopen a search | Click the magnifying glass beside the input and select a history entry. |
 | Compare searches | Focus a pane, then split right or down. Drag a divider to resize. |
-| Use different dictionaries side by side | Save a preset in **Dictionaries**, then choose its name next to the history button in each search pane. Choose **Follow settings** to rejoin the shared selection. |
+| Use different dictionaries side by side | Use the preset menu at the top right of each split dictionary pane. Choose **Follow settings** to use the shared selection. A single pane always follows the shared selection. |
 | Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
 | Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |
 
@@ -106,7 +106,7 @@ The speaker and plus buttons appear beside words in dictionary results and looku
 - **Dictionaries → Audio & Anki** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
 - **+** adds the note immediately through AnkiConnect. After a successful add, the button opens the note in **Anki Browse**.
 
-Ukijiten reads the active overlay's Yomitan term card format when available. Dictionary-specific Anki fields can use installed dictionaries even when they are disabled for search. To load another profile, use **Load settings file…** with a Yomitan settings export. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
+Ukijiten reads the active overlay's Yomitan term card format when available. Dictionary-specific Anki fields can use installed dictionaries even when they are disabled for search. Use **Load settings file…** to import the active profile from a Yomitan settings export. With the [compatible OCR helper](docs/ocr.md#overlay-selection), this also loads the Anki term formats and sentence rules into the overlay. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 
@@ -123,7 +123,7 @@ Open **Stats settings** to set the day boundary and configure reading and study 
 - In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
 - **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS while keeping saved themes. See the [CSS guide](docs/appearance.md).
 
-![Book theme with the dictionary on the left and the avatar on the facing page](docs/screenshots/book.png)
+![Book theme with side-by-side English and Japanese definitions for 先生](docs/screenshots/book.png)
 
 To compare three Settings layouts and three Stats layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
 

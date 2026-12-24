@@ -174,6 +174,13 @@ class LocalOverlayTests(unittest.TestCase):
         self.assertTrue(first.vertical)
         self.assertEqual(adjacent([first,last],first.rect.center(),first,'down'),last)
 
+    def test_each_word_has_an_offset_in_the_whole_scanned_line(self):
+        words = [{'text': word,'bounding_rect':engine.rectangle(x,.3,x+.2,.35)}
+                 for word,x in [('猫。',.1),('次の',.3),('猫。',.5)]]
+        rows = [{'words':words,'bounding_rect':engine.rectangle(.1,.3,.7,.35)}]
+        cats = [item for item in targets(self.display, rows) if item.text.startswith('猫')]
+        self.assertEqual([(item.line_text,item.offset) for item in cats], [('猫。次の猫。',0),('猫。次の猫。',4)])
+
 
 if __name__ == '__main__':
     unittest.main()

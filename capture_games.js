@@ -82,15 +82,20 @@ function updateCaptureGames(state) {
   if (!card) return;
   const {profiles, choice, profile, active, detected} = state;
   const select = card.querySelector('select');
-  select.replaceChildren(new Option(detected ? `Auto detect · ${detected}` : 'Auto detect', 'auto'),
-    new Option('Unassigned', ''));
-  if (profiles.length) {
-    const library = document.createElement('optgroup');
-    library.label = 'Game library';
-    for (const game of profiles) library.append(new Option(game.title, game.id));
-    select.append(library);
+  const libraryKey = JSON.stringify(profiles.map(game => [game.id, game.title]));
+  if (select.libraryKey !== libraryKey) {
+    select.libraryKey = libraryKey;
+    select.replaceChildren(new Option('Auto detect', 'auto'), new Option('Unassigned', ''));
+    if (profiles.length) {
+      const library = document.createElement('optgroup');
+      library.label = 'Game library';
+      for (const game of profiles) library.append(new Option(game.title, game.id));
+      select.append(library);
+    }
   }
-  select.value = choice;
+  const auto = detected ? `Auto detect · ${detected}` : 'Auto detect';
+  if (select.options[0].text !== auto) select.options[0].text = auto;
+  if (select.value !== choice) select.value = choice;
   card.querySelector('.capture-profile-status').textContent = '';
   const cover = card.querySelector('img');
   cover.hidden = !profile.image;

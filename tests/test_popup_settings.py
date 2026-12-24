@@ -65,10 +65,14 @@ class MigrationTests(unittest.TestCase):
    self.assertEqual(settings.enabled_ids(dictionaries),[2])
    settings.save();old.unlink()
    self.assertEqual(PopupSettings(root/'popup.json',dictionaries).values,settings.values)
- def test_new_dictionary_is_appended_without_changing_saved_order(self):
+ def test_new_dictionary_starts_first_and_off_without_reordering_saved_sources(self):
   with tempfile.TemporaryDirectory() as directory:
    path=Path(directory)/'popup.json';path.write_text(json.dumps({'dictionary_order':['b.zip','a.zip'],'disabled_paths':[]}))
    settings=PopupSettings(path,[(1,'A','a.zip',1),(2,'B','b.zip',1),(3,'C','c.zip',0)])
-   self.assertEqual(settings.values['dictionary_order'],['b.zip','a.zip','c.zip'])
-   self.assertEqual(settings.enabled_ids([(1,'A','a.zip',1),(2,'B','b.zip',1),(3,'C','c.zip',0)]),[2,1,3])
+   self.assertEqual(settings.values['dictionary_order'],['c.zip','b.zip','a.zip'])
+   dictionaries=[(1,'A','a.zip',1),(2,'B','b.zip',1),(3,'C','c.zip',0)]
+   self.assertEqual(settings.enabled_ids(dictionaries),[2,1])
+   settings.update('dictionary',dict(path='c.zip',enabled=True))
+   self.assertFalse(settings.include_new_dictionaries(dictionaries))
+   self.assertEqual(PopupSettings(path,dictionaries).enabled_ids(dictionaries),[3,2,1])
 if __name__=='__main__':unittest.main()

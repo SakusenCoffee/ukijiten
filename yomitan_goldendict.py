@@ -57,6 +57,7 @@ class Importer(QObject):
             self.finished.emit(self.error)
             return
         imported, skipped, errors = 0, 0, []
+        new_order = None
         for path in self.paths:
             target = self.destination or path
             try:
@@ -82,8 +83,12 @@ class Importer(QObject):
                         for table in ('kanji_entries','kanji_metadata','dictionary_tags'):
                             db.execute('DELETE FROM '+table+' WHERE dictionary_id=?', (did,))
                     else:
-                        next_order = db.execute('SELECT COALESCE(MAX(sort_order),0)+1 FROM dictionaries').fetchone()[0]
-                        did = db.execute('INSERT INTO dictionaries(path,title,stamp,count,sort_order) VALUES(?,?,?,0,?)', (str(target), title, stamp, next_order)).lastrowid
+                        # ORDER BY sort_order,id keeps the batch in input order.
+                        # Reindexing an existing archive retains its state above.
+                        if new_order is None:
+                            new_order = db.execute('SELECT COALESCE(MIN(sort_order),1)-1 FROM dictionaries').fetchone()[0]
+                        did = db.execute('INSERT INTO dictionaries(path,title,stamp,count,sort_order,enabled) VALUES(?,?,?,0,?,0)',
+                                         (str(target), title, stamp, new_order)).lastrowid
                     count = 0
                     has_frequency=has_pitch=False
                     has_kanji=has_kanji_frequency=False

@@ -415,7 +415,15 @@ def make_note(settings, entry):
     different = expression != reading
     selection = html.escape(entry.get('selection', ''))
     sentence = entry.get('sentence') or entry['term']
-    prefix, body, suffix = sentence.partition(entry['term'])
+    offset = entry.get('sentence_offset', 0)
+    if not isinstance(offset, int) or not 0 <= offset < len(sentence):
+        offset = 0
+    surface = entry['term']
+    if ('sentence_offset' in entry and not sentence.startswith(surface, offset)
+            and entry.get('reading') and sentence.startswith(entry['reading'], offset)):
+        surface = entry['reading']
+    prefix, body, suffix = sentence[offset:].partition(surface)
+    prefix = sentence[:offset] + prefix
     if not body:
         prefix, body, suffix = '', entry['term'], ''
     pitches = entry.get('pitches', [])

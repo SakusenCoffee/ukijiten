@@ -432,14 +432,27 @@ class Bridge(QObject):
 
     @Slot(result=str)
     def import_yomitan_format(self):
-        from yomitan_profile import parse_profile, term_formats
+        from yomitan_profile import LIMIT, imported_settings, parse_profile, queue_import, term_formats
         path, _ = QFileDialog.getOpenFileName(self.owner, 'Load Yomitan settings', '', 'Yomitan settings (*.json)')
         if not path:
             return ''
         try:
-            return json.dumps(term_formats(parse_profile(Path(path).read_bytes())))
-        except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
-            return '[]'
+            with Path(path).open('rb') as stream:
+                raw = stream.read(LIMIT + 1)
+            if len(raw) > LIMIT:
+                return json.dumps({'error': 'The Yomitan settings file is too large.'})
+            profile = parse_profile(raw)
+            if not term_formats(profile):
+                return json.dumps({'error': 'No term card formats found in this file.'})
+            settings = imported_settings(profile)
+            sync = self.owner.screen_ocr.yomitan_resources() is not None
+            if sync:
+                queue_import(CONFIG_DIR, settings)
+            return json.dumps({'formats': term_formats(settings), 'sync': sync})
+        except OSError:
+            return json.dumps({'error': 'Could not read or save the Yomitan settings.'})
+        except (ValueError, TypeError, AttributeError, IndexError, KeyError):
+            return json.dumps({'error': 'Choose a valid Yomitan settings export.'})
 
     def __init__(self, owner):
         super().__init__(owner)
@@ -1307,8 +1320,6 @@ class FloatingDictionary(QWidget):
             (E.LeftEdge | E.BottomEdge, C.SizeBDiagCursor),
             (E.RightEdge | E.BottomEdge, C.SizeFDiagCursor)]]
         self.update_resize_edges()
-        self.bridge.theme_changed.connect(self.update_book_page)
-        self.bridge.frame_changed.connect(self.update_book_page)
         self.apply_side()
         self.load_page()
         self.server = QLocalServer(self)
@@ -1610,16 +1621,6 @@ class FloatingDictionary(QWidget):
             self.themes.facing_page = facing
             if self.page_loaded and self.themes.current['selected'] == 'book':
                 self.bridge.frame_changed.emit(json.dumps(self.themes.styles().get('appearance', {})))
-                return
-        self.update_book_page()
-
-    def update_book_page(self, *_):
-        frame = self.themes.frame()
-        custom = self.themes.current['enabled'] and self.themes.current['override']
-        self.avatar.book_page = (frame if frame.get('facing') and frame['enabled']
-                                 and '1' in frame['sides'] and not custom else None)
-        self.avatar.update()
-        self.set_splitter_handle_visible(self.panel_visible)
 
     def set_splitter_handle_visible(self, visible):
         is_vertical = self.settings['split_orientation'] == 'vertical'
@@ -1628,13 +1629,7 @@ class FloatingDictionary(QWidget):
         handle = self.splitter.handle(1)
         if handle:
             handle.setEnabled(visible)
-        if visible and self.avatar.book_page:
-            self.splitter.setStyleSheet(
-                'QSplitter { background: transparent; }'
-                'QSplitter::handle { margin:7px 0 12px 0; background: qlineargradient('
-                'x1:0,y1:0,x2:1,y2:0,stop:0 #552e12,stop:.48 #170b05,stop:1 #653715); }'
-                'QSplitter::handle:hover { background:#643e24; }')
-        elif visible:
+        if visible:
             self.splitter.setStyleSheet(
                 'QSplitter { background: transparent; }'
                 f'QSplitter::handle {{ background: rgba(255,255,255,35); border-radius: 3px; margin: {margin}; }}'
@@ -1671,8 +1666,6 @@ class FloatingDictionary(QWidget):
             else:
                 values = self.settings | self.avatar.css_values
                 radius, mode = values['avatar_corner_radius'], values['avatar_corner_mode']
-                if self.avatar.book_page:
-                    rect = self.avatar.page_rect(widget.size()).translated(rect.topLeft())
             if not rect.isEmpty():
                 region = region.united(QRegion(corner_path(rect, radius, mode).toFillPolygon().toPolygon()))
         KDE_BLUR(shiboken6.getCppPointer(self.windowHandle())[0], not region.isEmpty(),
@@ -1687,7 +1680,8 @@ class FloatingDictionary(QWidget):
         super().changeEvent(event)
         if event.type() in (QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and getattr(self, 'page_loaded', False):
             self.update_resize_edges()
-            if self.isActiveWindow() and not (getattr(self, 'dictionary_overlay', None) and self.dictionary_overlay.isVisible()):
+            if (self.isActiveWindow() and not QApplication.activePopupWidget() and not self.has_owned_popup()
+                    and not (getattr(self, 'dictionary_overlay', None) and self.dictionary_overlay.isVisible())):
                 self.web.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
             self.sync_focus()
 
@@ -1914,6 +1908,7 @@ class FloatingDictionary(QWidget):
     def apply_side(self):
         is_vertical = self.settings['split_orientation'] == 'vertical'
         self.splitter.setOrientation(Qt.Orientation.Vertical if is_vertical else Qt.Orientation.Horizontal)
+        self.set_splitter_handle_visible(self.panel_visible)
         self.sync_facing_page()
         avatar_index = ((0 if self.settings['avatar_top'] else 1) if is_vertical
                         else (1 if self.settings['avatar_right'] else 0))
@@ -1982,7 +1977,7 @@ class FloatingDictionary(QWidget):
         markup = markup.replace('/* ENTRY_FONT_JS */', entry_scripts())
         markup = markup.replace('/* LOOKUP_GRID_JS */', (ROOT/'search_history.js').read_text()+'\n'+(ROOT / 'lookup_grid.js').read_text())
         markup = markup.replace('/* NAVBAR_LAYOUT_JS */', '\n'.join(
-            (ROOT / script).read_text() for script in ('navbar_layout.js', 'navbar_designs.js', 'navbar_colors.js')))
+            (ROOT / script).read_text() for script in ('navbar_layout.js', 'navbar_designs.js', 'navbar_colors.js', 'navbar_tools.js')))
         markup = markup.replace('/* BASE_CSS */', DEFAULT_CSS + (ROOT / 'reading_stats.css').read_text() + (ROOT / 'pitch_accent.css').read_text()+(ROOT/'entry_style.css').read_text()+(ROOT/'translation.css').read_text()+(ROOT/'screen_ocr.css').read_text()+(ROOT/'manga_ocr.css').read_text()).replace('/* CUSTOM_CSS */', custom)
         markup = markup.replace('INITIAL_QUERY', html.escape(self.query, quote=True))
         page_settings = {
@@ -2462,6 +2457,10 @@ class FloatingDictionary(QWidget):
     def scan_overlay_text(self, text, position, context):
         if context not in self.screen_ocr.overlay_contexts:
             return
+        target = self.screen_ocr.local_overlay.opened
+        if target:
+            source = self.screen_ocr.overlay_contexts[context].source
+            context = self.screen_ocr.remember_context(source, target.line_text, target.offset)
         self.overlay_context = context
         self.hover_position = position
         self.hover_close_timer.stop()
@@ -3255,6 +3254,7 @@ class FloatingDictionary(QWidget):
             layout = layout_settings(self.settings)
             self.settings.update(layout)
             if not value:self.cancel_additional_lookups()
+            self.update_dictionary_availability()
             self.web.page().runJavaScript('Object.assign(motion,' + json.dumps(layout) + ');applyLookupLayout()')
         if key in ('lookup_column_weights','lookup_row_weights'):
             count=len(self.settings['lookup_grid'][0]) if key=='lookup_column_weights' else len(self.settings['lookup_grid'])
@@ -3493,8 +3493,7 @@ class FloatingDictionary(QWidget):
                 worker.preset = selection
                 if pid in active and getattr(worker, 'query', ''):
                     worker.submit(worker.query)
-        selected = data['selected']
-        state = dict(names=list(saved), selected=selected, changed=bool(selected and saved.get(selected) != current),
+        state = dict(names=list(saved), selected=data['selected'],
                      groups=groups, empty=not lookup_sources(current, catalog)[0],
                      emptyGroups=[name for name, (ids, _) in presets.items() if not ids])
         self.web.page().runJavaScript('updateLookupPresets(' + json.dumps(state) + ')')
@@ -3510,8 +3509,18 @@ class FloatingDictionary(QWidget):
             self.manager=DictionaryManager()
         if not getattr(self,'manager_web_connected',False):
             self.manager.statusBar().messageChanged.connect(self.refresh_dictionary_settings)
-            self.manager.import_finished.connect(self.refresh_dictionary_searches)
+            self.manager.import_finished.connect(self.dictionary_import_finished)
             self.manager_web_connected=True
+
+    def dictionary_import_finished(self):
+        if self.popup_config.include_new_dictionaries(self.scanner_dictionaries()):
+            try:
+                self.popup_config.save()
+            except OSError as error:
+                self.manager.statusBar().showMessage(f'Could not save popup settings. {error}')
+            self.web.page().runJavaScript('updateLookupViews("setPopupPreferences",'
+                                          +json.dumps(self.popup_config.values)+')')
+        self.refresh_dictionary_searches()
 
     def dictionary_downloads(self):
         self.ensure_dictionary_manager()

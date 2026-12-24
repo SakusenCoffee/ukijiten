@@ -2,6 +2,27 @@
 
 const vectors = {left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1]};
 
+// The GSM scanner in some helper releases unconditionally uses newlines as
+// sentence boundaries. Separate the invisible OCR glyphs at the profile's
+// punctuation without changing the boxes, their hit areas or the OCR feed.
+function separateSentences(doc, stops) {
+  for (const old of doc.querySelectorAll('.ukijiten-sentence-break')) old.remove();
+  if (!stops) return;
+  let last = null;
+  for (const box of doc.querySelectorAll('.text-block-container .text-box[data-line-index]')) {
+    const text = box.textContent.trim();
+    if (!text) continue;
+    if (last && !stops.includes(text[0])) {
+      const separator = doc.createElement('span');
+      separator.className = 'ukijiten-sentence-break';
+      separator.style.cssText = 'position:absolute;white-space:pre;pointer-events:none';
+      separator.textContent = '\n';
+      last.after(separator);
+    }
+    last = stops.includes(text.at(-1)) ? box : null;
+  }
+}
+
 function nextWord(words, point, direction, current) {
   const [dx, dy] = vectors[direction];
   const axis = word => (word.x - point.x) * dx + (word.y - point.y) * dy;
@@ -141,7 +162,15 @@ function attachOverlayGamepad(ipc, win = window) {
     savePosition();
   }
 
-  win.addEventListener('ukijiten-ocr-render', repaint);
+  let stops = process.env.UKIJITEN_SENTENCE_STOPS;
+  win.addEventListener('ukijiten-ocr-render', () => {
+    if (stops) separateSentences(doc, stops);
+    repaint();
+  });
+  ipc.on('ukijiten-sentence-stops', (_event, value) => {
+    stops = value;
+    separateSentences(doc, stops);
+  });
   win.addEventListener('resize', repaint);
   ipc.on('screen-ocr-gamepad-popup', (_event, open) => {
     popupOpen = open;
@@ -205,4 +234,4 @@ function attachOverlayGamepad(ipc, win = window) {
   });
 }
 
-module.exports = {attachOverlayGamepad, nextWord};
+module.exports = {attachOverlayGamepad, nextWord, separateSentences};

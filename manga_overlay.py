@@ -1,7 +1,6 @@
 """Place Manga OCR text over a shared Plasma browser window using the Yomitan helper."""
 import json
 import shutil
-from uuid import uuid4
 
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QCursor
@@ -208,11 +207,8 @@ class MangaOverlay(QObject):
 
         for original in self.result['data']:
             lines.append({**place(original), 'words': [place(word) for word in original.get('words', [])]})
-        context = uuid4().hex
-        contexts = self.mining.overlay_contexts
-        contexts[context] = ('Screen OCR' if self.monitors else 'Manga OCR', '\n'.join(line['text'] for line in lines))
-        if len(contexts) > 128:
-            contexts.popitem(last=False)
+        context = self.mining.remember_context('Screen OCR' if self.monitors else 'Manga OCR',
+                                               '\n'.join(line['text'] for line in lines))
         if local:
             local.update(display, lines, context)
             self.set_status('Hold Shift over text to look it up in Ukijiten.')

@@ -22,6 +22,71 @@ function showDictionaryTransfer(dialog) {
   window.top.showPanel?.();
 }
 
+// These come first whenever a release is available. Keep the rest in
+// English alphabetical order so unfamiliar scripts are easy to find.
+const commonDictionaryLanguages = ['ja','en','zh','ko','es','fr','de','it','pt','ru','ar'];
+const dictionaryLanguageNames = new Map();
+// ICU folds cmn into zh and can return only codes for some WTY languages.
+// In this catalog they are separate archives, with different coverage.
+const dictionaryLanguageAliases = {
+  zh:['中文','Chinese'], cmn:['官话','Mandarin Chinese'], yue:['粵語','Cantonese'],
+  ady:['адыгабзэ','Adyghe'], afb:['خليجي','Gulf Arabic'], aii:['ܣܘܪܝܬ','Assyrian Neo-Aramaic'],
+  ajp:['شامي جنوبي','South Levantine Arabic'], apc:['شامي شمالي','North Levantine Arabic'],
+  ang:['Ænglisc','Old English'], arz:['مصرى','Egyptian Arabic'], bcl:['Bikol Central','Central Bikol'],
+  cim:['Zimbrisch','Cimbrian'], cop:['ⲙⲉⲧⲣⲉⲙⲛ̀ⲭⲏⲙⲓ','Coptic'], crh:['qırımtatarca','Crimean Tatar'],
+  csb:['kaszëbsczi','Kashubian'], cu:['словѣньскъ','Old Church Slavonic'],
+  dum:['Middelnederlands','Middle Dutch'], enm:['Middle English'], frm:['moyen français','Middle French'],
+  fro:['ancien français','Old French'], goh:['Althochdeutsch','Old High German'],
+  got:['𐌲𐌿𐍄𐌹𐍃𐌺','Gothic'], grc:['Ἀρχαία Ἑλληνική','Ancient Greek'], izh:['ižoran keel','Ingrian'],
+  kix:['Khiamniungan','Khiamniungan Naga'], kmr:['Kurmancî','Northern Kurdish'],
+  la:['Latina','Latin'], liv:['Līvõ kēļ','Livonian'], lld:['Ladin'], lzz:['Lazuri','Laz'],
+  nah:['Nāhuatl','Classical Nahuatl'], non:['Norrœna','Old Norse'], nrf:['Normaund','Norman'],
+  nv:['Diné bizaad','Navajo'], oj:['Anishinaabemowin','Ojibwe'], ota:['لسان عثمانى','Ottoman Turkish'],
+  pdt:['Plautdietsch'], pi:['पालि','Pali'], rsk:['руски','Pannonian Rusyn'], rup:['armãneashti','Aromanian'],
+  sga:['Goídelc','Old Irish'], sh:['srpskohrvatski / српскохрватски','Serbo-Croatian'],
+  simple:['Simple English'], syc:['ܣܘܪܝܝܐ','Classical Syriac'], tl:['Tagalog'], tok:['toki pona','Toki Pona'],
+  unm:['Lënapei èlixsuwakàn','Unami'], vot:['vađđa ceeli','Votic'], xcl:['Գրաբար','Classical Armenian'],
+  'gem-pro':['Proto-Germanic'], 'gmw-pro':['Proto-West Germanic'], 'sla-pro':['Proto-Slavic'],
+  'urj-fin-pro':['Proto-Finnic'], 'zlw-ocs':['staročeština','Old Czech'], 'zlw-opl':['staropolski','Old Polish'],
+};
+
+
+function dictionaryLanguage(code) {
+  if (dictionaryLanguageNames.has(code)) return dictionaryLanguageNames.get(code);
+  const special = Object.hasOwn(dictionaryLanguageAliases,code) ? dictionaryLanguageAliases[code] : null;
+  let [native, english] = special || [];
+  if (!special) {
+    try {
+      const options = {type:'language', fallback:'none'};
+      english = new Intl.DisplayNames(['en'],options).of(code);
+      if (Intl.DisplayNames.supportedLocalesOf([code]).length) {
+        native = new Intl.DisplayNames([code],options).of(code);
+      }
+    } catch { /* Some historical and reconstructed language codes are not BCP 47. */ }
+  }
+  const order = commonDictionaryLanguages.indexOf(code);
+  const result = {name:native || english || code, english:english || native || code,
+                  rank:order < 0 ? commonDictionaryLanguages.length : order};
+  dictionaryLanguageNames.set(code, result);
+  return result;
+}
+
+function fillDictionaryLanguages(select, codes, value) {
+  if (select.dataset.codes !== codes.join(',')) {
+    const sorted = codes.map(code => ({code,...dictionaryLanguage(code)}))
+      .sort((a,b) => a.rank-b.rank || a.english.localeCompare(b.english,'en'));
+    select.replaceChildren(...sorted.map(({code,name,english}) => {
+      const different = name.toLowerCase() !== english.toLowerCase();
+      const option = new Option(different ? name+' ('+english+')' : name, code);
+      option.dir = 'auto';
+      return option;
+    }));
+    select.dataset.codes = codes.join(',');
+  }
+  if (select.value !== value) select.value = value;
+  select.disabled = !codes.length;
+}
+
 function openDownloadDialog() {
   if (document.getElementById('dictionary-downloads')) return;
   const dialog = document.createElement('dialog');
@@ -44,28 +109,14 @@ function openDownloadDialog() {
   const source = element('[data-source]'), target = element('[data-target]');
   const list = element('.download-list');
   const action = (verb,key='') => app.download_action(verb,key);
-  const languages = new Intl.DisplayNames(['en'], {type:'language'});
-  function fill(select, codes, value) {
-    if (select.dataset.codes !== codes.join(',')) {
-      const options = codes.map(code => {
-        let name;
-        try { name = languages.of(code); } catch { name = code; }
-        return new Option(name, code);
-      });
-      select.replaceChildren(...options.sort((a,b) => a.text.localeCompare(b.text)));
-      select.dataset.codes = codes.join(',');
-    }
-    select.value = value;
-    select.disabled = !codes.length;
-  }
   let sequence = 0, previousRows;
   dialog.update = () => {
     const token = ++sequence;
     app.download_catalog(source.value || 'ja', target.value || 'en', response => {
       if (!dialog.open || token !== sequence) return;
       const state = JSON.parse(response);
-      fill(source, state.sources, state.source);
-      fill(target, state.targets, state.target);
+      fillDictionaryLanguages(source, state.sources, state.source);
+      fillDictionaryLanguages(target, state.targets, state.target);
       element('[role=status]').textContent = state.message;
       element('[data-refresh]').disabled = !!state.phase;
       element('[data-cancel]').hidden = state.phase !== 'downloading';
@@ -121,13 +172,11 @@ function openCollectionDialog() {
       <h2 id="collection-title">Import from Yomitan</h2>
       <button data-close aria-label="Close">×</button>
     </div>
-    <p>In your browser, open Yomitan settings → Backup → Export Dictionary Collection.</p>
     <div class="collection-actions"><button data-choose>Choose JSON…</button><button data-latest hidden>Latest export</button><small data-file></small></div>
     <div class="collection-actions" data-bulk hidden>
       <strong data-count></strong><button data-all>All</button><button data-none>None</button>
     </div>
     <div class="collection-list" hidden></div>
-    <small data-duplicates hidden>Installed dictionaries will be kept. Only new titles will be added.</small>
     <div class="collection-actions"><span role="status"></span><button data-cancel hidden>Cancel</button>
       <button data-import hidden>Import selected</button></div>`;
   const get = selector => dialog.querySelector(selector);
@@ -153,7 +202,6 @@ function openCollectionDialog() {
       get('[data-latest]').title = state.latest;
       get('[data-file]').textContent = state.file;
       get('[role=status]').textContent = state.message;
-      get('[data-duplicates]').hidden = !state.rows.some(row => row.installed);
       get('[data-bulk]').hidden = list.hidden = !state.rows.length;
       get('[data-import]').hidden = busy || !state.rows.length;
       const signature = JSON.stringify([state.file,state.rows]);

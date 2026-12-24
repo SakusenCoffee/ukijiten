@@ -443,12 +443,17 @@ function appendAudioSettings(page, navigation, area) {
   };
   get('.audio-import').onclick = () => app.import_yomitan_format(raw => {
     if (!raw) return;
-    const choices = JSON.parse(raw);
-    if (!choices.length) return note('No term card formats found in this file.');
-    imported = choices;
+    const {formats: choices, sync, error} = JSON.parse(raw);
+    if (error) return note(error);
+    if (sync) {
+      profiles = choices;
+      imported = null;
+      follow.disabled = false;
+    } else imported = choices;
     options(formats, choices.map(f => f.name), choices[0].name);
     formats.hidden = false;
     loadFormat();
+    note(sync ? 'Loaded. OCR will use these Anki settings when Yomitan opens.' : 'Loaded Anki settings.');
   });
   async function loadFields() {
     if (!model.value) return;

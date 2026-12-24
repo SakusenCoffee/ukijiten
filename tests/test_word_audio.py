@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import word_audio as audio
 import yomitan_profile as profiles
+from mining_sentence import MiningContext, sentence_stops
 
 
 def varint(value):
@@ -91,6 +92,48 @@ class WordAudioTests(unittest.TestCase):
         fmt = profiles.term_formats(profiles.parse_profile(json.dumps(settings)))[0]
         self.assertEqual(fmt['model'], 'Basic')
         self.assertEqual(fmt['fields']['Back'], '{glossary}')
+
+    def test_browser_export_shares_active_anki_mapping_and_sentence_rules_only(self):
+        self.profile['anki'].update(tags=['from-browser'], enable=True, server='http://example.invalid',
+                                    apiKey='test-secret', fieldTemplates='custom template')
+        self.profile['sentenceParsing'] = {
+            'scanExtent': 180, 'terminationCharacterMode': 'custom',
+            'terminationCharacters': [{'character1':'。'}, {'character1':';', 'enabled':False},
+                                      {'character1':'「','character2':'」'}, {'character1':'\x00'}]}
+        options = {'profiles': [{'options': {}}, {'options': self.profile}], 'profileCurrent': 1}
+        for export in (options, json.dumps(options), {'version': 1, 'options': options}):
+            profile = profiles.parse_profile(json.dumps(export))
+            self.assertEqual(profile,self.profile)
+        imported = profiles.imported_settings(profile)
+        self.assertEqual(sentence_stops(imported), '。')
+        self.assertEqual(imported['sentenceParsing']['scanExtent'], 180)
+        self.assertEqual(set(imported['anki']), {'cardFormats','tags','enable'})
+        profiles.queue_import(self.root,imported)
+        pending = self.root/profiles.PENDING_IMPORT
+        self.assertFalse(pending.stat().st_mode & 0o077)
+        self.assertNotIn('test-secret',pending.read_text())
+        base = {'anki': {'server':'http://localhost:8765', 'apiKey':'local'}, 'other': 4}
+        result = profiles.with_pending_import(self.root,base)
+        self.assertEqual(result['anki']['apiKey'],'local')
+        self.assertEqual(result['anki']['server'],base['anki']['server'])
+        self.assertEqual(result['other'],4)
+        self.assertEqual(profiles.term_formats(result),profiles.term_formats(profile))
+        self.assertNotIn('cardFormats',base['anki'])
+        pending.unlink()
+        self.assertEqual(profiles.with_pending_import(self.root,base),base)
+
+    def test_mining_selects_clicked_occurrence_and_keeps_terminal_punctuation(self):
+        text = '昨日は猫を見た。今日は猫と猫を見た！？明日は晴れる。'
+        selected = MiningContext('sample',text,text.rindex('猫'))
+        sentence, offset = selected.sentence('猫')
+        self.assertEqual((sentence,offset),('今日は猫と猫を見た！？',5))
+        entry = dict(term='猫', reading='ねこ', sentence=sentence, sentence_offset=offset)
+        note = audio.make_note(self.prefs,entry)
+        self.assertEqual(note['fields']['Sentence'],'今日は猫と<b>猫</b>を見た！？')
+        sentence, offset = MiningContext('sample','昨日。ねこがいた。明日。',3).sentence('猫','ねこ')
+        note = audio.make_note(self.prefs,dict(entry,sentence=sentence,sentence_offset=offset))
+        self.assertEqual(note['fields']['Sentence'],'<b>ねこ</b>がいた。')
+        self.assertEqual(MiningContext('sample','別の文。次の文。').sentence('猫'),('猫',0))
 
     def test_directory_index_per_speaker_and_no_escaping_symlinks(self):
         (self.bank/'speaker').mkdir()

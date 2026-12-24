@@ -37,15 +37,27 @@ class PopupSettings:
         if 'dictionary_order' not in saved:self.values['dictionary_order']=[p for _,_,p,_ in dictionaries]
         if 'disabled_paths' not in saved:self.values['disabled_paths']=[p for _,_,p,enabled in dictionaries if not enabled]
         if 'scan_hotkey' not in saved:self.values['scan_hotkey']=['Shift'] if saved.get('shift_required') else []
-        for _,_,path,_ in dictionaries:
-            if path not in self.values['dictionary_order']:self.values['dictionary_order']=[*self.values['dictionary_order'],path]
-        if 'pitch_paths' not in saved:self.values['pitch_paths']=[p for _,title,p,_ in dictionaries if 'nhk' in title.lower()]
+        self.include_new_dictionaries(dictionaries)
+        if 'pitch_paths' not in saved:self.values['pitch_paths']=[p for _,title,p,enabled in dictionaries if enabled and 'nhk' in title.lower()]
         for key in ('main_frequency_paths','main_pitch_paths'):
             if key not in saved:self.values[key]=list(self.values[key.removeprefix('main_')])
         for key in ('scan_hotkey','dictionary_order','disabled_paths','frequency_paths','pitch_paths','main_frequency_paths','main_pitch_paths','frequency_order','pitch_order','main_frequency_order','main_pitch_order','main_collapsed_paths'):
             self.values[key]=list(dict.fromkeys(x for x in self.values[key] if isinstance(x,str)))
 
         self.values['section_states']={key:value for key,value in self.values['section_states'].items() if isinstance(key,str) and isinstance(value,bool)} if isinstance(self.values['section_states'],dict) else {}
+
+    def include_new_dictionaries(self, dictionaries):
+        """Put new sources first without changing the popup's existing choices."""
+        order = self.values['dictionary_order']
+        known = set(order)
+        additions = [(path, enabled) for _, _, path, enabled in dictionaries if path not in known]
+        if not additions:
+            return False
+        self.values['dictionary_order'] = [path for path, _ in additions] + order
+        disabled = set(self.values['disabled_paths'])
+        disabled.update(path for path, enabled in additions if not enabled)
+        self.values['disabled_paths'] = sorted(disabled)
+        return True
 
     def save(self):
         self.path.parent.mkdir(parents=True,exist_ok=True)
@@ -75,7 +87,7 @@ class PopupSettings:
         for kind in ('frequency','pitch'):
             paths=self.values[prefix+kind+'_paths']
             order={path:i for i,path in enumerate(self.values[prefix+kind+'_order'])}
-            result.append(tuple(sorted(paths,key=lambda path:order.get(path,len(order)))))
+            result.append(tuple(sorted(paths,key=lambda path:order.get(path,-1))))
         return tuple(result)
 
     def enabled_ids(self,dictionaries):

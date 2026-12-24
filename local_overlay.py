@@ -15,6 +15,8 @@ class Target:
     text: str
     rect: QRect
     vertical: bool
+    line_text: str
+    offset: int
 
 
 def area_rect(display, region):
@@ -29,12 +31,15 @@ def targets(display, lines):
         outer = line['bounding_rect']
         vertical = (outer['y3'] - outer['y1']) * display['height'] > (outer['x3'] - outer['x1']) * display['width']
         words = line.get('words') or [line]
+        line_text = ''.join(word.get('text') or '' for word in words)
+        offset = len(line_text)
         following = ''
         found = []
         for word in reversed(words):
             text = word.get('text') or ''
             box = word['bounding_rect']
             count = len(text)
+            offset -= count
             for index in reversed(range(count)):
                 following = text[index] + following[:31]
                 if not text[index].isalnum():
@@ -48,7 +53,8 @@ def targets(display, lines):
                     w /= count
                     x += w * index
                 if w > 0 and h > 0 and 0 <= x+w/2 <= 1 and 0 <= y+h/2 <= 1:
-                    found.append(Target(line_no, following, area_rect(display, (x,y,w,h)), vertical))
+                    found.append(Target(line_no, following, area_rect(display, (x,y,w,h)), vertical,
+                                        line_text, offset + index))
         yield from reversed(found)
 
 

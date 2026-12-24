@@ -6,6 +6,13 @@ from lookup_layout import layout_settings, valid_grid, weights
 
 
 class LookupLayoutTests(unittest.TestCase):
+    def test_only_split_layouts_can_override_the_live_catalog(self):
+        choices = {'0': 'Main', '1': 'CH', '2': 'Study'}
+        for grid, visible in [([[0]], {}), ([[1]], {}), ([[0,1]], {'0':'Main','1':'CH'}),
+                              ([[1,0],[1,2]], choices)]:
+            layout = layout_settings({'lookup_grid':grid, 'lookup_pane_groups':choices})
+            self.assertEqual(layout['lookup_pane_groups'], visible)
+
     def test_legacy_split_and_ratio_migrate(self):
         value = layout_settings({'lookup_split': True, 'lookup_ratio': .35})
         self.assertEqual(value['lookup_grid'], [[0, 1]])

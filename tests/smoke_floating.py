@@ -100,6 +100,30 @@ with tempfile.TemporaryDirectory() as directory:
     shortcut_client=None
     try:
         wait_until(lambda:window.page_loaded)
+        # Run the same preload code against the helper's per-glyph DOM.
+        preload = Path(__file__).resolve().parents[1].joinpath('overlay_gamepad.js').read_text()
+        assert js("(()=>{const module={};\n"+preload+r"""
+            const d=document.implementation.createHTMLDocument();
+            for (const text of ['昨日は雨。','今日は猫を見た！？明日も晴れ。']) {
+                const block=d.createElement('div');
+                block.className='text-block-container';
+                d.body.append(block);
+                for (const ch of text) {
+                    const glyph=d.createElement('span');
+                    glyph.className='text-box';
+                    glyph.dataset.lineIndex='0';
+                    glyph.textContent=ch;
+                    block.append(glyph);
+                }
+            }
+            const original=d.body.innerHTML;
+            for (let i=0; i<2; ++i) {
+                module.exports.separateSentences(d,'。！？');
+                if (d.body.textContent!=='昨日は雨。\n今日は猫を見た！？\n明日も晴れ。') return false;
+            }
+            module.exports.separateSentences(d,'');
+            return original===d.body.innerHTML;
+        })()""")
         assert js("getComputedStyle(document.getElementById('clear-query')).display")=='none'
         assert js("getComputedStyle(document.getElementById('secondary-clear')).display")=='none'
         assert js("""[...lookupCells.values()].every(cell =>
@@ -120,6 +144,10 @@ with tempfile.TemporaryDirectory() as directory:
         js('updateKeepAbove(true)');pinned_transform=js("getComputedStyle(pin.querySelector('svg')).transform")
         js('updateKeepAbove(false)');assert js("getComputedStyle(pin.querySelector('svg')).transform")!=pinned_transform
         assert js("getComputedStyle(pin).backgroundColor")=='rgba(0, 0, 0, 0)'
+        assert js("""(()=>{const toggle=document.getElementById('avatar-toggle');
+            return !toggle.classList.contains('navbar-highlighted') ||
+                getComputedStyle(toggle).backgroundColor!=='rgba(0, 0, 0, 0)';
+        })()""")
         assert not js("document.querySelector('.navbar-tool-caption')")
         assert js("document.getElementById('pane-stay-visible').getAttribute('aria-pressed')")=='true'
         js("document.getElementById('pane-stay-visible').click()")
@@ -1141,6 +1169,36 @@ with tempfile.TemporaryDirectory() as directory:
             .slice(0,2).map(tab=>tab.textContent).join(',')==='Game,Screen'""")
         # Stats can be disabled before capture. Text and overlay lookups still work.
         ocr = window.screen_ocr
+        assert not js("document.querySelector('.capture-controls').textContent.includes('Game window')")
+        assert js("""[...document.querySelectorAll('.capture-area-actions :is(select,button)')]
+            .slice(0,3).map(node=>node.id).join(',')==='capture-source,capture-preview-button,capture-reset-area'""")
+        ocr.settings['source'] = 'obs'
+        ocr.obs_sources = ['Example']
+        ocr.notify()
+        wait_until(lambda:js("document.getElementById('capture-obs-source').options.length===2"))
+        assert js("""(()=>{
+            const rows=document.querySelector('.capture-source-fields');
+            const port=rows.querySelector('[data-capture-setting=obs_port]');
+            const secret=rows.querySelector('[data-capture-setting=obs_password]');
+            return rows.children[1].querySelector('#capture-obs-source') &&
+              rows.lastElementChild.contains(port) && rows.lastElementChild.contains(secret) &&
+              port.closest('label').textContent==='WebSocket port' && !secret.closest('label').textContent &&
+              secret.getAttribute('aria-label').includes('password') && secret.type==='password' &&
+              !secret.value && secret.placeholder==='Password';
+        })()""")
+        js("window.firstObsExample=document.getElementById('capture-obs-source').options[1]")
+        ocr.obs_sources.append('Second')
+        ocr.state = 'running'
+        ocr.notify()
+        wait_until(lambda:js("document.getElementById('capture-obs-source').options.length===3"))
+        assert js("""firstObsExample===document.getElementById('capture-obs-source').options[1] &&
+            [...document.querySelectorAll('.capture-obs-field :is(input,select)')].every(el=>el.disabled)""")
+        ocr.state = 'idle'
+        ocr.settings['source'] = 'screen'
+        ocr.obs_sources = []
+        ocr.notify()
+        wait_until(lambda:js("""[...document.querySelectorAll('.capture-obs-field')].every(el=>el.hidden) &&
+            document.getElementById('capture-source').value==='screen'"""))
         mode = "document.getElementById('capture-passthrough-mode')"
         assert js(mode+'.textContent') == 'Hold to disable'
         js(mode+'.click()')
@@ -2171,7 +2229,7 @@ with tempfile.TemporaryDirectory() as directory:
                 Math.abs(button.getBoundingClientRect().top-top)<2);
         })()""")
         assert js("navbarDisabled.contains(navbarDividerTool)&&navbarDisabled.contains(navbarLabelTool)")
-        js("""window.navbarTestDrag = (item, zone) => {
+        js("""window.navbarTestDrag = (item, zone, after=false) => {
             item.scrollIntoView({block:'nearest',inline:'nearest'});
             const source=item.getBoundingClientRect();
             const x=source.left+source.width/2, y=source.top+source.height/2;
@@ -2182,12 +2240,19 @@ with tempfile.TemporaryDirectory() as directory:
             if(!document.querySelector('.navbar-drag-preview'))throw Error('Missing drag preview');
             zone.scrollIntoView({block:'nearest',inline:'end'});
             const target=zone.getBoundingClientRect();
-            const toX=Math.min(innerWidth-2,zone.dataset.navbarButton ? target.left+2 : target.right-4);
+            const toX=Math.min(innerWidth-2,zone.dataset.navbarButton && !after ? target.left+2 : target.right-4);
             const toY=target.top+target.height/2;
             pointer(document,'pointermove',toX,toY);
             pointer(document,'pointerup',toX,toY);
         };
+        // Drop onto the marked members on both sides of their midpoints.
         navbarTestDrag(document.getElementById('pin'),navbarGroups.left);
+        navbarTestDrag(document.getElementById('pin'),document.getElementById('swap'));
+        """)
+        assert js("""pin.dataset.menuOwner===navbarMoreId && pin.nextElementSibling.id==='swap'""")
+        js("navbarTestDrag(pin,navbarGroups.left);navbarTestDrag(pin,document.getElementById('swap'),true)")
+        assert js("pin.dataset.menuOwner===navbarMoreId && pin.previousElementSibling.id==='swap'")
+        js("""navbarTestDrag(pin,navbarGroups.left);
         navbarTestDrag(navbarDividerTool,navbarGroups.left);
         navbarTestDrag(navbarLabelTool,navbarGroups.left);
         """)
@@ -2458,7 +2523,11 @@ with tempfile.TemporaryDirectory() as directory:
             assert event.isAccepted()
         wait_until(lambda:window.manager.import_thread is None and js(
             "document.getElementById('dictionary-import-status')?.textContent.includes('1 imported')"))
-        assert js("!lookupArea.classList.contains('no-dictionaries')")
+        first_dictionary = "document.querySelector('#main-dictionary-list .popup-dictionary-row input')"
+        wait_until(lambda:js(first_dictionary+"?.getAttribute('aria-label')==='Enable Food'"))
+        assert js("lookupArea.classList.contains('no-dictionaries') && !"+first_dictionary+".checked")
+        js(first_dictionary+".click()")
+        wait_until(lambda:js("!lookupArea.classList.contains('no-dictionaries')"))
         js("closeSettings();setQuery('/')")
         window.search('/')
         wait_until(lambda:js("results.textContent.includes('No matches')"))

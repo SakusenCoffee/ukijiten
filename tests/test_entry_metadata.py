@@ -43,6 +43,19 @@ class MetadataTests(unittest.TestCase):
         importer.run()
         return messages[0]
 
+    def test_new_archives_are_disabled_above_existing_user_choices(self):
+        def add(name):
+            return self.archive(name, [[name,'','','',0,['a term']]], 'term_bank_1.json')
+        old = add('Old')
+        self.load(old)
+        with self.db:
+            self.db.execute('UPDATE dictionaries SET enabled=1')
+        self.load(add('First'),add('Second'))
+        order = 'SELECT title,enabled FROM dictionaries ORDER BY sort_order,id'
+        self.assertEqual(self.db.execute(order).fetchall(),[('First',0),('Second',0),('Old',1)])
+        self.load(add('Third'),old)
+        self.assertEqual(self.db.execute(order).fetchall(),[('Third',0),('First',0),('Second',0),('Old',1)])
+
     def test_combined_word_and_metadata_archive_stays_searchable_in_a_preset(self):
         from dictionary_groups import dictionary_snapshot, lookup_sources
         path = self.archive('Combined', [['先生', 'freq', 24]])

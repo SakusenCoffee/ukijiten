@@ -177,15 +177,27 @@
 #inline-settings .capture-ocr-fields input[type=number] { width:64px; }
 #inline-settings .capture-ocr-fields select { width:auto;min-width:0;max-width:100%; }
 @container (max-width:460px) { .capture-ocr-fields { grid-template-columns:minmax(0,1fr); } }
-#inline-settings .capture-page #capture-source { min-width:min(148px,50%); }
-#inline-settings .capture-page #capture-obs-source { width:min(58%,300px);min-width:0; }
+.capture-source-fields { container-type:inline-size;grid-template-columns:minmax(0,1fr); }
+.capture-source-fields label { justify-content:flex-start;gap:8px; }
+.capture-source-fields .capture-actions { align-items:center;margin:0; }
+.capture-area-actions > label { white-space:nowrap;max-width:100%; }
+.capture-obs-connection:not([hidden]) { display:flex;flex-wrap:wrap;align-items:center;gap:8px; }
+.capture-obs-connection label:last-child { flex:1 1 105px;max-width:192px; }
+#inline-settings .capture-page #capture-source { width:auto;min-width:0;max-width:55cqi; }
+#inline-settings .capture-page #capture-source:has([value=obs]:checked) { width:clamp(68px,18cqi,120px); }
+#inline-settings .capture-page #capture-obs-source { width:min(65%,260px);min-width:0; }
 #inline-settings .capture-page .capture-fields input:is([type=text],[type=password]) { width:min(52%,240px);min-width:0; }
+#inline-settings .capture-page .capture-obs-connection input[type=password] {
+  width:100%;box-sizing:border-box;height:30px;min-height:0;padding:3px 9px;
+  background:var(--ui-slot,var(--panel));color:var(--ui-fg,var(--text));
+  border:1px solid var(--ui-stroke,var(--line));border-radius:var(--ui-corner,5px);
+}
 #inline-settings .capture-fields input[type=number] { width:86px; }
 .capture-actions button:disabled { opacity:.45;cursor:default; }
 .capture-actions [hidden],#capture-text-actions[hidden] { display:none!important; }
 .capture-status:empty { display:none; }
 .capture-actions,.capture-status { margin-bottom:12px; }
-.capture-controls #capture-game-window-section > .capture-actions,.capture-controls .capture-status { margin:9px 0 0; }
+.capture-controls .capture-status { margin:9px 0 0; }
 .capture-source-fields { border-top:1px solid var(--line);padding-top:14px;margin-top:15px; }
 .capture-overlay-row { display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-top:10px; }
 .capture-overlay-actions { display:flex;gap:6px;flex-wrap:wrap; }
