@@ -1,5 +1,5 @@
 """Procedural decorations for the dictionary. All coordinates are logical pixels."""
-from math import pi, sin
+from math import cos, pi, sin
 from random import Random
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -123,6 +123,65 @@ def _sakura_branch(p):
             p.restore()
 
 
+def _blossom(p):
+    """One full flower for the nearer part of the drift."""
+    p.translate(48, 48)
+    petal = QPainterPath(QPointF(0, 0))
+    petal.cubicTo(-12, -6, -30, -34, -6, -42)
+    petal.quadTo(-3, -43, 0, -36)
+    petal.quadTo(3, -43, 7, -41)
+    petal.cubicTo(30, -34, 15, -5, 0, 0)
+    for tint in ('#ffe7ed', '#fff8ef', '#ffcbde', '#fff0f6', '#ffdfe9'):
+        p.rotate(72)
+        gradient = QRadialGradient(1, -4, 40)
+        gradient.setColorAt(0, QColor('#af365e'))
+        gradient.setColorAt(.38, QColor('#ee80a0'))
+        gradient.setColorAt(.92, QColor(tint))
+        gradient.setColorAt(1, QColor('#ffbbcd'))
+        p.fillPath(petal, gradient)
+        p.strokePath(petal, QPen(QColor('#99f69ab7'), .9))
+        for x in (-10, -3, 5, 12):
+            vein = QPainterPath(QPointF(0, -6))
+            vein.quadTo(x*.8, -16, x, -32+abs(x)*.5)
+            p.strokePath(vein, QPen(QColor('#48b93662'), .8))
+    for i in range(19):
+        p.rotate(360/19)
+        tip = QPointF(1, -10-5*sin(7.3*i))
+        p.setPen(QPen(QColor('#fff4c7'), .75))
+        p.drawLine(QPointF(0, -1), tip)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor('#ffc05f'))
+        p.drawEllipse(tip, 1.45, 1.45)
+
+
+def _drift(p, flower, w, h, left, t, branch_scale, branch_top):
+    # Each gust starts with small, distant flowers. The lead blossom swings
+    # into the foreground while its slower companion stays farther away.
+    cycle, elapsed = divmod(t + .65, 11)
+    phase = cycle * 2.4
+    # Measure from the outside edge of the branch, even on a narrow avatar.
+    for delay, depth, twig_x, twig_y in ((0, 1, 285, 24), (1.8, .46, 161, 76)):
+        age = (elapsed-delay) / (7.9-.7*depth+.55*cos(phase))
+        if not 0 < age < 1:
+            continue
+        u = age*age*(3-2*age)
+        sway = min(1, age*4)
+        reach = .62+.17*cos(phase+depth)
+        x = (1-age)*twig_x*branch_scale + w*(reach*age+.045*sway*sin(11*age+phase))
+        y = (1-age)*(branch_top+twig_y*branch_scale) + h*(
+            .61*age+.48*age*age+.025*sway*sin(16*age+phase+depth))
+        size = min(96, w*.15, h*.15)*(.17+.83*u)*depth
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setOpacity(p.opacity() * min(.86, 6*age, 10*(1-age)))
+        p.translate(x if left else w-x, y)
+        p.rotate(-29+60*sin(phase+age*7))
+        p.scale(size/96, size/96*(.76+.24*sin(phase+age*13)))
+        p.rotate(phase*40+age*172)
+        p.drawPixmap(-48, -48, flower)
+        p.restore()
+
+
 def _raindrop(p, length):
     head = QPointF(1.5, length+1)
     tail = QPointF(1.5 + length*.23, 1)
@@ -167,6 +226,7 @@ class Weather:
             self.sprites = [_sprite(18, 18, lambda p: _snowflake(p, r)) for r in (1.1, 1.8, 2.6, 4.8)]
         elif effect == 'sakura':
             self.branch = _sprite(418, 227, _sakura_branch)
+            self.blossom = _sprite(96, 96, _blossom)
 
             def petal(p):
                 p.translate(5, 6)
@@ -194,10 +254,11 @@ class Weather:
             tree = avatar or bounds
             left = tree.right() < bounds.right()
             scale = min(1.23, w/780, h/550, tree.width()/418, tree.height()/227)
+            branch_top = tree.top()-bounds.top()
             painter.save()
             if not avatar:
                 painter.setOpacity(painter.opacity()*.48)
-            painter.translate(0 if left else w, tree.top()-bounds.top())
+            painter.translate(0 if left else w, branch_top)
             painter.scale(-scale if left else scale, scale)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.drawPixmap(-418, 0, self.branch)
@@ -211,6 +272,7 @@ class Weather:
                 painter.scale((.38+z)*(.17+.83*abs(sin(t*1.9+phase))), .56+.65*z)
                 painter.drawPixmap(-5, -6, self.petal)
                 painter.restore()
+            _drift(painter, self.blossom, w, h, left, t, scale, branch_top)
         else:
             storm = self.effect == 'storm'
             if storm:

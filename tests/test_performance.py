@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -180,6 +181,28 @@ class PopupSettingsTests(unittest.TestCase):
 
 
 class FolderTests(unittest.TestCase):
+    def test_folder_changes_within_one_filesystem_timestamp(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            first = folder/'a.png'
+            second = folder/'b.gif'
+            first.touch()
+            catalog = MediaCatalog()
+            stamp = folder.stat()
+            # Two creates on ext4 can have the same timestamps and directory size.
+            tick = max(stamp.st_mtime_ns, stamp.st_ctime_ns)
+            with patch('media_catalog.os.stat', return_value=stamp), patch('media_catalog.time_ns', return_value=tick):
+                self.assertEqual(catalog.files(folder), [str(first)])
+                second.touch()
+                self.assertEqual(catalog.files(folder), [str(first), str(second)])
+                first.unlink()
+                self.assertEqual(catalog.files(folder), [str(second)])
+            with patch('media_catalog.time_ns', return_value=tick + 5_000_000_000), \
+                    patch('media_catalog.os.scandir', wraps=os.scandir) as scan:
+                catalog.files(folder).clear()
+                self.assertEqual(catalog.files(folder), [str(second)])
+                scan.assert_called_once()
+
     def test_cache_invalidation_no_image_decode_and_independent_lists(self):
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory)

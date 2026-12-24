@@ -2156,6 +2156,9 @@ with tempfile.TemporaryDirectory() as directory:
             assert window.settings['avatar']==saved_avatar and not window.avatar.display_pixmap().isNull()
             wait_until(lambda:js("!!document.getElementById('manga-ocr')"))
             assert window.web.page().renderProcessPid()!=renderer
+            for surface in window.web.findChildren(QWidget):
+                if surface.inherits('QQuickWidget'):
+                    assert not surface.testAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop)
         # Closing a pane can shift a live search to the left. Clearing it at
         # its new position must also leave the old position empty on expansion.
         js("""closeSettings();resetLookupGrid();

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog
+from PySide6.QtWidgets import QDialog, QFileDialog, QWidget
 
 from image_editor import ImageEditDialog
 
@@ -49,6 +49,11 @@ def check_appearance(window, root, js, wait_until):
     wait("motion.animation.effect==='sakura' && "
          "lookupCells.get(1).frame.contentWindow.lookupPanePreferences().animation.effect==='sakura'")
     assert window.pane_animation.clock.isActive()
+    # QWidget.grab() uses software stacking, even when the desktop compositor
+    # is drawing the transparent WebEngine surface on top of native siblings.
+    for surface in window.web.findChildren(QWidget):
+        if surface.inherits('QQuickWidget'):
+            assert not surface.testAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop)
     theme('parchment', 'dictionary')
     wait("paneTheme('dictionary').theme==='parchment' && lookupCells.get(1).frame.contentWindow.effectivePaneColor()===effectivePaneColor()")
     assert js(frame_check)

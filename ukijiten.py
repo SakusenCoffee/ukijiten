@@ -1753,6 +1753,14 @@ class FloatingDictionary(QWidget):
 
     def page_ready(self, loaded):
         if loaded:
+            # A translucent Qt WebEngine page marks its internal render surface
+            # as always on top, bypassing the QWidget sibling order during
+            # desktop composition. Restore normal stacking for each new page,
+            # including the replacement created after a tray idle release.
+            for surface in self.web.findChildren(QWidget):
+                if surface.inherits('QQuickWidget'):
+                    surface.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, False)
+            self.update()
             self.page_loaded = True
             self.update_dictionary_availability()
             if self.pending_frontend_query:

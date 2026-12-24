@@ -28,8 +28,9 @@ Each theme has a pane color. Changing themes preserves the opacity set under **S
 
 ## Animation
 
-Open **Settings → Main pane → Animation** below the border controls. Choose **Falling snow**, **Sakura tree**, **Rain** or **Thunderstorm**. The effects are silent and start off. The layer appears over the text and controls. You can still select, click and drag through it. Changing the theme or turning the border off leaves the animation unchanged.
+Open **Settings → Main pane → Animation** below the border controls. Choose **Falling snow**, **Sakura tree**, **Rain** or **Thunderstorm**. The effects are silent and start off. They appear above the background image, text and controls even at 100% background opacity. You can still select, click and drag through them. Changing the theme or turning the border off leaves the animation unchanged.
 
+- **Sakura tree** mixes falling petals with occasional whole blossoms that grow as they drift toward you. Their maximum size adjusts to the window.
 - **Choose image…** loads a local GIF, animated WebP or APNG. Still images work too. The file selector lists the formats available on your system. Images fill the selected panes and keep their proportions. Transparent images leave the text underneath visible.
 - **Choose folder…** rotates through supported images in filename order. Change **Interval (s)** to set the time for each file. The eye switches a source on or off. **×** forgets the selection and leaves the original files in place.
 - **Include side pane** extends the same effect across the avatar. **Except when faded** hides it on both panes when the main pane fades. Both options start on. Turn the latter off to keep the effect on a visible avatar while the dictionary is faded.
