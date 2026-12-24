@@ -271,6 +271,7 @@ function animatePaneContent(node=document.getElementById('inline-settings')||doc
   paneTransitions.set(node,node.animate([{opacity:.64},{opacity:1}],{duration:145,easing:'ease-out'}));
 }
 function closeSettings({preserveCapture=false}={}) {
+  document.getElementById('uki-anki')?.release();
   setNavbarEditing(false);
   window.dispatchEvent(new Event('ukijiten-dismiss-menus'));
   if(!preserveCapture&&typeof leaveCapturePane === 'function')leaveCapturePane();
@@ -289,7 +290,7 @@ function closeSettings({preserveCapture=false}={}) {
 }
 function updateBackgroundVisibility(){
   const area=document.getElementById('inline-settings');
-  const pane=!area?'dictionary':area.querySelector('#reading-stats')?'stats':area.dataset.page==='translation'?'translation':area.dataset.page==='popup'?'popup':['dictionaries','collapse-defaults'].includes(area.dataset.page)?'dictionary':'settings';
+  const pane=!area?'dictionary':area.querySelector('#reading-stats')?'stats':area.dataset.page==='translation'?'translation':area.dataset.page==='popup'?'popup':['dictionaries','collapse-defaults','anki'].includes(area.dataset.page)?'dictionary':'settings';
   panel.classList.toggle('background-image-disabled',motion.background_hidden||motion['background_show_'+pane]===false);
   panel.dataset.backgroundPane=pane;
   syncPaneTint();
@@ -1073,6 +1074,7 @@ if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
     if(source)openReadingHistory({source}, () => app.screen_ocr_open());
   });
   app.stats_updated.connect(payload => updateLookupViews('receiveReadingStats', payload));
+  app.anki_state.connect(payload => updateLookupViews('receiveAnkiState', JSON.parse(payload)));
   app.webdav_checked.connect((key, message) => updateLookupViews('webdavChecked',key,message));
   app.stats_insights.connect((request, payload) => updateLookupViews('ankiInsightsLoaded', request, JSON.parse(payload)));
   app.manga_area_preview.connect(image => updateLookupViews('showMangaAreaPreview', image));
@@ -1095,6 +1097,7 @@ if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
     'manga-ocr': 'manga_ocr_open',
     'screen-ocr': 'screen_ocr_open',
     stats: 'reading_stats',
+    anki: 'open_anki_reviewer',
     translation: 'translation',
     popup: 'popup_settings',
     dictionaries: 'dictionaries',
@@ -1180,7 +1183,7 @@ document.getElementById('dictionaries').onclick = () => openToolbarPane('diction
 document.getElementById('reading-stats-button').onclick = () => openToolbarPane('reading_stats');
 document.getElementById('translation-button').onclick = () => openToolbarPane('translation');
 document.getElementById('screen-ocr-button').onclick = () => openToolbarPane('screen_ocr_open');
-document.getElementById('anki-button').onclick = () => app?.open_anki_reviewer();
+document.getElementById('anki-button').onclick = () => openToolbarPane('open_anki_reviewer');
 document.getElementById('settings').onclick = () => openToolbarPane('settings');
 pin.onclick = () => { showPanel(); if (app) app.keep_above(updateKeepAbove); };
 function updatePaneFadeToggle() {

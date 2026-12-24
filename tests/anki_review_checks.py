@@ -1,6 +1,7 @@
 """Exercise the navbar and real card renderer with an in-memory AnkiConnect fixture."""
 import base64
 import json
+from threading import Event
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
@@ -9,6 +10,7 @@ from PySide6.QtTest import QTest
 
 def check_anki_review(window, js, wait_until):
     state = {'side': '', 'reviews': [], 'syncs': 0, 'online': True}
+    reveal = Event()
     data = dict(id='17', noteId='9', deck={'name': 'JP'}, templateIndex=1)
     markup = dict(cardId='17', questionHtml=(
         '<ruby>水<rt>みず</rt></ruby><img src="絵 1.gif">'
@@ -30,6 +32,8 @@ def check_anki_review(window, js, wait_until):
             return data
         if method == 'cards.render':
             return markup
+        if method == 'notes.get':
+            return {'fields': {'Meaning': 'water'}, 'noteType': {'name': 'Typed'}}
         if method == 'media.get':
             assert params['filename'] == '絵 1.gif'
             gif = b'GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01D\x00;'
@@ -43,6 +47,7 @@ def check_anki_review(window, js, wait_until):
             state['side'] = 'question'
             return {'changed': True}
         if method == 'reviewer.showAnswer':
+            assert reveal.wait(12)
             state['side'] = 'answer'
             return {'changed': True}
         if method == 'reviewer.answer':
@@ -54,20 +59,15 @@ def check_anki_review(window, js, wait_until):
             return {'collectionComplete': True}
         raise AssertionError(method)
 
-    def open_window():
-        js("document.getElementById('anki-button').click()")
-        wait_until(lambda: getattr(window, 'anki_reviewer', None) is not None)
-        review = window.anki_reviewer
-        wait_until(lambda: not review.busy)
-        return review
+    def click(identifier):
+        js(f'document.getElementById("{identifier}").click()')
 
-    def close_window(review):
-        review.close()
-        wait_until(lambda: not window.anki_reviewer)
-        wait_until(lambda: js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'false')
+    def enabled(identifier):
+        return js(f'!!document.querySelector("#{identifier}:enabled:not([hidden])")')
 
     def ready():
-        return not review.busy and review.card_ready
+        return (not review.busy and review.card_ready and review.positioned and
+                review.view and review.view.isVisible())
 
     def card_js(script):
         values = []
@@ -79,52 +79,122 @@ def check_anki_review(window, js, wait_until):
           patch('anki_review.anki_request', side_effect=AssertionError('unexpected legacy request')),
           patch('yomitan_profile.overlay_profile', return_value=None)):
         assert js("!!document.querySelector('#anki-button svg')")
-        review = open_window()
-        assert review.mode == 'home', review.status.text()
-        assert window.has_owned_popup()
+        click('anki-button')
+        wait_until(lambda: enabled('anki-study'))
+        review = window.anki_reviewer
+        assert review.mode == 'home' and not window.has_owned_popup()
+        assert js("document.getElementById('inline-settings')?.dataset.page==='anki'")
         assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'true'
-        assert open_window() is review
-        review.open_browser.click()
-        wait_until(ready)
-        assert review.mode == 'browse'
+        click('anki-browse')
+        wait_until(lambda: ready() and enabled('anki-flip'))
+        assert review.mode == 'browse' and not review.view.isWindow()
+        assert review.view.window() is window and review.view.y() > 50
         assert review.view.profile_private.isOffTheRecord()
+        js("""{
+            const menu = document.createElement('div');
+            menu.id='anki-check-menu';
+            menu.popover='manual';
+            menu.style.cssText='width:44px;height:44px;position:fixed;inset:0;margin:auto';
+            document.body.append(menu);
+            menu.showPopover();
+        }""")
+        wait_until(lambda: not review.view.mask().isEmpty())
+        js("document.getElementById('anki-check-menu').remove()")
+        wait_until(lambda: review.view.mask().isEmpty())
         assert card_js('[typeof qt,document.images[0].naturalWidth,getComputedStyle(document.querySelector("#qa")).color]') == [
             'undefined', 1, 'rgb(10, 145, 84)']
-        review.flip.click()
-        wait_until(ready)
+        click('anki-flip')
+        wait_until(lambda: ready() and review.back)
         assert card_js('document.querySelector("#qa").textContent') == 'water'
         assert card_js('localStorage.getItem("my-mode")') == 'vertical'
         assert not state['reviews']
-        review.search.setText('absent')
-        review.search_button.click()
-        wait_until(lambda: not review.busy and review.mode == 'empty')
-        review.home.click()
-        wait_until(lambda: not review.busy)
-        review.study.click()
-        wait_until(ready)
-        QTest.keyClick(review, Qt.Key.Key_Space)
-        wait_until(lambda: ready() and review.back)
-        assert review.ratings[2].text() == 'Good\n5d'
-        QTest.keyClick(review, Qt.Key.Key_3)
-        review.rate(2)
-        wait_until(lambda: not review.busy and review.mode == 'home')
-        assert state['reviews'] == ['good']
-        assert review.finish_sync.isVisible()
-        review.finish_sync.click()
-        wait_until(lambda: not review.busy)
-        assert state['syncs'] == 1 and review.status.text() == 'Synced'
-        close_window(review)
-        state['online'] = False
-        review = open_window()
-        assert review.mode == 'offline' and 'Open Anki' in review.status.text()
-        state['online'] = True
-        review.retry.click()
-        wait_until(lambda: not review.busy)
-        assert review.mode == 'home'
-        close_window(review)
 
-    # The offscreen platform can leave no active window after a dialog closes.
-    # A scripted click won't restore focus like a real click. Wait for both Qt
-    # and the page to finish the handoff before opening the next navbar menu.
-    window.activateWindow()
-    wait_until(lambda: window.isActiveWindow() and js('windowActive && !ownedPopupOpen'))
+        # The same session follows the built-in page through a split, another
+        # app page, closing the split, and hiding the dictionary via the avatar.
+        token = review.token
+        click('lookup-split')
+        wait_until(lambda: review.token != token and ready() and
+                   review.view.width() < window.web.width()*.65 and
+                   js("!!ankiCell()?.frame?.contentDocument.getElementById('uki-anki')"))
+        assert review.back and card_js('document.querySelector("#qa").textContent') == 'water'
+        click('settings')
+        wait_until(lambda: not review.view.isVisible())
+        click('anki-button')
+        wait_until(ready)
+        js("setLookupPaneView(ankiCell().id,'dictionary');closeExtraLookups()")
+        wait_until(lambda: not review.token and not review.view.isVisible() and not js('motion.lookup_split'))
+        review.release_hidden()
+        assert review.view is None
+        click('anki-button')
+        wait_until(lambda: ready() and enabled('anki-flip'))
+        assert review.back and review.view.width() > window.web.width()*.70
+        js("setPanelVisible(false,true)")
+        wait_until(lambda: not review.view.isVisible())
+        js("showPanel()")
+        wait_until(ready)
+
+        with patch.dict(markup, questionHtml='水 [[type:Meaning]]', answerHtml='[[type:Meaning]]'):
+            js("document.querySelector('.anki-search').requestSubmit()")
+            wait_until(lambda: ready() and review.typing_answer())
+            wait_until(lambda: card_js('document.activeElement.id') == 'typeans')
+            field = review.view.focusProxy() or review.view
+            QTest.keyClicks(field, 'water r123')
+            wait_until(lambda: card_js('document.querySelector("#typeans").value') == 'water r123')
+            click('dictionary-home')
+            wait_until(lambda: not review.token)
+            review.release_hidden()
+            click('anki-button')
+            wait_until(lambda: ready() and enabled('anki-night'))
+            night = review.night
+            click('anki-night')
+            wait_until(lambda: card_js('document.body.classList.contains("nightMode")') != night)
+            assert card_js('document.querySelector("#typeans").value') == 'water r123'
+            QTest.keyClick(field, Qt.Key.Key_Return)
+            wait_until(lambda: ready() and review.back)
+            assert card_js('document.querySelector("#typedResponse").textContent') == 'water r123'
+            assert card_js('document.querySelector("#typedResponse .typeBad").textContent') == ' r123'
+            assert card_js('document.querySelector("#typedCorrection").textContent') == 'water'
+            wait_until(lambda: enabled('anki-night'))
+            click('anki-night')
+            assert not state['reviews']
+        js("document.getElementById('anki-query').value='absent';document.querySelector('.anki-search').requestSubmit()")
+        wait_until(lambda: review.mode == 'empty' and enabled('anki-home'))
+        click('anki-home')
+        wait_until(lambda: enabled('anki-study'))
+        click('anki-study')
+        wait_until(lambda: ready() and review.mode == 'study' and enabled('anki-flip'))
+        # Anki can still be revealing the answer when the user switches back
+        # to the dictionary. Keep the result without showing a stray card.
+        try:
+            QTest.keyClick(review.view.focusProxy() or review.view, Qt.Key.Key_Space)
+            wait_until(lambda: review.busy)
+            click('dictionary-home')
+            wait_until(lambda: not review.token and not review.view.isVisible())
+        finally:
+            reveal.set()
+        wait_until(lambda: not review.busy and review.back)
+        assert not review.view.isVisible() and not state['reviews']
+        click('anki-button')
+        wait_until(lambda: ready() and review.back and js("!!document.querySelector('[data-rating=good]:enabled')"))
+        assert card_js('document.querySelector("#qa").textContent') == 'water'
+        assert js("document.querySelector('[data-rating=good]').textContent") == 'Good5d'
+        js("for(let i=0;i<2;i++)document.querySelector('[data-rating=good]').click()")
+        wait_until(lambda: enabled('anki-finish-sync') and review.mode == 'home')
+        assert state['reviews'] == ['good']
+        click('dictionary-home')
+        wait_until(lambda: not review.token)
+        click('anki-button')
+        wait_until(lambda: enabled('anki-finish-sync'))
+        click('anki-finish-sync')
+        wait_until(lambda: state['syncs'] == 1 and review.status == 'Synced' and enabled('anki-refresh'))
+        state['online'] = False
+        click('anki-refresh')
+        wait_until(lambda: review.mode == 'offline' and enabled('anki-reconnect'))
+        assert 'Open Anki' in review.status
+        state['online'] = True
+        click('anki-reconnect')
+        wait_until(lambda: review.mode == 'home' and enabled('anki-study'))
+        click('dictionary-home')
+        wait_until(lambda: not review.token)
+        assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'false'
+        window.release_anki_pane()

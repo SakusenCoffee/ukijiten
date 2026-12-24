@@ -5,7 +5,7 @@ import mimetypes
 import sys
 from urllib.parse import quote
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QIODevice, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QCoreApplication, QEasingCurve, QIODevice, QPropertyAnimation, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWebEngineCore import (
     QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
@@ -13,7 +13,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 import shiboken6
-from anki_card_content import SOUND
+from anki_card_content import COMPARE_TYPED, SOUND
 
 
 def register_card_scheme():
@@ -31,7 +31,6 @@ def card_document(card, back, night):
     css = '' if card.css in markup else card.css
     mode = 'nightMode night_mode' if night else ''
     platform = {'darwin': 'mac', 'win32': 'win'}.get(sys.platform, 'linux')
-    colors = 'color:#eee;background:#202124' if night else 'color:#222;background:white'
 
     def sound(match):
         name = html.unescape(match[1])
@@ -44,19 +43,25 @@ def card_document(card, back, night):
                 f'<path d="M13 9v14l10-7Z"/></svg><audio src="{src}" preload="none"></audio></a>')
 
     markup = SOUND.sub(sound, markup)
+    compare = COMPARE_TYPED if 'id="typedResponse"' in markup else ''
     return f"""<!doctype html>
 <html class="{platform} {mode}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline';
 script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:;
 font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body {{{colors};margin:16px;overflow-wrap:anywhere}} img, video, audio {{max-width:100%}}
+<style>body {{color:#222;background:white;margin:16px;overflow-wrap:anywhere}}
+body.nightMode {{color:#eee;background-color:#202124;color-scheme:dark}}
+img, video, audio {{max-width:100%}}
 img, video {{height:auto}} #qa {{min-height:1em}}
 .replay-button svg {{width:32px;height:32px;vertical-align:middle}}
 .replay-button circle {{fill:#f6f6f6;stroke:#777}} .replay-button path {{fill:#444}}
-#typeans {{font:inherit;max-width:100%}} #typedResponse:not(:empty) {{opacity:.75}}
+#typeans {{font:inherit;max-width:100%;box-sizing:border-box;line-height:1.75}}
+input#typeans {{width:100%}} code#typeans {{white-space:pre-wrap;font-variant-ligatures:none}}
+.typeGood {{background:#afa;color:#000}} .typeBad {{background:#faa;color:#000}}
+.typeMissed {{background:#ccc;color:#000}}
 {css}</style>
-<script>var onUpdateHook=[],onShownHook=[];</script></head>
+<script>var onUpdateHook=[],onShownHook=[];{compare}</script></head>
 <body class="card card{int(card.ordinal)+1} {mode}"><div id="qa">{markup}</div>
 <script>for (const fn of [...onUpdateHook,...onShownHook]) {{try {{fn()}} catch (_) {{}}}}</script>
 </body></html>""".encode()
@@ -170,9 +175,20 @@ class CardView(QWebEngineView):
     rendered = Signal(bool)
 
     def __init__(self, reviewer, parent):
+        # Load the optional widget binding before WebEngine creates its
+        # rendering surface. A plain QWidget backend still works without it.
+        try:
+            from PySide6.QtQuickWidgets import QQuickWidget
+        except ImportError:
+            QQuickWidget = None
         super().__init__(parent)
-        # A stacked widget reorders child views when it raises a page. Give the
-        # profile a stable owner and retire it only after its page is gone.
+        self.quick_type = QQuickWidget
+        self.present = False
+        self.fade = QPropertyAnimation(self)
+        self.fade.setPropertyName(b'opacity')
+        self.fade.setEasingCurve(QEasingCurve.Type.InOutCubic)
+        self.fade.finished.connect(self.fade_finished)
+        # Keep the private profile alive until the last page has been retired.
         profile = self.profile_private = QWebEngineProfile(QCoreApplication.instance())
         profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
         self.guard = _OfflineOnly(profile)
@@ -197,6 +213,33 @@ class CardView(QWebEngineView):
         self.setAcceptDrops(False)
         self.revision = 0
         self.loadFinished.connect(self.loaded)
+
+    def set_present(self, visible, duration=0):
+        """Fade the card's actual surface along with the outer dictionary."""
+        if self.present == visible:
+            return
+        self.present = visible
+        self.page().setAudioMuted(not visible)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not visible)
+        self.fade.stop()
+        layer = self.focusProxy()
+        if self.quick_type and isinstance(layer, self.quick_type) and layer.quickWindow():
+            item = layer.quickWindow().contentItem()
+            if duration:
+                layer.setClearColor(QColor('transparent'))
+                self.fade.setTargetObject(item)
+                self.fade.setDuration(duration)
+                self.fade.setStartValue(item.opacity())
+                self.fade.setEndValue(float(visible))
+                self.show()
+                self.fade.start()
+                return
+            item.setOpacity(float(visible))
+        self.setVisible(visible)
+
+    def fade_finished(self):
+        if not self.present:
+            self.hide()
 
     def loaded(self, ok):
         revision = self.revision
@@ -225,10 +268,20 @@ class CardView(QWebEngineView):
     def show_card(self, card, back, night):
         self.navigate(card_document(card, back, night), night)
 
+    def set_night(self, night):
+        # Reloading loses the typed response, playback position and scroll.
+        self.page().setBackgroundColor(QColor('#202124' if night else '#ffffff'))
+        self.page().runJavaScript("""
+            for (const node of [document.documentElement, document.body]) {
+                for (const mode of ['nightMode', 'night_mode']) node.classList.toggle(mode, %s);
+            }
+        """ % ('true' if night else 'false'))
+
     def reset(self):
         if self.handler.document:
             self.navigate(b'<!doctype html><title></title>', False)
 
     def shutdown(self):
+        self.fade.stop()
         self.stop()
         self.handler.shutdown()

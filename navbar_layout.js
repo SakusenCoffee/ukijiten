@@ -192,7 +192,7 @@ function navbarHighlightStyle(style) {
 function syncNavbarHighlights() {
   const page = document.getElementById('inline-settings')?.dataset.page;
   const pages = {'reading-stats-button':'stats','screen-ocr-button':'screen-ocr',
-    'translation-button':'translation',settings:'settings',dictionaries:'dictionaries'};
+    'translation-button':'translation','anki-button':'anki',settings:'settings',dictionaries:'dictionaries'};
   for (const node of navbar.querySelectorAll('button[id]')) {
     const id = node.id;
     const style = motion.navbar_layout.icons[id] || navbarStyle(id);

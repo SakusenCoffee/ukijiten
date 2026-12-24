@@ -70,6 +70,7 @@ class Card:
     token: str = ''
     revealed: bool = False
     eases: tuple = ()
+    repetitions: int | None = None
 
     @classmethod
     def native(cls, state):
@@ -92,7 +93,8 @@ class Card:
                  4: ('again', 'hard', 'good', 'easy')}.get(len(buttons), ())
         ratings = tuple((name, labels[i] if i < len(labels) else '') for i, name in enumerate(names))
         return cls(str(data['cardId']), data.get('deckName', ''), data['question'], data['answer'],
-                   data.get('css', ''), data.get('ord', 0), ratings, eases=tuple(buttons))
+                   data.get('css', ''), data.get('ord', 0), ratings, eases=tuple(buttons),
+                   repetitions=data.get('reps'))
 
 
 class Reviewer:
@@ -208,7 +210,17 @@ class Reviewer:
                                                           'reviewer is not available', 'not reviewing')):
                 return None
             raise
-        card = Card.classic(data) if data else None
+        if not data:
+            return None
+        # guiCurrentCard often omits both the repetition count and the template
+        # ordinal. A single-card read lets us distinguish consecutive reviews
+        # of the same learning card, and render the correct cloze or reverse.
+        if 'reps' not in data:
+            info = self.classic('cardsInfo', cards=[data['cardId']])
+            if not info or not info[0] or str(info[0].get('cardId')) != str(data['cardId']):
+                raise ValueError('The card in Anki changed. Refresh to continue.')
+            data = {**info[0], **data}
+        card = Card.classic(data)
         return self._content(card, data) if content else card
 
     def _wait_for_card(self, previous=None):
@@ -222,7 +234,8 @@ class Reviewer:
                 return None
             current = self.current()
             if current and (not previous or current.id != previous.id or
-                            (self.session and not current.revealed)):
+                            (self.session and not current.revealed) or
+                            (previous.repetitions is not None and current.repetitions == previous.repetitions + 1)):
                 self.card = current
                 return current
             if attempt + 1 < attempts:
@@ -255,7 +268,8 @@ class Reviewer:
         if self.profile and self.classic('getActiveProfile') != self.profile:
             raise ValueError('The Anki profile changed. Refresh to continue.')
         current = self.current(content=False)
-        if not current or current.id != card.id or current.eases != card.eases:
+        if (not current or current.id != card.id or current.eases != card.eases
+                or current.repetitions != card.repetitions):
             raise ValueError('The card in Anki changed. Refresh to continue.')
 
     def reveal(self):

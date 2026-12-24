@@ -109,7 +109,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_classic_uses_the_actual_offered_button_numbers_and_checks_card(self):
         self.review.session = ''
-        old = {'cardId': 10, 'ord': 1, 'question': 'a', 'answer': 'A',
+        old = {'cardId': 10, 'ord': 1, 'reps': 0, 'question': 'a', 'answer': 'A',
                'buttons': [1, 3, 4], 'nextReviews': ['1m', '10m', '5d']}
         self.legacy.side_effect = [old, old, True, old, True, dict(old, cardId=11)]
         self.assertEqual(self.review.resume().ratings[1], ('good', '10m'))
@@ -122,12 +122,49 @@ class ReviewTests(unittest.TestCase):
             self.review.rate('again')
         self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
 
+    def test_classic_again_can_return_the_same_card_after_the_review_is_committed(self):
+        self.review.session = ''
+        gui = {'cardId': 10, 'question': 'a', 'answer': 'A', 'buttons': [1, 2, 3, 4]}
+        before = [{'cardId': 10, 'ord': 1, 'reps': 0}]
+        after = [{'cardId': 10, 'ord': 1, 'reps': 1}]
+        self.legacy.side_effect = [
+            gui, before, gui, before, True, gui, before, True,
+            gui, before, gui, after,
+        ]
+        first = self.review.resume()
+        self.assertEqual(first.ordinal, 1)
+        self.review.reveal()
+        repeated = self.review.rate('again')
+        self.assertEqual(repeated.id, first.id)
+        self.assertFalse(repeated.revealed)
+        self.assertEqual(repeated.repetitions, 1)
+        self.assertEqual(self.review.reviewed, 1)
+        with self.assertRaises(ValueError):
+            self.review.rate('again')
+        # Another reviewer advanced this exact same card before our reveal.
+        self.legacy.side_effect = [gui, [{'cardId': 10, 'ord': 1, 'reps': 2}]]
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.review.reveal()
+        self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
+
     def test_classic_sync_acknowledgement_does_not_claim_completion(self):
         self.remote.return_value = None
         self.legacy.side_effect = [['JP'], 'test', 'test', None]
         self.assertEqual(self.review.connect(), ['JP'])
         self.assertIn('requested', self.review.sync())
         self.assertEqual(self.legacy.call_args.args[1], 'sync')
+
+    def test_classic_unadvanced_card_cannot_be_rated_twice(self):
+        self.review.session = ''
+        gui = {'cardId': 11, 'question': 'a', 'answer': 'A', 'buttons': [1, 2, 3, 4], 'reps': 0}
+        self.legacy.side_effect = lambda config, action, **params: gui if action == 'guiCurrentCard' else True
+        self.review.resume()
+        self.review.reveal()
+        with self.assertRaisesRegex(ValueError, 'previous card'):
+            self.review.rate('good')
+        with self.assertRaises(ValueError):
+            self.review.rate('good')
+        self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
 
     def test_media_rejects_non_collection_paths(self):
         for name in ('', '..', '/tmp/a', '../a', r'..\a', 'http://example.com', 'a\x00b'):

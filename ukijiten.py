@@ -293,6 +293,7 @@ class Bridge(QObject):
     lookup_detail_ready = Signal(int, int, str)
     stats_opened = Signal(str, str)
     stats_updated = Signal(str)
+    anki_state = Signal(str)
     webdav_checked = Signal(str, str)
     stats_insights = Signal(str, str)
     manga_area_preview = Signal(str)
@@ -497,6 +498,15 @@ class Bridge(QObject):
     @Slot()
     def open_anki_reviewer(self):
         self.owner.open_anki_reviewer()
+
+    @Slot(str, str, str)
+    def anki_review(self, token, action, raw):
+        try:
+            data = json.loads(raw)
+            if token and isinstance(data, dict):
+                self.owner.anki_action(token, action, data)
+        except (TypeError, ValueError, KeyError, OverflowError):
+            return
 
     @Slot()
     def translation(self):
@@ -1165,6 +1175,8 @@ class Bridge(QObject):
         self.owner.panel_hidden_by_avatar = hidden_by_avatar
         if changed:
             self.owner.fade_dictionary_overlay(visible)
+            if self.owner.anki_reviewer:
+                self.owner.anki_reviewer.update_visibility(animate=True)
             self.owner.pane_animation.panel_changed()
         self.owner.update_panel_input_mask(visible)
         self.owner.set_splitter_handle_visible(visible)
@@ -1313,6 +1325,8 @@ class FloatingDictionary(QWidget):
         self.web.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.web.setStyleSheet('QWebEngineView { background: transparent; }')
         self.bridge = Bridge(self)
+        self.anki_reviewer = None
+        QApplication.instance().aboutToQuit.connect(self.release_anki_pane)
         self.reset_style_shortcut = QShortcut(QKeySequence('Ctrl+Alt+0'), self)
         self.reset_style_shortcut.activated.connect(self.reset_appearance)
         self.connect_web_page()
@@ -1945,6 +1959,7 @@ class FloatingDictionary(QWidget):
         self.cancel_additional_lookups()
         self.page_loaded = False
         self.renderer_released = True
+        self.release_anki_pane()
         if isinstance(self.closed_view.get('query'), str):
             self.query = self.closed_view['query']
         previous = self.web.page()
@@ -2146,10 +2161,12 @@ class FloatingDictionary(QWidget):
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
+        scripts += '\n' + (ROOT / 'anki_pane.js').read_text()
         scripts += '\n' + (ROOT / 'theme_editor.js').read_text()
         scripts += '\n' + (ROOT / 'font_presets.js').read_text()
         scripts += '\n' + (ROOT / 'pane_animation.js').read_text()
-        markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() + '</style>', 1)
+        markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() +
+                                (ROOT / 'anki_pane.css').read_text() + '</style>', 1)
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
 
@@ -2250,6 +2267,7 @@ class FloatingDictionary(QWidget):
             paused = ocr.stats_paused
             self.close_learning_profile()
             self.start_learning_profile(prepared)
+            self.reset_anki_connection()
             ocr.set_stats_paused(paused)
             ocr.notify()
             if self.page_loaded:
@@ -2309,6 +2327,8 @@ class FloatingDictionary(QWidget):
             self.bridge.stats_updated.emit(self.reading_stats_payload())
 
     def lookup_view_arguments(self, view, identifier=''):
+        if view == 'anki':
+            return []
         if view == 'settings':
             return [self.settings]
         if view == 'stats':
@@ -2338,30 +2358,32 @@ class FloatingDictionary(QWidget):
         self.bridge.stats_opened.emit(self.reading_stats_payload(), history_source)
 
     def open_anki_reviewer(self):
-        from anki_window import ReviewWindow
         self.hide_hover_popup()
-        window = getattr(self, 'anki_reviewer', None)
-        if window is None:
+        if getattr(self, 'dictionary_overlay', None):
+            self.close_dictionary_manager()
+        self.web.page().runJavaScript('openAnkiPage()')
+
+    def anki_action(self, token, action, data):
+        if action == 'attach' and self.anki_reviewer is None:
+            from anki_pane import AnkiPane
             config = self.source_settings.values['anki']
             if not (config['enabled'] and config['backend'] == 'connect'):
                 config = self.dictionary_sources.values['anki']
-            preferred = next(iter(config.get('decks', [])), '')
-            window = ReviewWindow(self, dict(config), preferred, self.themes.frame()['theme'],
-                                  self.settings['navbar_layout']['palette'].get('highlight_color'),
-                                  directory=CONFIG_DIR)
-            self.anki_reviewer = window
-            window.finished.connect(self.anki_reviewer_closed)
-            self.web.page().runJavaScript("navbarButtons.get('anki-button')?.setAttribute('aria-pressed','true')")
-        if window.isMinimized():
-            window.showNormal()
-        window.show()
-        window.raise_()
-        window.activateWindow()
+            self.anki_reviewer = AnkiPane(self, CONFIG_DIR, copy.deepcopy(config))
+        if self.anki_reviewer:
+            self.anki_reviewer.action(token, action, data)
 
-    def anki_reviewer_closed(self):
-        self.anki_reviewer = None
-        self.web.page().runJavaScript("navbarButtons.get('anki-button')?.setAttribute('aria-pressed','false')")
-        self.anki_stats_feed.update()
+    def release_anki_pane(self):
+        if self.anki_reviewer:
+            self.anki_reviewer.shutdown()
+            self.anki_reviewer.deleteLater()
+            self.anki_reviewer = None
+
+    def reset_anki_connection(self):
+        if self.anki_reviewer:
+            self.release_anki_pane()
+            if self.page_loaded:
+                self.web.page().runJavaScript('updateLookupViews("reconnectAnkiPane")')
 
     def open_translation(self):
         self.hover_worker.cancel();self.lookup_worker.cancel();self.cancel_additional_lookups()
@@ -2646,6 +2668,7 @@ class FloatingDictionary(QWidget):
         if self.page_loaded and any(previous.get(key) != values[key] for key in ('day','anki')):
             self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
         if previous.get('anki') != values['anki']:
+            self.reset_anki_connection()
             self.stats_store.set_preference('anki_config_version', config_version(values['anki']))
             self.anki_stats_feed.config = copy.deepcopy(values['anki'])
             self.anki_stats_feed.paths = values['anki']['paths']
@@ -4103,6 +4126,7 @@ class FloatingDictionary(QWidget):
         if slide and slide.state() != QVariantAnimation.State.Stopped:
             slide.setCurrentTime(slide.duration())
         if self.quitting or not QSystemTrayIcon.isSystemTrayAvailable():
+            self.release_anki_pane()
             self.save_window_state()
             super().closeEvent(event)
             QApplication.instance().quit()
