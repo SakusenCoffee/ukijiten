@@ -200,35 +200,46 @@ class AnimationTests(unittest.TestCase):
         self.assertIsNone(self.layer.png)
         self.assertFalse(self.layer.png_timer.isActive())
 
-    def test_sakura_foreground_drifts_closer_respects_opacity_and_leaves_gaps(self):
+    def test_sakura_has_no_static_decoration_with_or_without_the_avatar(self):
+        self.layer.change('effect', 'sakura')
+        self.assertLessEqual(len(self.layer.weather.particles), 22)
+        self.layer.weather.particles = []
+        # During the gap between close petals both panes should be unobstructed.
+        with patch('pane_animation.monotonic', return_value=self.layer.started+10):
+            both = self.window.grab().toImage()
+            self.layer.change('side', False)
+            main_only = self.window.grab().toImage()
+        self.layer.change('effect', 'off')
+        bare = self.window.grab().toImage()
+        self.assertEqual(both, bare)
+        self.assertEqual(main_only, bare)
+
+    def test_sakura_petal_drifts_closer_respects_opacity_and_leaves_gaps(self):
         weather = Weather('sakura')
-        # Isolate whole blossoms from the bough and small background petals.
-        weather.branch.fill(Qt.GlobalColor.transparent)
+        # Isolate the one close petal from the smaller background petals.
         weather.particles = []
 
-        def frame(w, h, t, left=False):
+        def frame(w, h, t):
             image = QImage(w, h, QImage.Format.Format_RGBA8888)
             image.fill(Qt.GlobalColor.transparent)
-            avatar = QRectF(0 if left else w*.8, 0, w*.2, h)
             with QPainter(image) as painter:
                 painter.setOpacity(.65)
-                weather.paint(painter, QRectF(image.rect()), t, avatar)
+                weather.paint(painter, QRectF(image.rect()), t)
                 self.assertAlmostEqual(painter.opacity(), .65)
             return Image.frombytes('RGBA', (w, h), bytes(image.constBits())).getchannel('A')
 
         for w, h in ((1400, 850), (375, 235), (245, 410)):
             with self.subTest(window=(w,h)):
                 start = frame(w, h, .25).getbbox()
-                self.assertGreater(start[0], w/2)
-                self.assertLess(frame(w, h, .25, left=True).getbbox()[2], w/2)
                 near = frame(w, h, 5.3)
-                # The smaller, more distant flower is still above the lead one.
-                x, y, right, bottom = near.crop((0, h*3//5, w, h)).getbbox()
+                x, y, right, bottom = near.getbbox()
+                self.assertGreater(y, start[3])
+                self.assertLess(right, start[0])
                 diameter = max(right-x, bottom-y)
                 self.assertGreater(diameter, 2*max(start[2]-start[0], start[3]-start[1]))
-                self.assertLessEqual(diameter, min(96, w*.15, h*.15)+2)
+                self.assertLessEqual(diameter, min(72, w*.12, h*.12)+2)
                 self.assertLessEqual(near.getextrema()[1], 166)
-                self.assertGreater(near.histogram()[0], w*h*.98)
+                self.assertGreater(near.histogram()[0], w*h*.995)
                 self.assertIsNone(frame(w, h, 10).getbbox())
 
     def test_every_effect_moves_and_paints_only_its_foreground(self):

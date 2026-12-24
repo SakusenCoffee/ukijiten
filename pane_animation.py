@@ -305,9 +305,8 @@ class PaneAnimation(QWidget):
         main = self.owner.pane_clip_path(self.owner.web)
         side = self.owner.pane_clip_path(self.owner.avatar) if self.settings['side'] and self.owner.avatar.isVisible() else None
         bounds = main.boundingRect()
-        avatar = side.boundingRect() if side else None
-        if avatar:
-            bounds = bounds.united(avatar)
+        if side:
+            bounds = bounds.united(side.boundingRect())
         painter = QPainter(self)
         try:
             # Keep one coordinate system when the panes fade independently.
@@ -315,17 +314,17 @@ class PaneAnimation(QWidget):
             if side and self.strength == side_alpha:
                 main.addPath(side)
             elif side and side_alpha:
-                self.draw(painter, bounds, side, side_alpha, avatar)
+                self.draw(painter, bounds, side, side_alpha)
             if self.strength:
-                self.draw(painter, bounds, main, self.strength, avatar)
+                self.draw(painter, bounds, main, self.strength)
         finally:
             painter.end()
 
-    def draw(self, painter, bounds, shape, strength, avatar):
+    def draw(self, painter, bounds, shape, strength):
         painter.setClipPath(shape)
         painter.setOpacity(strength*self.opacity()/100)
         if self.weather:
-            self.weather.paint(painter, bounds, monotonic()-self.started, avatar)
+            self.weather.paint(painter, bounds, monotonic()-self.started)
         else:
             frame = self.movie.currentPixmap() if self.movie else self.still
             if not frame or frame.isNull() or bounds.isEmpty():

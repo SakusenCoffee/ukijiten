@@ -11,7 +11,7 @@ function appendAnimationControls(section) {
   group.innerHTML = '<div class="frame-options settings-source-buttons">'+
     '<div class="behavior-group"><label>Animation <select aria-label="Animation">'+
       '<option value="off">Off</option><option value="snow">Falling snow</option>'+
-      '<option value="sakura">Sakura tree</option><option value="rain">Rain</option>'+
+      '<option value="sakura">Sakura petals</option><option value="rain">Rain</option>'+
       '<option value="storm">Thunderstorm</option></select></label></div></div>'+
     '<div class="frame-options">'+
       '<label class="frame-match">Include side pane <input type="checkbox" data-side></label>'+
