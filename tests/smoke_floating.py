@@ -2413,11 +2413,20 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js(f"document.querySelector('#{first} img').classList.contains('mirrored')"))
         window.open_settings()
         wait_until(lambda:js("!!document.querySelector('.settings-reveal')"))
-        assert js("document.querySelector('.settings-reveal input').checked && document.querySelector('.settings-reveal select').value==='off'")
-        js("""document.querySelector('.settings-reveal input').click();
-            const revealSelect=document.querySelector('.settings-reveal select');
-            revealSelect.value='double';revealSelect.dispatchEvent(new Event('change'));""")
+        assert js("document.querySelector('.settings-reveal [value=hover]').checked && document.querySelectorAll('.settings-reveal input:checked').length===1")
+        assert not js("!!document.querySelector('.settings-reveal select')")
+        js("document.querySelector('.settings-reveal [value=hover]').closest('label').click()")
+        wait_until(lambda:not window.settings['avatar_reveal_hover'])
+        for mode in ('click', 'double', 'click', 'off', 'double'):
+            click_switch = 'click' if mode == 'off' else mode
+            js(f"document.querySelector('.settings-reveal [value={click_switch}]').closest('label').click()")
+            wait_until(lambda:window.settings['avatar_reveal_click']==mode)
+            assert js(f"""(() => {{
+                const selected = [...document.querySelectorAll('.settings-reveal input:checked')];
+                return selected.map(input => input.value).join() === ({json.dumps(mode)} === 'off' ? '' : {json.dumps(mode)});
+            }})()""")
         wait_until(lambda:window.settings['avatar_reveal_click']=='double' and not window.settings['avatar_reveal_hover'])
+        assert floating.load_settings()['avatar_reveal_click']=='double'
         assert not js("avatarHover(true);imageHovered")
         marker = root/'navbar-command-ran'
         with patch.object(QInputDialog,'getMultiLineText',return_value=(f'printf ok > "{marker}"',True)):

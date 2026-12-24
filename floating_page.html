@@ -200,6 +200,7 @@ function applyPreferences(values) {
   const {lookup_grid,lookup_pane_views,lookup_slot_views,lookup_slot_sizes,lookup_slot_queries,lookup_split,lookup_column_weights,lookup_row_weights,navbar_layout,...settings}=values;
   Object.assign(motion, settings);
   if (!motion.avatar_reveal_hover) imageHovered = false;
+  document.querySelector('.settings-reveal')?.sync(motion);
   for (const key of ['panel_darkness', 'avatar_background_opacity']) showPaneColorOpacity(key, motion[key]);
   const textPicker=document.querySelector('.settings-text-color input');if(textPicker)textPicker.value=motion.custom_text_color||'#ffffff';
   applyBackgroundAppearance();
@@ -600,12 +601,28 @@ function showSettings(values) {
     fadeTop.append(fadePanes,transitionControls.querySelector('[data-setting=fade_delay_ms]'));
     const reveal = document.createElement('div');
     reveal.className = 'settings-fade-panes settings-reveal';
-    reveal.innerHTML = '<span>Reveal</span><label class="settings-row">Hover avatar <input type="checkbox" aria-label="Reveal the main pane on avatar hover"></label><label class="settings-row">Avatar click <select aria-label="Reveal the main pane on avatar click"><option value="off">Off</option><option value="click">Single click</option><option value="double">Double-click</option></select></label>';
-    const hover = reveal.querySelector('input'), click = reveal.querySelector('select');
-    hover.checked = values.avatar_reveal_hover !== false;
-    click.value = values.avatar_reveal_click || 'off';
+    reveal.setAttribute('role', 'group');
+    reveal.setAttribute('aria-labelledby', 'reveal-options-label');
+    reveal.innerHTML = `
+      <span id="reveal-options-label">Reveal</span>
+      <label class="settings-row"><input type="checkbox" role="switch" value="hover"> Hover avatar</label>
+      <label class="settings-row"><input type="checkbox" role="switch" value="click"> Single click</label>
+      <label class="settings-row"><input type="checkbox" role="switch" value="double"> Double click</label>
+    `;
+    const [hover, ...clickSwitches] = reveal.querySelectorAll('input');
+    reveal.sync = settings => {
+      hover.checked = settings.avatar_reveal_hover !== false;
+      for (const input of clickSwitches) input.checked = settings.avatar_reveal_click === input.value;
+    };
+    reveal.sync(values);
     hover.onchange = () => app.preference('avatar_reveal_hover', JSON.stringify(hover.checked));
-    click.onchange = () => app.preference('avatar_reveal_click', JSON.stringify(click.value));
+    for (const input of clickSwitches) {
+      input.onchange = () => {
+        const mode = input.checked ? input.value : 'off';
+        for (const other of clickSwitches) other.checked = other.value === mode;
+        app.preference('avatar_reveal_click', JSON.stringify(mode));
+      };
+    }
     motionSection.append(fadeTop,transitionControls,reveal);
     motionSection.firstElementChild.textContent='Fade & transition';
   }
