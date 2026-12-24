@@ -401,13 +401,12 @@ function showSettings(values) {
   avatarPicker.append(position,positionMenu);
   area.append(avatarPicker,sourceButtons);
   const editAvatar=document.createElement('button');editAvatar.type='button';editAvatar.id='edit-avatar-image';editAvatar.textContent='Crop / resize…';editAvatar.disabled=!values.avatar;editAvatar.onclick=()=>app.edit_current_image('avatar');avatarPicker.append(editAvatar);
-  function cornerControls(parent,kind,change=null){
+  function cornerControls(parent,kind){
     const controls=document.createElement('div');controls.className='pane-corner-controls';
     const caption=document.createElement('label');caption.textContent='Radius';
     const input=document.createElement('input');input.type='number';input.min=0;input.max=120;input.value=values[kind+'_corner_radius']??23;input.setAttribute('aria-label',kind+' corner radius');
     input.oninput=()=>{if(input.value!==''&&input.checkValidity()){
-      if(change)change({radius:Number(input.value)});
-      else app.preference(kind+'_corner_radius',JSON.stringify(Number(input.value)));
+      app.preference(kind+'_corner_radius',JSON.stringify(Number(input.value)));
     }};caption.append(input);controls.append(caption);
     const mode=values[kind+'_corner_mode']||'all';
     const flags=cornerFlags(mode);
@@ -421,8 +420,7 @@ function showSettings(values) {
       button.onclick=()=>{
         button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
         const next='corners:'+Array.from(split.children,b=>Number(b.getAttribute('aria-pressed')==='true')).join('');
-        if(change)change({mode:next});
-        else {values[kind+'_corner_mode']=next;app.preference(kind+'_corner_mode',JSON.stringify(next));}
+        values[kind+'_corner_mode']=next;app.preference(kind+'_corner_mode',JSON.stringify(next));
       };
       split.append(button);
     }
@@ -581,7 +579,7 @@ function showSettings(values) {
     }
 
   }
-  appendBorderControls(backgroundSection,cornerControls);
+  appendBorderControls(backgroundSection);
   appendAnimationControls(backgroundSection);
   area.querySelector('[data-section="main-background-appearance"]')?.remove();
   controls.remove();

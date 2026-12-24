@@ -10,6 +10,28 @@ function paneTheme(scope='main') {
   return paneThemes[scope] || paneThemes.main || plainFrame;
 }
 
+// Blur a second ring into the pane. This keeps the border and its images crisp
+// and lets disabled edges stay dark. The overlay never reserves layout space.
+function drawFrameGlow(doc, theme, intensity, popup=false) {
+  let glow = doc.getElementById('frame-glow');
+  if (!theme.enabled || !theme.glow || !intensity || !theme.sides.includes('1')) {
+    glow?.remove();
+    return;
+  }
+  if (!glow) {
+    glow = doc.createElement('div');
+    glow.id = 'frame-glow';
+    glow.setAttribute('aria-hidden','true');
+    doc.body.append(glow);
+  }
+  const strength = intensity/100;
+  const spread = (3 + strength * 14) * (popup ? .6 : 1);
+  glow.style.setProperty('--glow-strength',strength);
+  glow.style.setProperty('--glow-blur',spread+'px');
+  glow.style.setProperty('--glow-edges',['top','right','bottom','left'].map((side,i)=>
+    theme.sides[i]==='1' ? 'calc(var(--edge-'+side+') + '+spread+'px)' : '0px').join(' '));
+}
+
 function drawPaneFrame(doc, owner, theme, radius, flags, popup) {
   const root = doc.documentElement;
   const enabled = theme.enabled && theme.sides.includes('1');
@@ -43,6 +65,7 @@ function drawPaneFrame(doc, owner, theme, radius, flags, popup) {
     doc.body.append(frame);
   }
   frame.hidden = !enabled;
+  drawFrameGlow(doc,theme,theme.glow_intensity,popup);
   Array.from(frame.children).forEach((edge,i)=>{
     const image = theme.images?.[edge.dataset.edge];
     const visible = enabled && theme.sides[i]==='1' && theme.match===false && image?.url && !image.hidden;
@@ -69,9 +92,8 @@ function reportPanelShape() {
 function paintMainFrame() {
   if (window.parent !== window) return;
   const theme = paneTheme();
-  const outer = theme.enabled && theme.sides.includes('1') ? theme : {};
-  drawPaneFrame(document,panel,theme,outer.radius ?? motion.dictionary_corner_radius ?? 23,
-    cornerFlags(outer.mode || motion.dictionary_corner_mode || 'all'),false);
+  drawPaneFrame(document,panel,theme,motion.dictionary_corner_radius ?? 23,
+    cornerFlags(motion.dictionary_corner_mode || 'all'),false);
   if (!frameObserver) {
     frameObserver = new ResizeObserver(reportPanelShape);
     frameObserver.observe(panel);
@@ -106,13 +128,15 @@ function applyThemeAppearance(appearance, popup) {
   for (const frame of document.querySelectorAll('.lookup-view-frame')) frame.contentWindow.applyThemeAppearance?.(appearance, false);
 }
 
-function appendBorderControls(section, cornerControls) {
+function appendBorderControls(section) {
   const group = document.createElement('div');
   group.className = 'border-controls';
   group.innerHTML = '<div class="frame-options"><div class="behavior-group"><label>Border <input data-show type="checkbox" role="switch" aria-label="Show border"></label></div>'+
     '<div class="corner-split corner-icons frame-sides" role="group" aria-label="Border sides"></div>'+
     '<div class="behavior-group"><label>Width <input type="number" min="1" max="128" aria-label="Border width in pixels">px</label></div></div>'+
     '<div class="frame-options"><label class="frame-color">Color <input type="color" aria-label="Border color"></label>'+
+    '<div class="behavior-group"><label>Glow <input type="checkbox" role="switch" data-glow></label></div>'+
+    '<label class="frame-glow-intensity">Intensity <input type="range" min="0" max="100" aria-label="Border glow intensity"><output></output></label>'+
     '<button type="button" data-default>Reset border</button></div>';
   section.append(group);
   const on = group.querySelector('input[role=switch]');
@@ -129,11 +153,18 @@ function appendBorderControls(section, cornerControls) {
   on.onchange = () => save({enabled:on.checked});
   width.oninput = () => { if (width.value && width.checkValidity()) save({width:Number(width.value)}); };
   width.onblur = () => group.sync();
-  color.oninput = () => document.documentElement.style.setProperty('--frame-color',color.value);
+  color.oninput = () => parent.document.documentElement.style.setProperty('--frame-color',color.value);
   color.onchange = () => save({color:color.value});
   group.querySelector('[data-default]').onclick = () => save({reset:true});
-  cornerControls(group.lastElementChild,'border',save);
-  group.lastElementChild.prepend(group.querySelector('.pane-corner-controls'));
+  const glow = group.querySelector('[data-glow]');
+  const intensity = group.querySelector('input[type=range]');
+  const percentage = group.querySelector('output');
+  glow.onchange = () => save({glow:glow.checked});
+  intensity.oninput = () => {
+    percentage.textContent = intensity.value+'%';
+    drawFrameGlow(parent.document,paneTheme(),Number(intensity.value));
+  };
+  intensity.onchange = () => save({glow_intensity:Number(intensity.value)});
   const linked = document.createElement('label');
   linked.className='frame-match';
   linked.innerHTML='Match sides <input type="checkbox" role="switch">';
@@ -194,15 +225,15 @@ function appendBorderControls(section, cornerControls) {
     on.checked = frame.enabled;
     if (document.activeElement !== width) width.value = frame.width;
     color.value = frame.color;
-    const radius = group.querySelector('.pane-corner-controls input');
-    if (document.activeElement !== radius) radius.value = frame.radius ?? motion.dictionary_corner_radius ?? 23;
-    const flags = cornerFlags(frame.mode || motion.dictionary_corner_mode || 'all');
-    group.querySelectorAll('.pane-corner-controls button').forEach((b,i)=>b.setAttribute('aria-pressed',String(flags[i])));
+    glow.checked = !!frame.glow;
+    intensity.value = frame.glow_intensity ?? 50;
+    percentage.textContent = intensity.value+'%';
     Array.from(sides.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(frame.sides[i]==='1')));
     match.checked = frame.match !== false;
     width.closest('.behavior-group').hidden = !match.checked;
     images.hidden = match.checked;
     group.querySelectorAll('input:not([data-show]),button:not([data-default])').forEach(el=>el.disabled=!frame.enabled);
+    intensity.disabled = !frame.enabled || !glow.checked;
     Array.from(images.children).forEach((row,i)=>{
       const item = frame.images?.[row.dataset.side];
       const active = frame.enabled && frame.sides[i]==='1';

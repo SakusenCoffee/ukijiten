@@ -56,10 +56,10 @@ def frame_preferences(data):
         widths = data.get('widths')
         if isinstance(widths, list) and len(widths) == 4 and all(type(w) is int for w in widths):
             result['widths'] = [max(1, min(128, w)) for w in widths]
-        if type(data.get('radius')) is int:
-            result['radius'] = max(0, min(120, data['radius']))
-        if re.fullmatch(r'corners:[01]{4}', str(data.get('mode', ''))):
-            result['mode'] = data['mode']
+        if isinstance(data.get('glow'), bool):
+            result['glow'] = data['glow']
+        if type(data.get('glow_intensity')) is int:
+            result['glow_intensity'] = max(0, min(100, data['glow_intensity']))
         if isinstance(data.get('sides'), str) and re.fullmatch('[01]{4}', data['sides']):
             result['sides'] = data['sides']
         for key in ('color', 'tint'):
@@ -181,13 +181,12 @@ class ThemeLibrary:
         tint, color, width = PANE_STYLES[theme]
         result = dict(key=key, name=preset or THEMES[theme], theme=theme, tint=tint,
                       color=color, width=width, sides='1111', enabled=theme != 'main' or bool(preset),
-                      match=True, images={})
+                      match=True, images={}, glow=False, glow_intensity=50)
         if theme == 'book':
             facing = self.facing_page if scope == 'main' else None
             reverse = facing == 'left'
-            result.update(radius=12, sides='0111', widths=[6, 34, 18, 56] if reverse else [6, 56, 18, 34],
+            result.update(sides='0111', widths=[6, 34, 18, 56] if reverse else [6, 56, 18, 34],
                           match=False, facing=facing,
-                          mode='corners:' + ({'left':'0110', 'right':'1001'}.get(facing, '1111')),
                           images={('right' if reverse else 'left'): dict(asset='cover', fit='stretch', hidden=False),
                                   ('left' if reverse else 'right'): dict(asset='binding', fit='stretch', hidden=False)})
         result.update(self.frames.get(key, {}))

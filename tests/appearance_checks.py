@@ -69,6 +69,19 @@ def check_appearance(window, root, js, wait_until):
     assert window.settings['panel_darkness']==73
     js("document.querySelector('.border-controls').closest('details').open=true")
     assert js("getComputedStyle(panel).borderTopWidth==='0px' && parseFloat(getComputedStyle(panel).borderBottomWidth)>0")
+    assert js("!document.querySelector('.border-controls .pane-corner-controls')")
+    js("""(()=>{
+        const radius=document.querySelector('[aria-label="dictionary corner radius"]');
+        radius.value=37;radius.dispatchEvent(new Event('input'));
+    })()""")
+    wait("getComputedStyle(panel).borderRadius.includes('37px') && getComputedStyle(panel).borderRadius===getComputedStyle(document.querySelector('#window-frame')).borderRadius")
+    js("document.querySelector('.border-controls [data-glow]').click()")
+    wait("!!document.querySelector('#frame-glow')")
+    js("""(()=>{
+        const slider=document.querySelector('.frame-glow-intensity input');
+        slider.value=82;slider.dispatchEvent(new Event('input'));slider.dispatchEvent(new Event('change'));
+    })()""")
+    wait("paneTheme().glow_intensity===82 && getComputedStyle(document.querySelector('#frame-glow'),'::before').borderTopWidth==='0px'")
     # Even the Book binding belongs to the main pane only.
     avatar = window.avatar.grab().toImage()
     for edge, other in [('Left', 'Right'), ('Right', 'Left')]:
@@ -79,6 +92,7 @@ def check_appearance(window, root, js, wait_until):
         assert original != '0px' and fixed != '0px'
         js(click)
         wait(width+"==='0px'")
+        assert js(f"getComputedStyle(document.querySelector('#frame-glow'),'::before').border{edge}Width==='0px'")
         assert js(opposite) == fixed
         assert window.avatar.grab().toImage() == avatar
         js(click)
@@ -89,6 +103,7 @@ def check_appearance(window, root, js, wait_until):
     assert js("window.ukijitenMenuStyle.rule.includes('font-size:')")
     js("document.querySelector('.border-controls [data-show]').click()")
     wait("document.documentElement.dataset.paneFrame==='none' && getComputedStyle(panel).borderBottomWidth==='0px'")
+    assert js("!document.querySelector('#frame-glow')")
     theme('midnight')
     wait("document.documentElement.dataset.paneFrame==='midnight'")
     theme('book')

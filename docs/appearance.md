@@ -21,7 +21,7 @@ Each theme has a pane color. Changing themes preserves the opacity set under **S
 
 **Border** is off initially for Main and on for other themes. The app remembers changes for each theme. The border takes up space inside the window so the controls, entries and scrollbars stay inside its edges.
 
-- The four edge buttons toggle top, right, bottom and left. **Radius** and the corner buttons control the outer shape.
+- The four edge buttons toggle top, right, bottom and left. **Main pane → Radius** and the corner buttons shape the pane and its border together. **Glow** adds a soft band of the border color along the enabled edges. Adjust **Intensity** from 0 to 100%.
 - **Match sides** gives the enabled edges one width and color. Turn it off to adjust individual widths, choose local images and crop or resize them. Use **Fill** to cover an edge, **Stretch** to fit the whole image or **Tile** to repeat it. The eye hides the image without removing it.
 - **Reset border** restores the current theme's border defaults. It keeps the pane color and opacity.
 - **Book** draws a page edge and binding on the main pane. The binding follows the avatar when you swap sides. The side pane keeps its own image, color, opacity and corners.

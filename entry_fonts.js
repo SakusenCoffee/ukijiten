@@ -24,9 +24,9 @@ function paintPopup(doc, values) {
   image.style.transform = 'scale('+(values.background_mirror_x?-1:1)+','+(values.background_mirror_y?-1:1)+')';
   root.style.setProperty('--popup-sheet',color);
   root.style.setProperty('--popup-strength',follow ? opacity : 0);
-  const mode = theme.mode || values.dictionary_corner_mode || 'all';
+  const mode = values.dictionary_corner_mode || 'all';
   const bits = mode.startsWith('corners:') ? mode.slice(8) : ({none:'0000',top:'1100',left:'1001',right:'0110',bottom:'0011'})[mode] || '1111';
-  drawPaneFrame(doc,doc.body,theme,Math.round((theme.radius ?? values.dictionary_corner_radius ?? 20)*.6),
+  drawPaneFrame(doc,doc.body,theme,Math.round((values.dictionary_corner_radius ?? 23)*.6),
     [...bits].map(x=>x==='1'),true);
 }
 
