@@ -64,14 +64,14 @@ def _petal(p, scale=1):
 
 def _drift(p, petal, w, h, t):
     # One petal occasionally tumbles closer, with quiet gaps between passes.
-    cycle, elapsed = divmod(t + .65, 15)
+    cycle, elapsed = divmod(t + .28, 15)
     phase = cycle * 2.4
-    age = elapsed / (7.5 + .55*cos(phase))
+    age = elapsed / (3.55 + .25*cos(phase))
     if not 0 < age < 1:
         return
     u = age*age*(3-2*age)
     x = w*(.66+.19*cos(phase)-.35*age+.045*sin(11*age+phase))
-    y = h*(-.02+.66*age+.45*age*age+.021*sin(16*age+phase))
+    y = h*(-.02+.62*age+.58*age*age+.016*sin(16*age+phase))
     scale = min(1, w/600, h/600)*(.16+.84*u)
     p.save()
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -94,27 +94,92 @@ def _raindrop(p, length):
     p.drawLine(tail, head)
 
 
-def _lightning(p, seed):
+def _strike_paths(w, h, seed):
+    """One descending channel, sometimes with one or two shorter offshoots."""
     rand = Random(seed)
+    hit_y = rand.uniform(.31, .97)*h
+    start_y = hit_y*rand.uniform(.08, .57)
+    origin = rand.random()
+    if origin < .25:
+        # A flash can come in at an angle from either side.
+        edge = rand.choice((0, w))
+        start = QPointF(edge, start_y)
+        dx = min(w*.4, hit_y-start_y)*rand.uniform(.38, .95)
+        hit = QPointF(abs(edge-dx), hit_y)
+    else:
+        if origin < .5:
+            start_y = 0
+        hit = QPointF(rand.uniform(.09,.91)*w, hit_y)
+        dx = min(w*.37, hit_y-start_y)*rand.uniform(-.58, .58)
+        start = QPointF(max(w*.04, min(w*.96, hit.x()+dx)), start_y)
 
-    def bolt(x, y, length, direction, size):
-        path = QPainterPath(QPointF(x, y))
-        bottom = y + length
-        while y < bottom:
-            x += rand.uniform(-8, 8) + direction
-            y += rand.uniform(2, 9)
-            path.lineTo(x, y)
-            if size > 1 and rand.random() < .11:
-                bolt(x, y, (bottom-y)*.5, rand.choice((-4, 4)), .72)
-        for width, color in [(10, '#166c99ee'), (4, '#436991ff'), (1, '#ecf7ff')]:
-            p.setPen(QPen(QColor(color), size*width))
-            p.drawPath(path)
+    def channel(a, b, steps):
+        # Uneven subdivisions keep long oblique runs among the fine kinks.
+        points = [a, b]
+        for _ in range(steps):
+            result = [a]
+            for first, last in zip(points, points[1:]):
+                delta = last-first
+                bend = QPointF(-delta.y(), delta.x()) * rand.uniform(-.21, .21)
+                result.extend((first + delta*rand.uniform(.29,.71) + bend, last))
+            points = result
+        path = QPainterPath(a)
+        for point in points[1:]:
+            path.lineTo(point)
+        return path, points
 
-    light = QRadialGradient(170, 0, 160)
-    light.setColorAt(0, QColor('#99b5c7ff'))
-    light.setColorAt(1, QColor('#006b78ff'))
-    p.fillRect(0, 0, 340, 200, light)
-    bolt(177, 0, 176, -.75, 1.32)
+    main, points = channel(start, hit, 6)
+    paths = [main]
+    delta = hit-start
+    normal = QPointF(-delta.y(), delta.x())
+    side = rand.choice((-1, 1))
+    for i in range(rand.choices((0, 1, 2), (6, 3, 1))[0]):
+        fork = points[rand.randint(12, 27) + 13*i]
+        tip = fork + delta*rand.uniform(.09, .30) + normal*(side*rand.uniform(.1, .23))
+        tip.setY(min(tip.y(), hit.y() - .05*delta.y()))
+        paths.append(channel(fork, tip, 4)[0])
+        side = -side
+    return paths
+
+
+def _glow(p, center, radius, alpha):
+    light = QRadialGradient(center, radius)
+    light.setColorAt(0, QColor(255, 255, 255, alpha))
+    light.setColorAt(.37, QColor(255, 255, 255, alpha//3))
+    light.setColorAt(1, QColor(255, 255, 255, 0))
+    p.fillRect(QRectF(center.x()-radius, center.y()-radius, radius*2, radius*2), light)
+
+
+def _storm_flash(p, w, h, elapsed, paths):
+    # The channel appears at full length immediately. The sky and point of
+    # impact retain a little light after the channel has disappeared.
+    start, hit = paths[0].pointAtPercent(0), paths[0].currentPosition()
+    opacity = p.opacity()
+    scale = min(1.5, max(.65, min(w,h)/800))
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setOpacity(opacity*min(1, ((.30-elapsed)/.26)**2))
+    p.fillRect(QRectF(0, 0, w, h), QColor(255, 255, 255, 7))
+    _glow(p, start, max(w,h)*.62, 26)
+    if elapsed < .14:
+        p.setOpacity(opacity*min(1, ((.14-elapsed)/.09)**2))
+        for i, path in enumerate(paths):
+            ink = QLinearGradient(path.pointAtPercent(0), path.currentPosition())
+            pen = QPen()
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            for width, alpha in ((19, 6), (8, 14), (3.6, 25), (1.4, 72)):
+                ink.setColorAt(0, QColor(255, 255, 255, alpha//2 if i else 0))
+                ink.setColorAt(.32, QColor(255, 255, 255, alpha//2 if i else alpha))
+                ink.setColorAt(1, QColor(255, 255, 255, 0 if i else alpha))
+                pen.setBrush(ink)
+                pen.setWidthF(width*scale*(.70 if i else 1))
+                p.strokePath(path, pen)
+    if elapsed < .22:
+        p.setOpacity(opacity*min(1, ((.22-elapsed)/.16)**2))
+        _glow(p, hit, 115*scale, 26)
+        _glow(p, hit, 28*scale, 46)
+    p.restore()
 
 
 MAX_PETALS = 22
@@ -132,9 +197,11 @@ class Weather:
             self.petal = _sprite(10, 12, _petal)
             self.near_petal = _sprite(60, 72, lambda p: _petal(p, 6))
         else:
+            if effect == 'storm':
+                self.storm_seed = Random().getrandbits(32)
+                self.strike_key = None
+                self.strike_paths = ()
             self.sprites = [_sprite(12, 36, lambda p: _raindrop(p, length)) for length in (13, 22, 31)]
-            self.bolt = None
-            self.cycle = -1
 
     def paint(self, painter, bounds, seconds):
         painter.save()
@@ -161,19 +228,14 @@ class Weather:
         else:
             storm = self.effect == 'storm'
             if storm:
-                # Slow, local glow. Never flash the whole window.
-                cycle, elapsed = divmod(t+6.8, 9.5)
-                if elapsed < 1.45:
-                    if cycle != self.cycle:
-                        self.cycle = cycle
-                        self.bolt = _sprite(340, 200, lambda p: _lightning(p, int(cycle)+43))
-                    painter.save()
-                    painter.setOpacity(painter.opacity() * sin(pi*elapsed/1.45)**2)
-                    painter.translate(w*(.24+.52*((cycle*.618+.8) % 1)), 0)
-                    scale = min(w/580, h/380, 1.9)
-                    painter.scale(scale, scale)
-                    painter.drawPixmap(-170, 0, self.bolt)
-                    painter.restore()
+                cycle, elapsed = divmod(t, 11)
+                elapsed -= 2.7 + 1.7*sin(cycle*2.4)
+                if 0 <= elapsed < .30 and w > 0 and h > 0:
+                    key = (w, h, cycle)
+                    if self.strike_key != key:
+                        self.strike_paths = _strike_paths(w, h, self.storm_seed+int(cycle))
+                        self.strike_key = key
+                    _storm_flash(painter, w, h, elapsed, self.strike_paths)
             for x, y, z, phase in self.particles[:min(240, 24+int(area/(6100 if storm else 9800)))]:
                 distance = t * (390+405*z) * (1.36 if storm else 1)
                 px = (x*w - distance*.23) % (w+14)

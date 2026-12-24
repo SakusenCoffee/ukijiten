@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
 from pane_animation import PaneAnimation, animation_settings
 from ukijiten import FloatingDictionary
-from weather_effects import Weather
+from weather_effects import Weather, _strike_paths
 
 
 APP = QApplication.instance() or QApplication([])
@@ -230,8 +230,8 @@ class AnimationTests(unittest.TestCase):
 
         for w, h in ((1400, 850), (375, 235), (245, 410)):
             with self.subTest(window=(w,h)):
-                start = frame(w, h, .25).getbbox()
-                near = frame(w, h, 5.3)
+                start = frame(w, h, .12).getbbox()
+                near = frame(w, h, 2.5)
                 x, y, right, bottom = near.getbbox()
                 self.assertGreater(y, start[3])
                 self.assertLess(right, start[0])
@@ -240,7 +240,52 @@ class AnimationTests(unittest.TestCase):
                 self.assertLessEqual(diameter, min(72, w*.12, h*.12)+2)
                 self.assertLessEqual(near.getextrema()[1], 166)
                 self.assertGreater(near.histogram()[0], w*h*.995)
+                self.assertIsNone(frame(w, h, 3.8).getbbox())
                 self.assertIsNone(frame(w, h, 10).getbbox())
+                self.assertIsNotNone(frame(w, h, 16).getbbox())
+
+    def test_storm_varies_origin_height_and_number_of_streaks(self):
+        strikes = [_strike_paths(1200, 760, seed) for seed in range(80)]
+        self.assertEqual({len(paths) for paths in strikes}, {1, 2, 3})
+        self.assertGreater(sum(len(paths) == 1 for paths in strikes), len(strikes)//2)
+        starts = [paths[0].pointAtPercent(0) for paths in strikes]
+        hits = [paths[0].currentPosition() for paths in strikes]
+        self.assertTrue(any(p.y() == 0 for p in starts))
+        self.assertTrue(any(p.y() > 120 for p in starts))
+        self.assertTrue(any(p.x() in (0, 1200) for p in starts))
+        self.assertTrue(all(start.y() < hit.y() < 760 for start, hit in zip(starts, hits)))
+        self.assertGreater(max(p.y() for p in hits) - min(p.y() for p in hits), 380)
+
+    def test_thunderstorm_has_one_quick_soft_white_flash_between_long_gaps(self):
+        weather = Weather('storm')
+        weather.storm_seed = 4
+        weather.particles = []  # Isolate the light from the falling rain.
+
+        def flash(t, opacity=1):
+            image = QImage(240, 140, QImage.Format.Format_RGBA8888)
+            image.fill(Qt.GlobalColor.transparent)
+            with QPainter(image) as painter:
+                painter.setOpacity(opacity)
+                weather.paint(painter, QRectF(image.rect()), t)
+            return Image.frombytes('RGBA', (240, 140), bytes(image.constBits()))
+
+        self.assertIsNone(flash(2.69).getbbox())
+        peak = flash(2.701)
+        self.assertEqual(peak, flash(2.73))
+        for channel in 'RGB':
+            self.assertEqual(peak.getchannel(channel).getextrema(), (255,255))
+        alpha = peak.getchannel('A')
+        low, high = alpha.getextrema()
+        self.assertGreater(low, 0)
+        # The tip is already bright on the first frame. Most of the pane
+        # gets only the diffuse white light.
+        hit = weather.strike_paths[0].currentPosition().toPoint()
+        self.assertGreater(alpha.getpixel((hit.x(),hit.y())), 65)
+        self.assertLess(sum(alpha.histogram()[39:]), 240*140*.05)
+        self.assertLess(flash(2.71, .5).getchannel('A').getextrema()[1], high*.7)
+        self.assertLess(flash(2.86).getchannel('A').getextrema()[1], high*.15)
+        self.assertIsNone(flash(3.03).getbbox())
+        self.assertIsNone(flash(9).getbbox())
 
     def test_every_effect_moves_and_paints_only_its_foreground(self):
         def frame(weather, t):
@@ -256,5 +301,3 @@ class AnimationTests(unittest.TestCase):
                 second = frame(weather,4.2)
                 self.assertNotEqual(first,second)
                 self.assertEqual(first.pixelColor(0,499).alpha(),0)
-                if name == 'storm':
-                    self.assertIsNotNone(weather.bolt)
