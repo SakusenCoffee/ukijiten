@@ -17,7 +17,8 @@ from anki_stats_feed import AnkiStatsFeed
 from anki_insights import load_insights, kanji_options, clean_kanji_preferences
 from stats_refresh import fetch_webdav, refresh_configured
 from anime_watch import SERVICES as ANIME_SERVICES, import_watch_time
-from stats_settings import StatsSettings
+from stats_settings import StatsSettings, source_metrics
+from learning_profiles import LearningProfiles, widget_layout
 from anki_stats import available_decks, config_version
 import copy
 from import_assets import list_assets, import_path, remove as remove_import_asset
@@ -74,7 +75,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from web_menu import DictionaryView
 from app_paths import config_path, data_path, gsm_directory
 
-from yomitan_goldendict import Window as DictionaryManager, connect, search_entries, DB_PATH
+from yomitan_goldendict import Window as DictionaryManager, connect, DB_PATH
 
 ROOT = Path(__file__).resolve().parent
 CONFIG_DIR = config_path('yomitan-floating')
@@ -134,47 +135,6 @@ def write_keep_above_rule(enabled):
     reply=interface.call('reconfigure')
     if reply.type()==QDBusMessage.MessageType.ErrorMessage:
         raise RuntimeError(reply.errorMessage() or 'KWin did not reload its window rules.')
-
-
-def css_rule_defaults():
-    rules = {}
-    for match in re.finditer(r'([^{}]+)\{([^{}]*)\}', DEFAULT_CSS, re.S):
-        for selector in match.group(1).split(','):
-            selector = selector.strip()
-            if selector and selector not in rules:
-                rules[selector] = match.group(2).strip()
-    return rules
-
-
-CSS_RULES = css_rule_defaults()
-CSS_VARIABLES = dict(re.findall(r'(?m)^\s*(--[\w-]+)\s*:\s*([^;]+);', DEFAULT_CSS))
-PREVIEW_SELECTORS = ('.definition strong', '.definition b', '.definition em',
-                     '.definition li', '.definition ul', '.definition ol',
-                     '.definition p', '.definition table', '.definition td',
-                     '.definition th', '.definition blockquote')
-
-
-def css_rule_template(selector):
-    if selector in CSS_VARIABLES:
-        return f':root {{\n  {selector}: {CSS_VARIABLES[selector].strip()};\n}}'
-    declarations = CSS_RULES.get(selector, '')
-    if not declarations:
-        return f'{selector} {{\n  /* Add your styles here */\n}}'
-    lines = [f'  {part.strip()};' for part in declarations.split(';') if part.strip()]
-    return f'{selector} {{\n' + '\n'.join(lines) + '\n}'
-
-
-def find_css_selector(text, selector):
-    searchable = re.sub(r'/\*.*?\*/', lambda match: ' ' * len(match.group()), text, flags=re.S)
-    if selector.startswith('--'):
-        match = re.search(r'(?m)^\s*(' + re.escape(selector) + r')\s*:', searchable)
-        return (match.start(1), match.end(1)) if match else None
-    for match in re.finditer(r'([^{}]+)\{', searchable):
-        header = match.group(1)
-        if selector in (piece.strip() for piece in header.split(',')):
-            start = searchable.find(selector, match.start(1), match.end(1))
-            return start, start + len(selector)
-    return None
 
 
 def kde_blur_function():
@@ -400,13 +360,15 @@ class Bridge(QObject):
         library = self.owner.themes
         try:
             if action == 'state':
-                return json.dumps(library.state())
+                return json.dumps(library.choices())
             if action == 'styles':
                 return json.dumps(library.styles())
-            result = library.change(action, json.loads(raw))
+            if action not in ('frame', 'load', 'select', 'remove', 'reset'):
+                raise ValueError('Unknown theme action.')
+            result = library.change(action, json.loads(raw), choices_only=True)
             if action == 'frame':
                 self.frame_changed.emit(json.dumps(result))
-            if action in ('apply', 'save', 'load', 'select', 'remove', 'reset'):
+            else:
                 self.theme_changed.emit(json.dumps(library.styles()))
             return json.dumps(result)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
@@ -573,10 +535,12 @@ class Bridge(QObject):
         request = {}
         try:
             request = json.loads(payload)
-            if request['action'] in ('library', 'profile_catalog', 'delete_library'):
-                request['gsm_path'] = self.owner.source_settings.values['gsm_history']['path']
+            if 'learner' in request:
+                self.owner.require_profile(request['learner'])
+            if request['action'] in ('library', 'profile_catalog', 'delete_library', 'stats_games'):
+                request['gsm_path'] = self.owner.profile_gsm_path()
             elif request['action'] == 'browse_mined_word':
-                request['anki_config'] = dict(self.owner.source_settings.values['anki'])
+                request['anki_config'] = dict(self.owner.dictionary_sources.values['anki'])
             elif request['action'] == 'metadata_link':
                 url = QUrl(request.get('url', ''))
                 if url.scheme() == 'https' and url.host() in ('vndb.org', 'jiten.moe', 'store.steampowered.com') and not url.userInfo():
@@ -656,9 +620,31 @@ class Bridge(QObject):
         QApplication.clipboard().setText(text)
 
     @Slot(str, result=str)
+    def stats_profile(self, payload):
+        try:
+            self.owner.change_learning_profile(json.loads(payload))
+            return json.dumps({'ok': True})
+        except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+            return json.dumps({'error': str(error)})
+
+    @Slot(str, result=str)
+    def stats_save_widgets(self, payload):
+        try:
+            request = json.loads(payload)
+            self.owner.require_profile(request['active'])
+            layout = widget_layout(request['widgets'])
+            self.owner.stats_store.set_preference('stats_widgets', layout)
+            self.owner.refresh_reading_stats()
+            return json.dumps({'ok': True})
+        except (ValueError, KeyError, TypeError, sqlite3.Error) as error:
+            return json.dumps({'error': str(error)})
+
+    @Slot(str, result=str)
     def stats_add_entry(self, payload):
         try:
             entry = json.loads(payload)
+            if 'learner' in entry:
+                self.owner.require_profile(entry['learner'])
             self.owner.stats_store.add_manual_entry(entry['characters'], entry['hours'], entry['minutes'],
                 entry.get('description', ''), entry.get('day'), entry.get('identifier'))
             self.owner.stats_refresh_notice = ''
@@ -683,9 +669,10 @@ class Bridge(QObject):
     def stats_history_text(self,key):
         try:
             configured=self.owner.source_settings.values['gsm_history']['path']
-            root=gsm_directory()
             paths=[configured] if configured else []
-            paths.extend(str(path) for pattern in ('*.db','*.sqlite3','data/*.db') for path in root.glob(pattern))
+            if self.owner.learning_profiles.active == 'main':
+                root=gsm_directory()
+                paths.extend(str(path) for pattern in ('*.db','*.sqlite3','data/*.db') for path in root.glob(pattern))
             return json.dumps(history_text(self.owner.stats_store,key,paths),ensure_ascii=False)
         except (ValueError,TypeError,OSError) as error:return json.dumps({'error':str(error)})
 
@@ -753,6 +740,8 @@ class Bridge(QObject):
     def stats_save_sources(self, payload):
         try:
             values = json.loads(payload)
+            if 'learner' in values:
+                self.owner.require_profile(values.pop('learner'))
             previous = self.owner.source_settings.values
             self.owner.source_settings.save(values)
             self.owner.configure_stats_sources(previous)
@@ -870,11 +859,11 @@ class Bridge(QObject):
         if provider=='webdav':
             values['mokuro']['webdav']={'enabled':False,'webdav_server_url':'','webdav_username':'','webdav_password':'','webdav_token':''}
         else:
-            disconnect_account(CONFIG_DIR,provider)
+            disconnect_account(self.owner.stats_dir,provider)
             values['mokuro'][provider]['enabled']=False
         self.owner.source_settings.save(values)
         self.owner.refresh_reading_stats()
-        return json.dumps({'connections':connection_summary(CONFIG_DIR),'settings':self.owner.source_settings.public()})
+        return json.dumps({'connections':connection_summary(self.owner.stats_dir),'settings':self.owner.source_settings.public()})
 
     @Slot(result=str)
     def stats_pick_folder(self):
@@ -1029,8 +1018,6 @@ class Bridge(QObject):
         if key in ('main_frequency_paths','main_pitch_paths','main_frequency_order','main_pitch_order') and self.owner.secondary_query and self.owner.settings['lookup_split']:
             self.owner.secondary_worker.submit(self.owner.secondary_query)
         if key in METADATA_KEYS:
-            with self.owner.db:
-                self.owner.remember_dictionary_preset()
             self.owner.refresh_extra_lookups()
             self.owner.publish_dictionary_group_state()
 
@@ -1177,16 +1164,6 @@ class Bridge(QObject):
         self.owner.apply_background_blur()
 
 
-class CssPreviewBridge(QObject):
-    def __init__(self, select, parent=None):
-        super().__init__(parent)
-        self.select = select
-
-    @Slot(str)
-    def selectCss(self, selector):
-        self.select(selector)
-
-
 class FloatingDictionary(QWidget):
     def __init__(self, query=''):
         super().__init__()
@@ -1254,7 +1231,7 @@ class FloatingDictionary(QWidget):
             CONFIG_DIR / 'yomitan-settings.json', data_path('floating-yomitan-browser/yomitan-options.json'))
         self.popup_config.save()
         with self.db:
-            self.remember_dictionary_preset(startup=True)
+            self.dictionary_groups.ensure_selected(dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values))
         database_path=Path(self.db.execute('PRAGMA database_list').fetchone()[2])
         self.detail_database_path=database_path
         self.detail_jobs=[]
@@ -1287,6 +1264,7 @@ class FloatingDictionary(QWidget):
         self.keep_above_enabled = read_keep_above_rule() if self.desktop_support.kwin else bool(self.settings.get('keep_above',False))
         self.panel_visible = True
         self.panel_hidden_by_avatar = False
+        self._last_pane_leave = float('-inf')
         self.lookup_prompt = None
         self.lookup_prompt_requested = False
         self.manager = None
@@ -1369,6 +1347,10 @@ class FloatingDictionary(QWidget):
         self._input_mask_timer = QTimer(self)
         self._input_mask_timer.setSingleShot(True)
         self._input_mask_timer.timeout.connect(self.apply_panel_input_mask)
+        self._screenshot_timer = QTimer(self, singleShot=True, interval=120000)
+        self._screenshot_timer.timeout.connect(lambda: self.screenshot_finished(''))
+        if self.desktop_support.kwin:
+            self.watch_screenshot_return()
         grip = QSizeGrip(self)
         grip.setFixedSize(17, 17)
         grip.setStyleSheet('background: transparent;')
@@ -1402,40 +1384,17 @@ class FloatingDictionary(QWidget):
         self.tray.activated.connect(lambda reason: self.show_and_raise()
                             if reason == QSystemTrayIcon.ActivationReason.Trigger else None)
         self.tray.show()
-        self.source_settings = StatsSettings(CONFIG_DIR)
+        self.learning_profiles = LearningProfiles(CONFIG_DIR)
         self.word_actions = WordActions(self, CONFIG_DIR)
         QApplication.instance().aboutToQuit.connect(self.word_actions.close)
-        reset_interrupted_connections(CONFIG_DIR)
         self.search_history = SearchHistory(CONFIG_DIR/'search-history.sqlite3')
         self.history_requests = {}
         QApplication.instance().aboutToQuit.connect(self.search_history.close)
-        self.stats_store = ReadingStats(CONFIG_DIR / 'reading-stats.sqlite3')
-        self.screen_ocr.daily_seconds = self.stats_store.ocr_reading_seconds
         self.screen_ocr.reading.connect(self.record_screen_ocr_reading)
         self.screen_ocr.word_mined.connect(self.record_mined_word)
-        self.capture_games = CaptureGames(CONFIG_DIR, self.stats_store, self.screen_ocr, self)
-        self.screen_ocr.game_detected.connect(lambda title: self.capture_games.detected_title(
-            title, self.source_settings.values['gsm_history']['path']))
         self.screen_ocr.transcript_changed.connect(self.update_ocr_transcript)
-        self.capture_games.changed.connect(self.update_capture_games)
-        self.capture_games.stats_deleted.connect(self.refresh_reading_stats)
-        self.capture_games.reply.connect(self.capture_game_reply)
-        QApplication.instance().aboutToQuit.connect(self.capture_games.close)
-        source_values = self.source_settings.values
-        self.stats_store.set_preference('day_cutoff_hour',source_values['day']['cutoff_hour'])
-        self.screen_ocr.set_study_cutoff(source_values['day']['cutoff_hour'])
-        self.stats_store.set_preference('source_metrics',{name:{key:value for key,value in fields.items() if key.startswith('include_')} for name,fields in source_values.items()})
-        self.stats_store.set_preference('anki_config_version', config_version(source_values['anki']))
-        self.stats_store.set_preference('capture', source_values['gsm']['enabled'])
-        self.stats_feed = StatsFeed(self.stats_store, self.refresh_reading_stats, self,
-                                    url=source_values['gsm']['url'])
-        self.mokuro_browser_feed = MokuroBrowserFeed(CONFIG_DIR/'reading-stats.sqlite3',
-            source_values['mokuro_browser'],self.refresh_reading_stats,self)
-        QApplication.instance().aboutToQuit.connect(self.mokuro_browser_feed.close)
-        self.anki_stats_feed = AnkiStatsFeed(CONFIG_DIR / 'reading-stats.sqlite3',
-            source_values['anki']['paths'], self.refresh_reading_stats, self)
-        self.anki_stats_feed.config = copy.deepcopy(source_values['anki'])
-        QApplication.instance().aboutToQuit.connect(self.anki_stats_feed.close)
+        self.screen_ocr.game_detected.connect(lambda title: self.capture_games.detected_title(
+            title, self.profile_gsm_path()))
         self.stats_import_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='stats-import')
         self.stats_import_future = None
         self.stats_anime_service = ''
@@ -1468,7 +1427,8 @@ class FloatingDictionary(QWidget):
         self.stats_decks_poll.setInterval(100)
         self.stats_decks_poll.timeout.connect(self.finish_stats_decks)
         QApplication.instance().aboutToQuit.connect(self.close_cloud_connections)
-        QApplication.instance().aboutToQuit.connect(self.stats_feed.close)
+        self.start_learning_profile(self.prepare_learning_profile(self.learning_profiles.active))
+        QApplication.instance().aboutToQuit.connect(self.close_learning_profile)
         QApplication.instance().aboutToQuit.connect(lambda: self.stats_import_pool.shutdown(wait=False))
         self.focus_timer = QTimer(self)
         self.focus_timer.setInterval(200)
@@ -1476,6 +1436,9 @@ class FloatingDictionary(QWidget):
         self.focus_timer.start()
         self.last_active = None
         self.last_owned_popup_open = False
+        self._avatar_activation_until = 0.0
+        self._activation_timer = QTimer(self, singleShot=True, interval=35)
+        self._activation_timer.timeout.connect(self.send_window_focus)
         QApplication.instance().focusWindowChanged.connect(self.schedule_focus_sync)
         self._geometry_save_timer = QTimer(self)
         self._geometry_save_timer.setSingleShot(True)
@@ -1648,6 +1611,48 @@ class FloatingDictionary(QWidget):
         try:self.splitter.setSizes([avatar_size, other_size] if avatar_index == 0 else [other_size, avatar_size])
         finally:self._applying_splitter=False
 
+    def watch_screenshot_return(self):
+        # On Wayland a screenshot tool temporarily owns the pointer. A fully
+        # faded input-masked window cannot receive Enter when it lets go.
+        try:
+            from PySide6.QtCore import SLOT
+            from PySide6.QtDBus import QDBusConnection, QDBusServiceWatcher
+            bus = QDBusConnection.sessionBus()
+            service = 'org.kde.Spectacle'
+            watcher = QDBusServiceWatcher(service, bus,
+                QDBusServiceWatcher.WatchModeFlag.WatchForOwnerChange, self)
+            watcher.serviceRegistered.connect(self.screenshot_started)
+            watcher.serviceUnregistered.connect(self.screenshot_finished)
+            self._screenshot_watcher = watcher
+            for signal in ('ScreenshotTaken', 'ScreenshotFailed'):
+                bus.connect(service, '/', service, signal, self, SLOT('screenshot_finished(QString)'))
+        except (ImportError, RuntimeError, TypeError, ValueError):
+            pass  # Ordinary focus and native pointer events work without D-Bus.
+
+    @Slot(str)
+    def screenshot_started(self, _service):
+        if (not self.page_loaded or not self.isVisible() or self.isMinimized()
+                or self.panel_hidden_by_avatar or not self.panel_visible
+                or not (self.web.underMouse() or monotonic() - self._last_pane_leave < .5)):
+            return
+        self._screenshot_timer.start()
+        self.web.page().runJavaScript('setScreenshotOpen(true)')
+
+    @Slot(str)
+    def screenshot_finished(self, _unused):
+        if self._screenshot_timer.isActive() or not _unused:
+            self._screenshot_timer.stop()
+            if self.page_loaded:
+                self.web.page().runJavaScript('setScreenshotOpen(false)')
+        if (self.panel_hidden_by_avatar or self.panel_visible or not self.isVisible()
+                or self.isMinimized() or not self.page_loaded or monotonic() - self._last_pane_leave > 120):
+            return
+        # Spectacle may already have been running. Briefly restore hit testing
+        # so the compositor can send Enter at the stationary pointer. If no
+        # Enter arrives, resume click-through without taking keyboard focus.
+        self.update_panel_input_mask(True)
+        self._input_mask_timer.start(160)
+
     def update_panel_input_mask(self, visible):
         self._input_mask_timer.stop()
         if visible or not (self.panel_hidden_by_avatar or self.settings.get('auto_fade', True)):
@@ -1793,10 +1798,23 @@ class FloatingDictionary(QWidget):
             self.last_active = active
             self.last_owned_popup_open = owned_popup_open
             self.update_resize_edges()
-            if self.page_loaded:
-                self.web.page().runJavaScript(
-                    f'setWindowActive({json.dumps(active)}, {json.dumps(owned_popup_open)})'
-                )
+            self._activation_timer.stop()
+            if not active:
+                self._avatar_activation_until = 0.0
+            if active and not self.panel_visible and not owned_popup_open:
+                # Some compositors activate a window just before delivering the
+                # avatar press. Let that gesture own the reveal in either order.
+                self._activation_timer.start()
+            else:
+                self.send_window_focus()
+
+    def send_window_focus(self):
+        if self.page_loaded:
+            self.web.page().runJavaScript(
+                f'setWindowActive({json.dumps(bool(self.last_active))}, '
+                f'{json.dumps(self.last_owned_popup_open)}, {json.dumps(monotonic() < self._avatar_activation_until)})'
+            )
+        self._avatar_activation_until = 0.0
 
     def page_ready(self, loaded):
         if loaded:
@@ -2113,7 +2131,7 @@ class FloatingDictionary(QWidget):
         page_settings['split_orientation'] = self.settings['split_orientation']
         page_settings['animation'] = self.settings['animation']
         markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
-        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
+        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_services.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'stats_widgets.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
@@ -2124,11 +2142,127 @@ class FloatingDictionary(QWidget):
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
 
+    def prepare_learning_profile(self, identifier):
+        directory = self.learning_profiles.directory(identifier)
+        # The original profile owns the existing ledger. Additional profiles
+        # start with no subscriptions, even on a machine running GSM or Mokuro.
+        initial_cutoff = self.source_settings.values['day']['cutoff_hour'] if hasattr(self, 'source_settings') else 0
+        settings = StatsSettings(directory, auto_connect=identifier == 'main', cutoff_hour=initial_cutoff)
+        reset_interrupted_connections(directory)
+        store = ReadingStats(directory / 'reading-stats.sqlite3')
+        values = settings.values
+        try:
+            store.set_preference('day_cutoff_hour', values['day']['cutoff_hour'])
+            store.set_preference('source_metrics', source_metrics(values))
+            store.set_preference('anki_config_version', config_version(values['anki']))
+            store.set_preference('capture', values['gsm']['enabled'])
+        except Exception:
+            store.db.close()
+            raise
+        return directory, settings, store
+
+    def start_learning_profile(self, prepared):
+        self.stats_dir, self.source_settings, self.stats_store = prepared
+        values = self.source_settings.values
+        if self.learning_profiles.active == 'main':
+            self.dictionary_sources = self.source_settings
+        elif not hasattr(self, 'dictionary_sources'):
+            self.dictionary_sources = StatsSettings(CONFIG_DIR)
+        self.screen_ocr.daily_seconds = self.stats_store.ocr_reading_seconds
+        self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
+        self.capture_games = CaptureGames(self.stats_dir, self.stats_store, self.screen_ocr, self)
+        self.capture_games.changed.connect(self.update_capture_games)
+        self.capture_games.stats_deleted.connect(self.refresh_reading_stats)
+        self.capture_games.reply.connect(self.capture_game_reply)
+        self.stats_feed = StatsFeed(self.stats_store, self.refresh_reading_stats, self, url=values['gsm']['url'])
+        database = self.stats_dir / 'reading-stats.sqlite3'
+        self.mokuro_browser_feed = MokuroBrowserFeed(database, values['mokuro_browser'], self.refresh_reading_stats, self)
+        self.anki_stats_feed = AnkiStatsFeed(database, values['anki']['paths'], self.refresh_reading_stats, self)
+        self.anki_stats_feed.config = copy.deepcopy(values['anki'])
+
+    def close_learning_profile(self):
+        for source in (self.stats_feed, self.mokuro_browser_feed, self.anki_stats_feed, self.capture_games):
+            source.close()
+            source.deleteLater()
+        self.stats_store.db.close()
+
+    def profile_gsm_path(self):
+        path = self.source_settings.values['gsm_history']['path']
+        return path or ('' if self.learning_profiles.active == 'main' else False)
+
+    def change_learning_profile(self, request):
+        profiles = self.learning_profiles
+        identifier, names = profiles.plan(request)
+        if identifier != profiles.active:
+            if self.stats_refresh_future or self.stats_import_future:
+                raise ValueError('Wait for the current import or refresh to finish.')
+            if any(item.future and not item.future.done() for item in self.cloud_connections.values()):
+                raise ValueError('Finish connecting the service before switching profiles.')
+            prepared = self.prepare_learning_profile(identifier)
+            ocr = self.screen_ocr
+            try:
+                # Attribute the last visible frame and any fractional reading
+                # time to the outgoing learner before changing the receiver.
+                if ocr.reading_sample.isActive():
+                    ocr.reading_sample.stop()
+                    ocr.commit_reading_sample()
+                ocr.count_reading_time(monotonic())
+                ocr.save_reading_time()
+                profiles.commit(identifier, names)
+            except Exception:
+                prepared[2].db.close()
+                raise
+            self.stats_notice_timer.stop()
+            self.stats_refresh_notice = ''
+            self.stats_decks_poll.stop()
+            if self.stats_decks_future:
+                self.stats_decks_future.cancel()
+                self.stats_decks_future = None
+            self.anki_insights_poll.stop()
+            for _, _, future in self.anki_insights_jobs:
+                future.cancel()
+            self.anki_insights_jobs.clear()
+            self.refresh_auth_queue.clear()
+            self.refresh_auth_attempted.clear()
+            self.refresh_auth_succeeded = False
+            self.close_cloud_connections()
+            self.cloud_connections.clear()
+            self.manga_reading_history = self.manga_reading_scope = None
+            self.manga_ocr.reset_tab()
+            self.update_manga_ocr()
+            ocr.overlay_contexts.clear()
+            ocr.reset_reading()
+            ocr.recognized = ''
+            if ocr.in_use:
+                ocr.scan_epoch += 1
+                ocr.send_settings()
+            paused = ocr.stats_paused
+            self.close_learning_profile()
+            self.start_learning_profile(prepared)
+            ocr.set_stats_paused(paused)
+            ocr.notify()
+            if self.page_loaded:
+                self.bridge.capture_updated.emit('resetProfileGames', json.dumps(self.capture_game_snapshot()))
+            if ocr.in_use:
+                ocr.probe_game()
+        else:
+            profiles.commit(identifier, names)
+        self.bridge.stats_updated.emit(self.reading_stats_payload())
+
+    def require_profile(self, identifier):
+        if identifier != self.learning_profiles.active:
+            raise ValueError('The active profile changed. Reopen Profile and try again.')
+
     def reading_stats_payload(self):
-        data = self.stats_store.summary()
+        widgets = self.stats_store.preference('stats_widgets', None)
+        data = self.stats_store.summary(widgets=widgets)
+        data['profiles'] = self.learning_profiles.public()
+        data['widgets'] = widgets
+        if widgets is None or any(item['id'] == 'games' for item in widgets):
+            data['profile_games'] = {key: game['title'] for key, game in self.capture_games.profiles.items()}
         data['source_settings'] = self.source_settings.public()
         data['kanji_grid_options'] = self.kanji_grid_preferences()
-        data['cloud_connections'] = connection_summary(CONFIG_DIR)
+        data['cloud_connections'] = connection_summary(self.stats_dir)
         data['imported_files'] = list_assets(self.stats_store)
         data['manual_entries'] = [dict(zip(('id','day','description','characters','seconds'),row)) for row in self.stats_store.db.execute("SELECT key,day,source,characters,seconds FROM readings WHERE kind='manual' ORDER BY day DESC,key DESC")]
         data['refreshing'] = bool(self.stats_refresh_future)
@@ -2197,8 +2331,11 @@ class FloatingDictionary(QWidget):
         self.hide_hover_popup()
         self.web.page().runJavaScript('openTranslation('+json.dumps(self.translator.settings.public())+')')
 
+    def capture_game_snapshot(self):
+        return dict(self.capture_games.snapshot(), learner=self.learning_profiles.active)
+
     def capture_view_arguments(self):
-        return [json.loads(self.screen_ocr.payload()), self.capture_games.snapshot(),
+        return [json.loads(self.screen_ocr.payload()), self.capture_game_snapshot(),
                 json.loads(self.screen_ocr.transcript_payload()), self.manga_ocr.payload(),
                 {'game': self.screen_ocr.in_use, 'manga': self.manga_ocr.in_use}]
 
@@ -2361,9 +2498,10 @@ class FloatingDictionary(QWidget):
         previous=self.cloud_connections.get(provider)
         if previous and not previous.future.done():return
         if previous:previous.close()
-        connection=BrowserCloudConnection(CONFIG_DIR,provider,self)
+        connection=BrowserCloudConnection(self.stats_dir,provider,self)
         self.cloud_connections[provider]=connection
-        connection.finished.connect(lambda name,success:self.finish_cloud_connection(name,success,for_refresh))
+        connection.finished.connect(lambda name, success: self.finish_cloud_connection(name, success, for_refresh)
+                                    if self.cloud_connections.get(name) is connection else None)
         connection.start()
         self.refresh_reading_stats()
 
@@ -2396,8 +2534,8 @@ class FloatingDictionary(QWidget):
         self.stats_refresh_notice = ''
         self.stats_notice_timer.stop()
         self.stats_refresh_future = self.stats_import_pool.submit(refresh_configured,
-            CONFIG_DIR / 'reading-stats.sqlite3', copy.deepcopy(self.source_settings.values),
-            CONFIG_DIR / 'import-sources')
+            self.stats_dir / 'reading-stats.sqlite3', copy.deepcopy(self.source_settings.values),
+            self.stats_dir / 'import-sources')
         self.stats_import_poll.start()
         self.refresh_reading_stats()
 
@@ -2416,7 +2554,7 @@ class FloatingDictionary(QWidget):
         # This completion is only reached from an explicit Refresh action, never
         # from app startup, timers, or opening settings. Prompt at most once per
         # provider for this action, even if its new credentials still fail.
-        connections=connection_summary(CONFIG_DIR)
+        connections=connection_summary(self.stats_dir)
         mokuro=self.source_settings.values['mokuro']
         if mokuro['enabled']:
             self.refresh_auth_queue=[provider for provider in ('google_drive','mega','onedrive')
@@ -2463,7 +2601,7 @@ class FloatingDictionary(QWidget):
         if previous.get('day') != values['day']:
             self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
             self.stats_store.set_preference('day_cutoff_hour',values['day']['cutoff_hour'])
-        self.stats_store.set_preference('source_metrics',{name:{key:value for key,value in fields.items() if key.startswith('include_')} for name,fields in values.items()})
+        self.stats_store.set_preference('source_metrics', source_metrics(values))
         if any(previous.get('gsm', {}).get(key) != values['gsm'][key] for key in ('url', 'enabled')):
             self.stats_feed.configure(values['gsm']['url'], values['gsm']['enabled'])
         if any(previous.get('mokuro_browser', {}).get(key) != values['mokuro_browser'][key] for key in ('path', 'enabled')):
@@ -2502,7 +2640,7 @@ class FloatingDictionary(QWidget):
 
     def import_reading_stats(self):
         if not self.source_settings.values['files']['enabled']:
-            QMessageBox.information(self, 'Reading history', 'Enable file imports in Stats settings.')
+            QMessageBox.information(self, 'Reading history', 'Enable file imports in Profile settings.')
             return
         if self.stats_import_future or self.stats_refresh_future:
             return
@@ -2515,7 +2653,7 @@ class FloatingDictionary(QWidget):
         if self.stats_import_future or self.stats_refresh_future:
             return False
         self.stats_refresh_notice = ''
-        database = CONFIG_DIR / 'reading-stats.sqlite3'
+        database = self.stats_dir / 'reading-stats.sqlite3'
         def import_files():
             store = ReadingStats(database)
             try:
@@ -2708,6 +2846,7 @@ class FloatingDictionary(QWidget):
         if not self.hover_popup or not getattr(self,'popup_ready',False):return
         values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
         values.update({key:self.popup_config.values[key] for key in CONTENT_KEYS})
+        values['highlight_color']=self.settings['navbar_layout']['palette'].get('highlight_color')
         values['background_color']=self.popup_config.values['background_color']
         values.update({key: self.settings[key] for key in ('panel_color', 'panel_darkness', 'panel_opacity',
                        'dictionary_corner_radius', 'dictionary_corner_mode', 'background_hidden')})
@@ -2818,26 +2957,6 @@ class FloatingDictionary(QWidget):
             chunks.append('</details>')
             output = ''.join(chunks)
         self.bridge.lookup_results.emit(history_pane, output, query)
-
-    def css_preview_markup(self):
-        entries = search_entries(self.db, '読む')
-        entry = next((row for row in entries if row[4].startswith('JMdict')),
-                     entries[0] if entries else None)
-        title = html.escape(entry[4]) if entry else 'JMdict'
-        if entry:
-            try:
-                definition = render_definition(entry[2])
-            except (ValueError, TypeError):
-                definition = 'to read'
-        else:
-            definition = '<ul><li>to read</li><li>to understand written words</li></ul>'
-        markup = (ROOT / 'css_preview.html').read_text(encoding='utf-8')
-        return (markup.replace('/* BASE_CSS */', DEFAULT_CSS)
-                .replace('PREVIEW_PANEL_CLASS', 'no-glass' if self.settings['panel_opacity'] == 0 else '')
-                .replace('PREVIEW_DICTIONARY', title)
-                .replace('PREVIEW_DEFINITION', definition)
-                .replace('<html lang="en">',
-                         f'<html lang="en" style="--panel-opacity:{self.settings["panel_opacity"] / 100}">'))
 
     def order_background_files(self):
         self.background_files.sort(key=str.casefold)
@@ -3270,6 +3389,7 @@ class FloatingDictionary(QWidget):
             previous = self.settings[key]['icons']
             self.settings[key] = navbar_layout(value)
             self.save_preferences()
+            self.update_popup_appearance()
             for identifier in previous.keys() - self.settings[key]['icons'].keys():
                 (CONFIG_DIR / 'navbar-icons' / previous[identifier]['file']).unlink(missing_ok=True)
             return
@@ -3492,6 +3612,10 @@ class FloatingDictionary(QWidget):
             self.update_resize_edges()
 
     def eventFilter(self, watched, event):
+        if (watched is getattr(self, 'avatar', None) and event.type() in
+                (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.TabletPress)
+                and (not self.last_active or self._activation_timer.isActive())):
+            self._avatar_activation_until = monotonic() + .25
         if watched in (getattr(self, 'avatar', None), getattr(self, 'web', None)) and isinstance(event, QKeyEvent) and event.type() == QEvent.Type.KeyPress:
             modifiers = event.modifiers()
             paste_modifier = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
@@ -3537,6 +3661,14 @@ class FloatingDictionary(QWidget):
                 return True
             if event.type()==QEvent.Type.Enter:self.hover_close_timer.stop()
             elif event.type()==QEvent.Type.Leave:self.hover_close_timer.stop()
+        if (watched is getattr(self, 'web', None) and getattr(self, 'page_loaded', False)
+                and event.type() in (QEvent.Type.Enter, QEvent.Type.Leave)):
+            # The HTML panel ignores pointer events as soon as a fade begins.
+            # A native re-entry still counts even with avatar hover disabled.
+            inside = event.type() == QEvent.Type.Enter
+            if not inside:
+                self._last_pane_leave = monotonic()
+            self.web.page().runJavaScript(f'mainPaneHover({json.dumps(inside)})')
         if watched is getattr(self, 'dictionary_overlay', None):
             if event.type() == QEvent.Type.Enter:
                 self.web.page().runJavaScript('dictionaryHover(true)')
@@ -3593,17 +3725,15 @@ class FloatingDictionary(QWidget):
         for row in dictionaries:row.update(enabled=states[row['id']][0],count=states[row['id']][1])
         return dictionaries
 
-    def remember_dictionary_preset(self, *, startup=False):
-        current = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
-        self.dictionary_groups.remember(current, startup=startup)
-
     def dictionary_settings_view(self):
-        return [self.popup_config.values, self.dictionary_catalog(), self.manager.statusBar().currentMessage(),
-                self.dictionary_groups.summary()]
+        catalog = self.dictionary_catalog()
+        current = dictionary_snapshot(catalog, self.popup_config.values)
+        return [self.popup_config.values, catalog, self.manager.statusBar().currentMessage(),
+                self.dictionary_groups.summary(current)]
 
     def publish_dictionary_group_state(self, error=''):
-        self.update_dictionary_availability()
-        state = self.dictionary_groups.summary()
+        current = self.update_dictionary_availability()
+        state = self.dictionary_groups.summary(current)
         self.web.page().runJavaScript('updateLookupViews("updateDictionaryGroupControls",'
                                       +json.dumps(state)+','+json.dumps(error)+')')
 
@@ -3624,7 +3754,9 @@ class FloatingDictionary(QWidget):
                 name = previous.get(str(pid))
                 groups[str(pid)] = name if name in saved else data['selected']
         self.settings['lookup_pane_groups'] = groups
-        presets = {name: lookup_sources(resolve_group(saved[name], current), catalog) for name in set(groups.values())}
+        # Only panes showing the active preset follow its unsaved edits.
+        presets = {name: lookup_sources(current if name == data['selected'] else resolve_group(saved[name], current),
+                                        catalog) for name in set(groups.values())}
         self.pane_presets = {int(pid): presets[name] for pid, name in groups.items()}
         workers = {0: self.lookup_worker, 1: self.secondary_worker, **self.extra_workers}
         for pid, worker in workers.items():
@@ -3634,9 +3766,11 @@ class FloatingDictionary(QWidget):
                 if pid in active and getattr(worker, 'query', ''):
                     worker.submit(worker.query)
         state = dict(names=list(saved), selected=data['selected'],
+                     dirty=resolve_group(saved[data['selected']], current) != current,
                      groups=groups, empty=not lookup_sources(current, catalog)[0],
                      emptyGroups=[name for name, (ids, _) in presets.items() if not ids])
         self.web.page().runJavaScript('updateLookupPresets(' + json.dumps(state) + ')')
+        return current
 
     def refresh_dictionary_settings(self,*_):
         if self.page_loaded:
@@ -3694,13 +3828,29 @@ class FloatingDictionary(QWidget):
             paths,_=QFileDialog.getOpenFileNames(self,'Add dictionaries','','ZIP archives (*.zip)')
             self.manager.import_paths([Path(path) for path in paths]);return
         if self.manager.import_thread is not None and self.manager.import_thread.isRunning():return
-        if action in ('group_select', 'group_save'):
+        if action in ('group_select', 'group_save', 'group_overwrite', 'group_rename', 'group_remove'):
             snapshot = dictionary_snapshot(self.dictionary_catalog(), self.popup_config.values)
             try:
                 if action == 'group_select':
                     self.dictionary_groups.apply(data, snapshot, self.popup_config)
+                elif action in ('group_rename', 'group_remove'):
+                    if action == 'group_rename':
+                        if not isinstance(data, dict):
+                            raise ValueError('Enter a preset name.')
+                        previous = data.get('previous')
+                        replacement = self.dictionary_groups.rename(previous, data.get('name'))
+                    else:
+                        previous = data
+                        replacement = self.dictionary_groups.remove(previous, snapshot, self.popup_config)
+                    for pid, name in self.settings['lookup_pane_groups'].items():
+                        if name == previous:
+                            self.settings['lookup_pane_groups'][pid] = replacement
+                    self.save_preferences()
+                    if action == 'group_rename':
+                        self.publish_dictionary_group_state()
+                        return
                 else:
-                    self.dictionary_groups.save(data, snapshot)
+                    self.dictionary_groups.save(data, snapshot, overwrite=action=='group_overwrite')
                     self.publish_dictionary_group_state()
                     return
             except (OSError, ValueError, sqlite3.Error) as error:
@@ -3710,7 +3860,6 @@ class FloatingDictionary(QWidget):
         elif action=='toggle':
             with self.db:
                 self.db.execute('UPDATE dictionaries SET enabled=? WHERE id=?',(int(bool(data['enabled'])),int(data['id'])))
-                self.remember_dictionary_preset()
         elif action=='all':
             kind, enabled = (data.get('kind'), data.get('enabled')) if isinstance(data, dict) else ('terms', data)
             if kind not in ('terms', 'kanji', 'kanji_frequency') or not isinstance(enabled, bool):
@@ -3718,11 +3867,9 @@ class FloatingDictionary(QWidget):
             ids = [(int(enabled), row['id']) for row in self.dictionary_catalog() if row[kind]]
             with self.db:
                 self.db.executemany('UPDATE dictionaries SET enabled=? WHERE id=?', ids)
-                self.remember_dictionary_preset()
         elif action=='order':
             with self.db:
                 self.db.executemany('UPDATE dictionaries SET sort_order=? WHERE id=?',[(i,int(did)) for i,did in enumerate(data)])
-                self.remember_dictionary_preset()
         elif action=='remove':
             row=self.db.execute('SELECT title FROM dictionaries WHERE id=?',(int(data),)).fetchone()
             if not row:return
@@ -3730,7 +3877,6 @@ class FloatingDictionary(QWidget):
             with self.db:
                 for table in ('entries','term_metadata','kanji_entries','kanji_metadata','dictionary_tags','dictionaries'):
                     self.db.execute('DELETE FROM '+table+' WHERE '+('id' if table=='dictionaries' else 'dictionary_id')+'=?',(int(data),))
-                self.remember_dictionary_preset()
         self.manager.refresh_dictionaries()
         self.refresh_dictionary_settings()
         self.refresh_dictionary_searches()
@@ -3960,7 +4106,7 @@ def popup_styles():
 
 def entry_scripts():
     return '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
-                     ('renderer_memory.js', 'entry_fonts.js', 'entry_media.js', 'pane_frame.js', 'web_menu.js'))
+                     ('renderer_memory.js', 'entry_fonts.js', 'entry_media.js', 'pane_frame.js'))
 
 
 def initialize_webengine():

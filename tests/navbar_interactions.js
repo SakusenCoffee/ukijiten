@@ -32,16 +32,30 @@
     defaultStyles.querySelector('[data-highlight-style=bottom]').click();
     verify(el(icon).dataset.highlightStyle==='bottom' && el('settings').dataset.highlightStyle==='bottom','set default for all');
     colorControl('highlight').click();
+    const accent = node => getComputedStyle(node).getPropertyValue('--accent').trim();
+    const settingsSwitch = document.querySelector('#inline-settings input[role=switch]');
+    const originalAccent = accent(settingsSwitch);
+    const swatches = () => Array.from(colorSamples.children,button=>button.title);
+    const baseColors = swatches();
     setChooserColor('#113355');
+    verify(accent(settingsSwitch)==='#113355' && accent(colorTrack)==='#113355','app controls and cell outline follow highlight');
     verify(getComputedStyle(el('settings')).boxShadow.includes('17, 51, 85'),'highlight preview');
     colorControl('apply').click();
     verify(layout().palette.highlight_color==='#113355' && !layout().palette.bands.length,'highlight separate from cells');
+    verify(swatches().join() === [...baseColors,'#113355'].join(),'highlight appended after theme swatches');
+    colorText.value = '#bad';
+    colorControl('highlight').click();
+    verify(colorText.value==='#113355' && colorSelection.highlight && !colorControl('apply').disabled,
+      'repeated highlight clicks reload the saved hex field');
     defaultStyles.querySelector('[data-highlight-style=full]').click();
     verify(getComputedStyle(el('settings')).backgroundColor==='rgb(17, 51, 85)' &&
       getComputedStyle(el('settings')).color==='rgb(255, 255, 255)','contrasting full highlight');
     colorControl('undo').click();
     colorControl('erase').click();
-    verify(!layout().palette.highlight_color,'clear only highlight');
+    verify(!layout().palette.highlight_color && accent(settingsSwitch)===originalAccent && !colorText.value,'clear app highlight and restore theme');
+    colorControl('apply').click();
+    verify(!layout().palette.highlight_color,'empty highlight stays empty');
+    verify(swatches().join()===baseColors.join(),'erasing highlight removes its swatch');
     for (let i=0;i<3;i++) colorControl('undo').click();
     verify(el(icon).dataset.highlightStyle==='border' && before===JSON.stringify(layout()),'undo global style');
     navbarEditCancel.click();
@@ -70,7 +84,13 @@
     select('[data-image="'+icon+'"]');
     verify(el('screen-ocr-button').querySelector('img'),'uploaded skin');
     closeNavbarIconMenu();
-    moveNavbarItem('screen-ocr-button','disabled');
+    paletteToggle.click();
+    const unchangedPalette = JSON.stringify(layout().palette);
+    navbarTestDrag(el('screen-ocr-button'),colorChooser);
+    document.body.click(); // Browser click following pointerup is consumed by the drag handler.
+    verify(navbarDisabled.contains(el('screen-ocr-button')) && JSON.stringify(layout().palette)===unchangedPalette,
+      'drop over the picker removes a toolbar button without changing colors');
+    paletteToggle.click();
     verify(!navbarStyle('screen-ocr-button').image && navbarStyle('screen-ocr-button').variant===2,'restore alternate');
     el('screen-ocr-button').click();
     verify(navbarIconMenu.querySelector('[data-variant="2"][aria-pressed=true]'),'inactive settings');
@@ -137,6 +157,14 @@
     paint(cells[1],cells[0],'#ff0000');
     const rest=colorTrack.querySelectorAll('[data-for="screen-ocr-button"]');
     paint(rest[2],rest[3],'#0000ff');
+    verify(swatches().slice(-2).join()==='#ff0000,#0000ff','cell colors appended in bar order');
+    colorControl('highlight').click();
+    setChooserColor('#fF0000');
+    verify(swatches().filter(c=>c==='#ff0000').length===1 && swatches().at(-1)==='#0000ff','shared colors deduplicated');
+    setChooserColor('#6870cf');
+    verify(swatches().slice(-3).join()==='#ff0000,#0000ff,#6870cf','custom highlight comes after custom cells');
+    colorControl('cancel').click();
+    verify(!swatches().includes('#6870cf') && swatches().includes('#ff0000'),'cancel only removes unused colors');
     const button=el('screen-ocr-button');
     const hard=getComputedStyle(button).backgroundImage;
     verify(hard.includes('255, 0, 0') && hard.includes('0, 0, 255'),'two colors');
@@ -164,8 +192,12 @@
     verify(pickerVisible() && layout().palette.bands[0][2]===chosen,'apply preview without closing');
     colorControl('erase').click();
     verify(!layout().palette.bands.length && pickerVisible(),'clear selected cell');
+    verify(colorText.value==='' && !colorSamples.querySelector('.current') && colorChooser.classList.contains('no-color'),'clear swatch and hex');
+    colorControl('apply').click();
+    colorControl('save').click();
+    verify(!layout().palette.bands.length && !navbarOriginalLayout.palette.bands.length && !colorText.value,'confirm empty selection stays empty');
     colorControl('undo').click();
-    verify(layout().palette.bands[0][2]===chosen,'restore cell');
+    verify(layout().palette.bands[0][2]===chosen && colorText.value===chosen,'restore cell');
     colorControl('undo').click();
     verify(!layout().palette.bands.length && pickerVisible(),'undo after apply');
     colorControl('save').click();

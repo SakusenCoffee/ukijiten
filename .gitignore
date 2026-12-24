@@ -16,6 +16,8 @@ dist/
 ocr-runtime/
 settings.json
 stats-sources.json
+learning-profiles.json
+/profiles/
 translation.json
 mokuro-cloud.conf
 cloud-accounts.json

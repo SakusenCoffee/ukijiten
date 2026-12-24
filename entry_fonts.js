@@ -3,6 +3,7 @@ let lastPopupAppearance;
 function paintPopup(doc, values) {
   if (doc === document) lastPopupAppearance = values;
   const root = doc.documentElement;
+  applyAppHighlight(doc,values.highlight_color || values.navbar_layout?.palette?.highlight_color);
   const follow = values.match_pane !== false;
   const theme = paneTheme('popup');
   const color = (follow ? theme.tint || values.panel_color : values.background_color) || '#141414';

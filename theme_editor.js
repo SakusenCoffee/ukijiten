@@ -95,248 +95,76 @@ function connectThemes(popup = false) {
   }, {passive:true});
 }
 
-function appendThemeSettings(area) {
+function appendThemeSettings(before) {
   const section = makeSettingsSection('Themes','main-themes');
   section.insertAdjacentHTML('beforeend', `
-    <div class="controls-row theme-quick">
-      <div class="theme-scope" role="group" aria-label="Edit CSS">
-        <div class="theme-picker"><button data-scope="source">Main</button><select aria-label="Main theme"></select></div>
-        <div class="theme-picker"><button data-scope="dictionary">Dictionary</button><select aria-label="Dictionary theme"></select></div>
-        <div class="theme-picker"><button data-scope="popup">Lookup popup</button><select aria-label="Lookup popup theme"></select></div>
-      </div>
-      <button class="theme-reset" title="Restore Main and disable custom CSS (Ctrl+Alt+0)">Reset</button>
-      <button data-do="remove" hidden>Delete theme</button>
-    </div>
-    <div class="theme-editor">
-      <textarea class="theme-code" aria-label="Theme CSS" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off"></textarea>
-      <div class="controls-row theme-actions">
-        <button data-do="apply">Apply CSS</button>
-        <button data-do="save">Save as theme</button>
-        <div class="theme-name" hidden>
-          <input type="text" aria-label="Theme name" placeholder="Theme name" maxlength="80">
-          <button data-do="confirm" aria-label="Save theme" title="Save theme">✓</button>
-          <button data-do="cancel" aria-label="Cancel" title="Cancel">×</button>
-        </div>
-        <button data-do="revert">Revert edits</button>
-        <span class="theme-feedback" role="status"></span>
-      </div>
-      <details class="theme-layers"><summary>Extra CSS</summary>
-        <div class="controls-row">
-          <label><input type="checkbox" class="theme-enabled">Use extra CSS</label>
-          <label><input type="checkbox" class="theme-override">Replace themes</label>
-        </div>
-        <label>Entire window<textarea data-extra="main" class="theme-extra" spellcheck="false"></textarea></label>
-        <label>Lookup popup<textarea data-extra="popup" class="theme-extra" spellcheck="false"></textarea></label>
-      </details>
+    <div class="controls-row theme-quick" role="group" aria-label="Themes">
+      <label class="theme-picker"><span>Main</span><select data-scope="source" aria-label="Main theme"></select></label>
+      <label class="theme-picker"><span>Dictionary</span><select data-scope="dictionary" aria-label="Dictionary theme"></select></label>
+      <label class="theme-picker"><span>Lookup popup</span><select data-scope="popup" aria-label="Lookup popup theme"></select></label>
+      <button type="button" class="theme-reset" title="Restore Main">Reset</button>
+      <button type="button" data-do="remove" hidden>Delete theme</button>
     </div>`);
-  area.append(section);
-  const get = selector => section.querySelector(selector);
-  // The settings page moves the quick row above the collapsible editor.
-  const quick = get('.theme-quick');
-  const pickers = [...quick.querySelectorAll('[data-scope]')];
-  const extras = [...section.querySelectorAll('[data-extra]')];
-  const remove = get('[data-do=remove]'), reset = get('.theme-reset');
-  const enabled = get('.theme-enabled'), override = get('.theme-override');
-  const code = get('.theme-code'), editor = get('.theme-editor');
-  const save = get('[data-do=save]'), naming = get('.theme-name'), name = naming.querySelector('input');
-  const editActions = [...editor.querySelectorAll('[data-do]:not([data-do=cancel])')];
-  const feedback = text => get('.theme-feedback').textContent = text;
-  let scope = 'source', state, draft, confirm = '', pending = false, revision = 0;
-  quick.inert = editor.inert = true;
-
-  function syncEditActions() {
-    const base = state.current;
-    const changed = ['source','main','popup','enabled','override'].some(key => draft[key] !== base[key]) ||
-      ['dictionary','popup'].some(key => draft.views[key]?.source !== base.views?.[key]?.source);
-    for (const button of editActions) button.disabled = pending || !changed;
-    if (!changed && !naming.hidden) setNaming(false);
-    return changed;
+  before.before(section);
+  const quick = section.querySelector('.theme-quick');
+  const remove = quick.querySelector('[data-do=remove]');
+  const pickers = [...quick.querySelectorAll('select')];
+  let active = '', pending = false, revision = 0, confirming = false;
+  function cancelDelete() {
+    confirming = false;
+    remove.textContent = 'Delete theme';
   }
-  function showEditor() {
-    const source = draft.views[scope]?.source ?? (scope==='popup' ? draft.views.dictionary?.source : null) ?? draft.source;
-    if (code.value !== source) code.value = source;
-    code.placeholder = scope === 'popup' ? '#content article {\n  line-height: 1.7;\n}' : '.entry h3 {\n  color: #a1decf;\n}';
-    for (const el of pickers) {
-      el.setAttribute('aria-pressed', String(el.dataset.scope === scope));
-      if (el.dataset.scope === scope) code.setAttribute('aria-label', el.textContent);
-    }
-    enabled.checked = draft.enabled;
-    override.checked = draft.override;
-    override.disabled = !enabled.checked;
-    return syncEditActions();
-  }
-  function setNaming(on) {
-    naming.hidden = !on;
-    save.hidden = on;
-    confirm = '';
-    if (on) {
-      name.value = state.active;
-      name.focus();
-      name.select();
-    }
-  }
-  function readState(next,keepDrafts=false) {
-    const old = state?.current, edits = draft;
-    state = next;
-    draft = structuredClone(state.current);
-    draft.views ||= {};
-    if (keepDrafts && edits) {
-      for (const key of ['source','main','popup','enabled','override']) {
-        if ((key!=='source' || scope!==key) && old[key]!==edits[key]) draft[key]=edits[key];
-      }
-      for (const [key,view] of Object.entries(edits.views)) {
-        if (key!==scope && old.views?.[key]?.source!==view.source) draft.views[key]=view;
-      }
-    }
-    for (const input of extras) input.value = draft[input.dataset.extra];
-    for (const button of pickers) {
-      const key = button.dataset.scope;
-      const theme = button.nextElementSibling;
-      theme.replaceChildren(...Object.entries(state.themes).map(([id,title])=>new Option(title,id)));
-      if (key!=='source') theme.prepend(new Option(key==='popup'?'Match dictionary':'Match main','follow'));
+  function sync(state) {
+    active = state.active;
+    for (const select of pickers) {
+      const scope = select.dataset.scope, main = scope === 'source';
+      const view = main ? state.current : state.current.views?.[scope];
+      const preset = main ? active : view?.preset;
+      select.replaceChildren(...Object.entries(state.themes).map(([id,title])=>new Option(title,id)));
+      if (!main) select.prepend(new Option(scope === 'popup' ? 'Match dictionary' : 'Match main','follow'));
       if (state.presets.length) {
         const group = document.createElement('optgroup');
         group.label = 'Saved themes';
         for (const title of state.presets) group.append(new Option(title, 'user/' + title));
-        theme.append(group);
+        select.append(group);
       }
-      const view = key==='source' ? draft : draft.views[key];
-      const preset = key==='source' ? state.active : view?.preset;
-      theme.value = state.presets.includes(preset) ? 'user/'+preset : view?.selected || 'follow';
+      select.value = state.presets.includes(preset) ? 'user/'+preset : view?.selected || 'follow';
     }
-    remove.hidden = !state.active;
-    remove.textContent = 'Delete theme';
-    setNaming(false);
-    showEditor();
-    editor.inert = quick.inert = false;
+    remove.hidden = !active;
+    cancelDelete();
   }
-  function revealEditor() {
-    if (!section.open) quick.parentElement.querySelector('.settings-preview-heading')?.click();
-  }
-  const report = error => feedback(error.message);
-  quick._reload = async () => {
+  async function request(action, args) {
     if (pending) return;
-    const request = ++revision;
+    const id = ++revision;
+    pending = action !== 'state';
+    quick.inert = true;
     try {
-      const next = await themeCommand('state');
-      if (request !== revision) return;
-      scope = 'source';
-      readState(next);
-      feedback('');
-    } catch (error) { report(error); }
-  };
-  quick._reload();
-  async function change(action, id = '') {
-    const request = ++revision;
-    pending = true;
-    editor.inert = quick.inert = true;
-    syncEditActions();
-    try {
-      const values = action === 'save' || action === 'apply' ? draft : undefined;
-      const next = await themeCommand(action, {name:id, values, scope});
-      if (request !== revision) return;
-      if (action==='reset' || action==='remove') scope = 'source';
-      readState(next,action==='select');
-      feedback(({save:'Saved',remove:'Deleted',apply:'Applied',reset:'Main restored'})[action] || '');
+      const state = await themeCommand(action, args);
+      if (id === revision) sync(state);
     } catch (error) {
-      if (action !== 'apply' && action !== 'save') readState(state,true);
-      revealEditor();
-      report(error);
+      wordNotice(error.message);
+      if (pending && id === revision) {
+        pending = false;
+        return request('state');
+      }
     } finally {
-      if (request === revision) {
-        pending = editor.inert = quick.inert = false;
-        syncEditActions();
-      }
+      if (id === revision) pending = quick.inert = false;
     }
   }
-  function edited() {
-    if (scope==='source') draft.source = code.value;
-    else if (!state.current.views?.[scope] && code.value === draft.source) {
-      delete draft.views[scope];
-      pickers.find(el=>el.dataset.scope===scope).nextElementSibling.value = 'follow';
-    }
-    else {
-      if (!draft.views[scope]) {
-        draft.views[scope] = {selected:draft.selected};
-        pickers.find(el=>el.dataset.scope===scope).nextElementSibling.value = draft.selected;
-      }
-      draft.views[scope].source = code.value;
-    }
-    confirm = '';
-    feedback(showEditor() ? 'Unapplied changes' : '');
-  }
-  for (const button of pickers) {
-    const theme = button.nextElementSibling;
-    button.onclick = () => {
-      scope = button.dataset.scope;
-      revealEditor();
-      showEditor();
-    };
-    theme.onchange = () => {
-      const id = theme.value;
-      scope = button.dataset.scope;
-      revealEditor();
-      if (scope==='source' && id.startsWith('user/')) change('load',id.slice(5));
-      else change('select',id);
-    };
-  }
-  for (const input of extras) input.oninput = () => {
-    draft[input.dataset.extra] = input.value;
-    draft.enabled = extras.some(el => el.value !== state.current[el.dataset.extra]) || state.current.enabled;
-    feedback(showEditor() ? 'Unapplied changes' : '');
+  quick._reload = () => request('state');
+  for (const select of pickers) select.onchange = () => {
+    const scope = select.dataset.scope, name = select.value;
+    if (scope === 'source' && name.startsWith('user/')) request('load', {name:name.slice(5)});
+    else request('select', {scope,name});
   };
-  reset.onclick = () => change('reset');
+  quick.querySelector('.theme-reset').onclick = () => request('reset');
   remove.onclick = () => {
-    if (confirm !== 'delete') {
-      confirm = 'delete';
-      remove.textContent = 'Confirm delete';
-      return;
-    }
-    change('remove', state.active);
+    if (confirming) return request('remove',{name:active});
+    confirming = true;
+    remove.textContent = 'Confirm delete';
   };
-  remove.onblur = () => {
-    if (confirm === 'delete') confirm = '';
-    remove.textContent = 'Delete theme';
-  };
-  for (const input of [enabled,override]) input.onchange = () => {
-    draft.enabled = enabled.checked;
-    draft.override = override.checked;
-    feedback(showEditor() ? 'Unapplied changes' : '');
-  };
-  code.oninput = edited;
-  code.onkeydown = event => {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      get('[data-do=apply]').click();
-    } else if (event.key === 'Tab' && !event.shiftKey) {
-      event.preventDefault();
-      code.setRangeText('  ',code.selectionStart,code.selectionEnd,'end');
-      edited();
-    }
-  };
-  name.oninput = () => { confirm = ''; feedback(''); };
-  name.onkeydown = event => {
-    if (event.isComposing || !['Enter','Escape'].includes(event.key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    get(event.key === 'Enter' ? '[data-do=confirm]' : '[data-do=cancel]').click();
-  };
-  editor.onclick = async event => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    const action = button.dataset.do;
-    if (action === 'apply') return change(action);
-    if (action === 'save') { setNaming(true); feedback(''); }
-    if (action === 'cancel') { setNaming(false); feedback(''); save.focus(); }
-    if (action === 'confirm') {
-      const title = name.value.trim();
-      if (!title) { name.focus(); return feedback('Enter a name.'); }
-      if (state.presets.includes(title) && confirm !== 'save/' + title) {
-        confirm = 'save/' + title;
-        return feedback('Click ✓ again to overwrite this theme.');
-      }
-      return change('save', title);
-    }
-    if (action === 'revert') { readState(state); feedback('Restored'); }
-  };
+  remove.onblur = cancelDelete;
+  quick._reload();
+  appendAnimationControls(section);
+  appendBorderControls(section);
 }

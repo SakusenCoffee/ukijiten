@@ -23,17 +23,22 @@ def _origin(address):
     return url.scheme, url.hostname, url.port or (443 if url.scheme == 'https' else 80)
 
 
+def source_metrics(values):
+    return {name: {key: value for key, value in fields.items() if key.startswith('include_')}
+            for name, fields in values.items()}
+
+
 class StatsSettings:
-    def __init__(self, directory):
+    def __init__(self, directory, *, auto_connect=True, cutoff_hour=0):
         self.directory = Path(directory)
         self.path = self.directory / 'stats-sources.json'
         paths = anki_collections()
         history = mokuro_history()
         defaults = {
-            'day': {'cutoff_hour': 0},
-            'gsm': {'enabled': True, 'url': 'ws://127.0.0.1:55000/ws/texthooker'},
+            'day': {'cutoff_hour': cutoff_hour},
+            'gsm': {'enabled': auto_connect, 'url': 'ws://127.0.0.1:55000/ws/texthooker'},
             'gsm_history': {'enabled': False, 'path': ''},
-            'mokuro_browser': {'enabled': history.is_file(), 'path': str(history)},
+            'mokuro_browser': {'enabled': auto_connect and history.is_file(), 'path': str(history)},
             'anki': {'enabled': False, 'backend': 'connect',
                      'url': 'http://127.0.0.1:8765', 'key': '', 'decks': [], 'paths': paths},
             'mokuro': {'enabled': False, 'paths': [],

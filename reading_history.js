@@ -11,7 +11,7 @@ function openReadingHistory(initial={}, backAction=null){
   statsEntryDraft=null;
   readingHistoryState={filter:{...initial},grouped:true,offset:0,selected:new Map(),all:false,request:0};
   const area=document.getElementById('reading-stats');
-  area.innerHTML=`<div class="stats-top"><div class="stats-history-nav"><button id="history-back">← Statistics</button></div><h2>Reading history</h2></div>
+  area.innerHTML=`<div class="stats-top"><div class="stats-history-nav"><button id="history-back">← Profile</button></div><h2>Reading history</h2></div>
     <section class="stats-surface" id="reading-history"><div class="history-filters"><label>Source<select id="history-source"><option value="">All sources</option></select></label><label>From<input id="history-from" type="date"></label><label>To<input id="history-to" type="date"></label><label class="history-search">Search<input id="history-search" type="search" placeholder="Source or saved text"></label></div>
     <div class="history-actions"><label><input type="checkbox" id="history-group" checked>Group by day</label><button id="history-all-page">Select page</button><button id="history-all-matching">Select all results</button><button id="history-clear-selection">Clear selection</button><button id="history-delete" disabled>Delete selected</button></div>
     <p id="history-summary" class="stats-setting-note" role="status"></p><p id="history-error" role="alert"></p><div id="history-results"></div><div class="history-pagination"><button id="history-previous">Previous</button><span id="history-page"></span><button id="history-next">Next</button></div></section>`;

@@ -9,6 +9,7 @@ class StatsFeed(QObject):
         super().__init__(parent)
         self.store, self.changed, self.url = store, changed, url
         self.status = 'Connecting'
+        self.closed = False
         self.socket = QWebSocket(parent=self)
         self.socket.setMaxAllowedIncomingMessageSize(8 * 1024 * 1024)
         self.retry = QTimer(self)
@@ -26,6 +27,8 @@ class StatsFeed(QObject):
         QTimer.singleShot(0, self.connect_feed)
 
     def connect_feed(self):
+        if self.closed:
+            return
         if not self.store.preference('capture', True):
             self.status = 'Paused'
             self.changed()
@@ -33,6 +36,8 @@ class StatsFeed(QObject):
         self.socket.open(QUrl(self.url))
 
     def connected(self):
+        if self.closed:
+            return
         self.retry.stop()
         self.status = 'Live · ' + QUrl(self.url).host() + ':' + str(QUrl(self.url).port(55000))
         if QUrl(self.url).path() == '/ws/texthooker':
@@ -40,12 +45,16 @@ class StatsFeed(QObject):
         self.changed()
 
     def disconnected(self):
+        if self.closed:
+            return
         self.status = 'Waiting for texthooker' if self.store.preference('capture', True) else 'Paused'
         if self.store.preference('capture', True):
             self.retry.start()
         self.changed()
 
     def message(self, text):
+        if self.closed:
+            return
         if not self.store.preference('capture', True):
             return
         try:
@@ -70,7 +79,7 @@ class StatsFeed(QObject):
         self.toggle(enabled)
 
     def close(self):
-        self.retry.stop()
+        self.closed = True
         self.refresh.stop()
-        self.socket.abort()
         self.retry.stop()
+        self.socket.abort()

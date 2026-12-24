@@ -12,7 +12,7 @@ html #inline-settings button:not(:where(
   .settings-section-tabs *, .capture-section-toggle, .capture-quick-controls *, .stats-collapse-rail, .stats-collapse-button,
   .game-chart-bars *, .game-word-edit, .game-hero-cover-button, .stats-heatmap *, .stats-legend *,
   .entry-column-height, [data-font-preset], .navbar-edit-label, .navbar-icon-dot, .navbar-icon-add,
-  .stats-spark *, .stats-jump *, .stats-mini-chart *, .stats-section-toggle, .stats-cpm-plot *
+  .stats-spark *, .stats-mini-chart *, .stats-section-toggle, .stats-cpm-plot *
 )),
 html .word-buttons button.word-button {
   --text: var(--ui-fg);
@@ -102,15 +102,6 @@ html #inline-settings .settings-collapse-space { background:transparent; }
 html #inline-settings :is(.game-chart-bars,.stats-heatmap,.stats-spark,.stats-mini-chart,.stats-cpm-plot) button {
   box-shadow:none !important;
 }
-html #inline-settings .theme-scope button:not([aria-pressed=true]) {
-  background:none !important;
-  box-shadow:none;
-  color:inherit !important;
-}
-html #inline-settings .theme-scope button[aria-pressed=true] {
-  background:var(--ui-selected) !important;
-  color:var(--ui-on) !important;
-}
 html #inline-settings option { background:var(--ui-panel) !important;color:var(--ui-fg) !important; }
 
 /* Paint the background and foreground together, including controls that
@@ -180,7 +171,7 @@ html .navbar-icon-menu .navbar-icon-actions button:is([aria-pressed=true],:hover
 html #inline-settings :is(.stats-card,.stats-surface,.translation-card) { color-scheme:var(--ui-scheme,dark); }
 html #inline-settings :is(h2,h3,h4):not(.entry *, .settings-font-example *),
 html #inline-settings :is(.settings-preview-heading,.settings-section-tabs button,
-  .settings-section > summary,.metadata-selector > summary,.theme-editor summary,.audio-mapping summary,
+  .settings-section > summary,.metadata-selector > summary,.audio-mapping summary,
   .capture-section-toggle,#reading-stats button.stats-section-toggle,.stats-source-name,.translation-editor-heading > span,
   .game-breakdown > summary,.mokuro-provider > summary,
   #capture-mining-history > summary,#kanji-grid-options > summary,.stats-card > span),

@@ -73,7 +73,7 @@ Start Anki with AnkiConnect installed and open the intended profile. In **Dictio
 - Changes to deck, note type, tags or fields become local overrides. Re-enable **Use Yomitan settings** to follow the overlay again. Audio source changes are independent.
 - With no configured format, Ukijiten can suggest the most recently mined note's deck and note type, or a deck named `Mining` and the `Basic` note type when available. If no usable target exists, set one explicitly.
 
-The live Yomitan format uses its configured AnkiConnect address, key and duplicate policy. For a standalone setup, configure AnkiConnect under **Stats settings**. The default address is `http://127.0.0.1:8765`. Automatic profile detection supports the overlay's local extension store. Compressed stores may require the system Snappy library.
+The live Yomitan format uses its configured AnkiConnect address, key and duplicate policy. For a standalone setup, configure AnkiConnect in the original Main profile under **Profile settings → Anki**. This connection stays available for card creation when you switch learning profiles. The default address is `http://127.0.0.1:8765`. Automatic profile detection supports the overlay's local extension store. Compressed stores may require the system Snappy library.
 
 ### Field markers
 

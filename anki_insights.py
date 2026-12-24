@@ -211,9 +211,9 @@ def summarize(cards, reviews, *, deck, today, options, cutoff_hour=0):
 
 
 def load_insights(config, *, today=None, options=None, cutoff_hour=0):
-    if not config.get('enabled'):raise ValueError('Enable Anki in Stats settings.')
+    if not config.get('enabled'):raise ValueError('Enable Anki in Profile settings.')
     targets=list(dict.fromkeys(config.get('decks',[])))
-    if not targets:raise ValueError('Select Anki decks in Stats settings.')
+    if not targets:raise ValueError('Select Anki decks in Profile settings.')
     cutoff_hour=validate_cutoff(cutoff_hour)
     today=today or study_date(cutoff=cutoff_hour);options=clean_kanji_preferences(options) if options is not None else kanji_options()
     if config.get('backend')=='connect':cards,reviews=read_connect(config)

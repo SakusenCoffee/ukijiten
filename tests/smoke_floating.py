@@ -87,6 +87,9 @@ with tempfile.TemporaryDirectory() as directory:
     async_lookup.lookup=lambda query,cancelled,**kwargs:original_lookup(query,cancelled,path,**kwargs)
     original_hover=hover_lookup.hover_lookup
     hover_lookup.hover_lookup=lambda payload,cancelled,**kwargs:original_hover(payload,cancelled,path,**kwargs)
+    # Keep the Games widget away from the user's real collection.
+    game_fixture=patch('capture_games.gsm_directory',return_value=root/'gsm')
+    game_fixture.start()
     sources=floating.StatsSettings(root)
     sources.save({'mokuro_browser':{'path':str(root/'mokuro-browser.sqlite3')}})
     with patch.object(QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True):
@@ -578,7 +581,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.querySelector('#avatar-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Side pane'
         assert js("document.querySelector('#background-settings').parentElement.querySelector('.settings-preview-heading').textContent")=='Main pane'
         assert js("[...document.querySelectorAll('.settings-permanent > .settings-preview-heading')].every(heading=>heading.tagName==='H3'&&getComputedStyle(heading,'::after').content==='none')")
-        assert js("document.querySelector('[data-section=main-entry-text-size]').parentElement.querySelector('.settings-preview-heading').textContent")=='Font size & color'
+        assert js("document.querySelector('[data-section=main-entry-text-size]').parentElement.querySelector('.settings-preview-heading').textContent")=='Dictionary entry'
         assert js("document.getElementById('edit-avatar-image').closest('.settings-image-tools')!==null&&document.getElementById('edit-background-image').closest('.settings-image-tools')!==null")
         assert js("document.querySelector('.settings-font-example h3').textContent")=='浮く'
         js("document.querySelector('.avatar-position-menu').previousElementSibling.click()")
@@ -1160,7 +1163,7 @@ with tempfile.TemporaryDirectory() as directory:
         floating.load_insights=original_insights
         js("document.getElementById('stats-settings').click()")
         assert js("document.querySelector('.stats-top .settings-navigation').children.length")==1
-        assert js("document.querySelector('.stats-top .settings-navigation button').title")=='Back to Statistics'
+        assert js("document.querySelector('.stats-top .settings-navigation button').title")=='Back to Profile'
         assert js("""[...navbar.querySelectorAll('button')].filter(button=>button.getClientRects().length && !button.closest('#toolbar-tools')).every(button=>{
           const {x,y,width,height}=button.getBoundingClientRect();
           return document.elementFromPoint(x+width/2,y+height/2)?.closest('button')===button;
@@ -1477,8 +1480,8 @@ with tempfile.TemporaryDirectory() as directory:
            document.querySelector('#dictionary-group-controls input').value='Original';
            document.querySelector('#dictionary-group-controls form').requestSubmit()""")
         wait_until(lambda:js("document.getElementById('dictionary-group').value")=='Original')
-        assert js("[...document.getElementById('dictionary-group').options].every(option=>option.value)")
-        assert not js("!!document.querySelector('#dictionary-group-controls [data-overwrite]')")
+        assert js("[...document.querySelectorAll('#dictionary-presets [data-preset]')].every(option=>option.value)")
+        assert js("document.querySelector('#dictionary-group-controls [data-save]').disabled")
         js("""document.querySelector('#dictionary-group-controls [data-new]').click();
            document.querySelector('#dictionary-group-controls input').value='No frequency';
            document.querySelector('#dictionary-group-controls form').requestSubmit()""")
@@ -1487,9 +1490,26 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:[row[0] for row in window.db.execute('SELECT id FROM dictionaries ORDER BY sort_order,id')]!=original_ids)
         js("document.querySelector('[data-metadata-key=main_frequency_paths]').click()")
         wait_until(lambda:not window.metadata_selection()[0])
-        assert not window.dictionary_groups.load()['groups']['No frequency']['frequency']['paths']
-        js("const groupSelect=document.getElementById('dictionary-group');groupSelect.value='Original';groupSelect.dispatchEvent(new Event('change'))")
+        assert window.dictionary_groups.load()['groups']['No frequency']['frequency']['paths']
+        wait_until(lambda:js("document.getElementById('dictionary-group').textContent.includes('(unsaved changes)')"))
+        js("closeSettings()")
+        window.open_manager()
+        wait_until(lambda:js("document.getElementById('dictionary-group')?.textContent.includes('(unsaved changes)')"))
+        assert not window.metadata_selection()[0]
+        js("document.querySelector('#dictionary-group-controls [data-save]').click()")
+        wait_until(lambda:not window.dictionary_groups.load()['groups']['No frequency']['frequency']['paths'])
+        wait_until(lambda:js("document.querySelector('#dictionary-group-controls [data-save]').disabled"))
+        js("document.getElementById('dictionary-group').click();document.querySelector('[data-rename=\"No frequency\"]').click()")
+        js("""document.querySelector('#dictionary-group-controls input').value='New name';
+           document.querySelector('#dictionary-group-controls form').requestSubmit()""")
+        wait_until(lambda:js("document.getElementById('dictionary-group').value==='New name'"))
+        js("document.getElementById('dictionary-group').click();document.querySelector('#dictionary-presets [data-preset=Original]').click()")
         wait_until(lambda:window.dictionary_groups.load()['selected']=='Original')
+        wait_until(lambda:js("document.getElementById('dictionary-group').value==='Original'"))
+        js("""document.getElementById('dictionary-group').click();
+           document.querySelector('#dictionary-presets [data-remove="New name"]').click();
+           document.querySelector('#dictionary-group-controls form').requestSubmit()""")
+        wait_until(lambda:'New name' not in window.dictionary_groups.summary()['names'])
         assert [row[0] for row in window.db.execute('SELECT id FROM dictionaries ORDER BY sort_order,id')]==original_ids
         assert window.metadata_selection()==window.popup_metadata_selection()
         assert window.popup_config.values['disabled_paths']==popup_disabled
@@ -1658,7 +1678,9 @@ with tempfile.TemporaryDirectory() as directory:
             try {
                 section.style.width='940px';
                 const guide=preview.getBoundingClientRect();
-                if (Math.abs(grid.getBoundingClientRect().right-guide.left)>1 ||
+                const bounds=grid.getBoundingClientRect();
+                if (Math.abs(bounds.right-guide.left)>1 || Math.abs(bounds.top-guide.top)>1 ||
+                    Math.abs(bounds.bottom-guide.bottom)>1 ||
                     !parseFloat(getComputedStyle(preview,'::before').borderLeftWidth)) return false;
                 for (const vertical_entries of [false,true]) {
                     const settings={...motion,vertical_entries,entry_column_characters:18,
@@ -2437,9 +2459,19 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.panel_visible
         QTest.mouseDClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
         wait_until(lambda:window.panel_hidden_by_avatar and not window.panel_visible)
-        assert js("setWindowActive(false);setWindowActive(true);panel.classList.contains('faded')")
+        assert js("setWindowActive(false);setWindowActive(true,false,true);panel.classList.contains('faded')")
+        assert js("setWindowActive(false);setWindowActive(true);!panel.classList.contains('faded')")
+        wait_until(lambda:window.panel_visible and not window.panel_hidden_by_avatar)
+        js("setWindowActive(false);setPanelVisible(false);avatarHover(true)")
+        wait_until(lambda:not window.panel_visible)
+        js("setWindowActive(true)")
+        wait_until(lambda:window.panel_visible)
+        QTest.mouseDClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
+        wait_until(lambda:window.panel_hidden_by_avatar and not window.panel_visible)
         QTest.mouseDClick(window.avatar, Qt.MouseButton.LeftButton, pos=point)
         wait_until(lambda:window.panel_visible and not window.panel_hidden_by_avatar)
+        from reveal_checks import check_screenshot_return
+        check_screenshot_return(window,js,wait_until)
         window.avatar.set_image(original_avatar)
         marker = root/'navbar-command-ran'
         with patch.object(QInputDialog,'getMultiLineText',return_value=(f'printf ok > "{marker}"',True)):
@@ -2464,9 +2496,10 @@ with tempfile.TemporaryDirectory() as directory:
             })()""" % json.dumps(key))
 
         assert not js("!!document.querySelector('.theme-presets')")
-        assert js("document.querySelector('.theme-code').value.includes('--text:')")
+        assert js("!document.querySelector('.theme-code,.theme-actions,.theme-layers,.theme-extra')")
+        assert js("Array.from(document.querySelectorAll('#appearance-settings-tabs button')).slice(-2).map(el=>el.textContent).join('|')==='Themes|Dictionary entry'")
         select_theme('library')
-        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Tavern')"))
+        wait_until(lambda:js("paneTheme().theme==='library' && !document.querySelector('.theme-quick').inert"))
         QTest.qWait(180)
         tavern_checks = json.loads(js("""(() => {
             const mining = document.getElementById('screen-ocr-button');
@@ -2515,15 +2548,15 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js("!!document.querySelector('.theme-images')")
         def select_view(scope, key):
             js("""(() => {
-                const select=document.querySelector('[data-scope="%s"]').nextElementSibling;
+                const select=document.querySelector('select[data-scope="%s"]');
                 select.value='%s';select.dispatchEvent(new Event('change'));
             })()""" % (scope, key))
-            wait_until(lambda:js("document.querySelector('[data-scope=%s]').ariaPressed==='true'" % scope))
+            wait_until(lambda:js("!document.querySelector('.theme-quick').inert && document.querySelector('select[data-scope=%s]').value==='%s'" % (scope,key)))
         select_view('dictionary','parchment')
-        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Parchment')"))
+        wait_until(lambda:js("paneTheme('dictionary').theme==='parchment'"))
         assert all(a!=b for a,b in zip(tavern_palette, json.loads(js(entry_colors))))
         select_view('popup','midnight')
-        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Midnight')"))
+        wait_until(lambda:js("paneTheme('popup').theme==='midnight'"))
         assert js("getComputedStyle(document.querySelector('.searchbar')).getPropertyValue('--ui-panel').trim()==='#f0e1c2'")
         assert js("getComputedStyle(document.getElementById('settings')).backgroundImage.includes('115, 66, 101')")
         window.show_hover_results('',[('先生','せんせい','[\"Teacher\"]',1,'Word fixture')],'')
@@ -2533,42 +2566,24 @@ with tempfile.TemporaryDirectory() as directory:
         window.hide_hover_popup()
         select_view('dictionary','follow')
         select_view('popup','follow')
-        js("document.querySelector('[data-scope=source]').click()")
-        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('Tavern')"))
-        def edit_buttons(enabled):
-            return js("Array.from(document.querySelectorAll('.theme-actions > button')).every(b=>b.disabled===%s)" % ('false' if enabled else 'true'))
-        assert edit_buttons(False)
-        assert not js("!!document.querySelector('.theme-help button')")
-        js("const editorCode=document.querySelector('.theme-code');const originalCode=editorCode.value;editorCode.value+=' ';editorCode.dispatchEvent(new Event('input'))")
-        assert edit_buttons(True)
-        js("editorCode.value=originalCode;editorCode.dispatchEvent(new Event('input'))")
-        assert edit_buttons(False)
-        js("editorCode.value+=' ';editorCode.dispatchEvent(new Event('input'))")
-        js("document.querySelector('.theme-actions [data-do=save]').click()")
-        assert js("document.activeElement === document.querySelector('.theme-name input')")
-        js("document.querySelector('.theme-name [data-do=cancel]').click()")
-        assert js("document.querySelector('.theme-name').hidden")
-        js("window.testAvatarURL="+json.dumps(image_path.as_uri()))
-        js("""(() => {
-            const code=document.querySelector('.theme-code');
-            code.value+='\\n:root { --avatar-opacity: 63%; --avatar-image: url("'+testAvatarURL+'"); }';
-            code.dispatchEvent(new Event('input'));
-            document.querySelector('.theme-actions [data-do=save]').click();
-            document.querySelector('.theme-name input').value='Fixture';
-            document.querySelector('.theme-name [data-do=confirm]').click();
-        })()""")
+        # Saved themes from earlier versions remain selectable without a CSS editor.
+        values = window.themes.state()['current']
+        values['source'] += '\n:root { --avatar-opacity: 63%; --avatar-image: url("' + image_path.as_uri() + '"); }'
+        window.themes.change('save', {'name':'Fixture', 'values':values})
+        window.bridge.theme_command('reset','{}')
+        wait_until(lambda:js("!!document.querySelector('.theme-picker option[value=\"user/Fixture\"]') && !document.querySelector('.theme-quick').inert"))
+        select_theme('user/Fixture')
         wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
         assert window.avatar.css_values['avatar']==str(image_path)
         assert window.settings['avatar']!=str(image_path)
         wait_until(lambda:js("document.querySelector('.theme-picker select').value==='user/Fixture'"))
         assert window.themes.active == 'Fixture'
-        assert edit_buttons(False)
         js("document.querySelector('.theme-reset').click()")
         wait_until(lambda:not window.themes.current['enabled'] and not window.avatar.css_values)
         assert 'Fixture' in window.themes.presets
         select_theme('user/Fixture')
         wait_until(lambda:window.avatar.css_values.get('avatar_image_opacity')==63)
-        wait_until(lambda:js("document.querySelector('.theme-code').value.includes('--avatar-opacity: 63%')"))
+        wait_until(lambda:js("!document.querySelector('.theme-quick').inert && document.querySelector('.theme-picker select').value==='user/Fixture'"))
         js("document.querySelector('.theme-quick [data-do=remove]').click()")
         assert 'Fixture' in window.themes.presets
         js("document.querySelector('.theme-quick [data-do=remove]').click()")
@@ -2581,9 +2596,12 @@ with tempfile.TemporaryDirectory() as directory:
             updateReadingStats(readingStats);
             const panel = document.getElementById('reading-consistency');
             if (!panel.classList.contains('stats-folded') || !cells.every(c=>c.isConnected)) return false;
-            document.querySelector('[data-jump=reading-consistency]').click();
+            if (document.querySelector('.stats-index,.stats-jump')) return false;
+            panel.querySelector('.stats-section-toggle').click();
             return !panel.classList.contains('stats-folded');
         })()""")
+        from profile_checks import check_profiles
+        check_profiles(window,root,js,wait_until)
         # With metadata left enabled, guide empty searches to the manager.
         window.open_manager()
         wait_until(lambda:js("!!document.getElementById('dictionary-unselect-all')"))
@@ -2683,6 +2701,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:
+        game_fixture.stop()
         qInstallMessageHandler(previous_handler)
         window.word_actions.close()
         window.anki_stats_feed.close()

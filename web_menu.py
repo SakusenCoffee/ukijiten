@@ -1,6 +1,5 @@
 """The browser menu is opaque even when the host window is translucent."""
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication
 
 
 MENU_STYLE = """
@@ -18,17 +17,6 @@ class DictionaryView(QWebEngineView):
         # menus (audio, navbar, etc.) already cancel the DOM contextmenu event.
         menu = self.createStandardContextMenu()
         menu.setStyleSheet(MENU_STYLE)
-        if menu.actions():
-            menu.addSeparator()
-        menu.addAction('Copy CSS selector', lambda: self.copy_style('selector'))
-        menu.addAction('Copy CSS rule', lambda: self.copy_style('rule'))
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(event.globalPos())
         event.accept()
-
-    def copy_style(self, field):
-        def copy(value):
-            if isinstance(value, str) and value:
-                QApplication.clipboard().setText(value)
-        expression = 'window.ukijitenMenuStyle?.' + ('rule' if field == 'rule' else 'selector')
-        self.page().runJavaScript(expression, copy)

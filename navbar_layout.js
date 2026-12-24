@@ -558,8 +558,8 @@ function renderNavbarLayout() {
   for (const item of items) item.inert = !navbarEditing && !item.classList.contains('navbar-icon-tile');
   navbarDisabled.replaceChildren(...items, navbarIconAdd);
   syncNavbarHighlights();
-  if (!free) paintNavbarColors();
-  if (free) {
+  if (!free || lookupPaneFrame) paintNavbarColors();
+  if (free && !lookupPaneFrame) {
     navbarPositionObserver.observe(navbar);
     for (const group of Object.values(navbarGroups)) for (const node of group.children) navbarPositionObserver.observe(node);
     placeNavbarItems();
@@ -654,7 +654,10 @@ function highlightNavbarCheck() {
 
 function updateNavbarLayout(layout) {
   motion.navbar_layout = layout;
-  if (!lookupPaneFrame) {
+  if (lookupPaneFrame) {
+    applyAppHighlight(document,layout.palette?.highlight_color);
+    document.querySelector('.popup-sample')?.refresh();
+  } else {
     renderNavbarLayout();
   }
 }
@@ -780,6 +783,12 @@ function navbarDropTarget(event) {
   if (!lane && target?.closest('#toolbar')) {
     const box = navbar.getBoundingClientRect();
     lane = navbarGroups[event.clientX < box.left + box.width / 2 ? 'left' : 'right'];
+  }
+  // The palette separates the toolbar from the extra buttons. The whole
+  // space beneath the strip is a drop target, including the picker itself.
+  if (!lane && target && navbarDrag.source !== 'disabled') {
+    const edge = navbarColors.hidden ? navbar : colorTrack;
+    if (event.clientY >= edge.getBoundingClientRect().bottom) return {lane:navbarDisabled};
   }
   if (lane === navbarDisabled && (navbarDrag.id === navbarNewLabel || navbarDrag.anchor === navbarMoreTool || navbarDrag.anchor === navbarDividerTool)) return {};
   return {lane, item: target?.closest('[data-navbar-button]')};

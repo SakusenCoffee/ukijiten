@@ -113,7 +113,7 @@ def available_decks(config):
 def import_connect_reviews(store, config):
     targets = config['decks']
     if not targets:
-        raise ValueError('Select at least one Anki deck in Stats settings.')
+        raise ValueError('Select at least one Anki deck in Profile settings.')
     rows = {}
     # Longest matching deck wins when both a parent and its subdeck are selected.
     assigned = set()
@@ -140,7 +140,7 @@ def import_connect_reviews(store, config):
 def refresh_anki(store, config):
     store.anki_configuration = config_version(config)
     if not config['decks']:
-        raise ValueError('Select at least one Anki deck in Stats settings.')
+        raise ValueError('Select at least one Anki deck in Profile settings.')
     if config['backend'] == 'connect':
         return import_connect_reviews(store, config)
     paths = [Path(path).expanduser() for path in config['paths']]

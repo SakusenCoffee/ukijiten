@@ -217,6 +217,13 @@ class ThemeLibrary:
             result['appearance'] = self.appearance()
         return result
 
+    def choices(self):
+        """Only send the selector metadata to settings, even for large saved themes."""
+        current = {'selected': self.current['selected'], 'views': {
+            key: {field: view[field] for field in ('selected', 'preset') if field in view}
+            for key, view in self.current.get('views', {}).items()}}
+        return {'current': current, 'active': self.active, 'presets': list(self.presets), 'themes': THEMES}
+
     def state(self):
         current = self.current.copy()
         if 'source' not in current:
@@ -227,7 +234,7 @@ class ThemeLibrary:
         return {'current': current, 'active': self.active, 'presets': list(self.presets), 'frame': self.frame(),
                 'themes': THEMES}
 
-    def change(self, action, payload):
+    def change(self, action, payload, *, choices_only=False):
         presets = self.presets.copy()
         frames = self.frames.copy()
         current = self.current.copy()
@@ -316,7 +323,9 @@ class ThemeLibrary:
         os.replace(stream.name, self.path)
         self.current, self.presets, self.frames = current, presets, frames
         self.active, self.previous = active, previous
-        return self.appearance() if action == 'frame' else self.state()
+        if action == 'frame':
+            return self.appearance()
+        return self.choices() if choices_only else self.state()
 
 
 def avatar_style(properties):

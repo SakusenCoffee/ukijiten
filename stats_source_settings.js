@@ -2,41 +2,7 @@ let statsSettingsDraft = null;
 let statsDeckNames = [];
 let statsDeckRequest = null;
 const statsSourceExpanded = new Set(), statsProviderExpanded = new Set(), statsSetupCards = new Set();
-const statsSourceLabels = {
-  gsm:'Texthooker WebSocket', gsm_history:'GSM database', mokuro:'Mokuro', mokuro_browser:'Mokuro Browser',
-  ttsu:'Ttsu Reader', files:'Reading history files', anki:'Anki', jpdb:'jpdb.io', renshuu:'Renshuu',
-  myanimelist:'MyAnimeList', anilist:'AniList'
-};
-const statsProviders = {google_drive:'Google Drive', mega:'MEGA', onedrive:'OneDrive', webdav:'WebDAV', local_folder:'Local folder'};
-const statsAnime = ['myanimelist','anilist'];
 const statsAnimeDrafts = new Map();
-
-function statsServiceIcon(key) {
-  const icon=document.createElement('span');
-  icon.className='stats-service-icon';
-  icon.setAttribute('aria-hidden','true');
-  const name=({gsm_history:'gsm',mokuro_browser:'mokuro',google_drive:'googledrive'})[key] || key;
-  icon.dataset.logo=name;
-  if (['gsm','mokuro','ttsu','renshuu','jpdb'].includes(name)) {
-    const img=document.createElement('img');
-    img.alt='';
-    img.src='assets/stats/'+name+'.png';
-    icon.append(img);
-  } else if (['myanimelist','anilist','anki','googledrive','mega'].includes(name)) {
-    const mark=document.createElement('i');
-    mark.style.maskImage='url("assets/stats/'+name+'.svg")';
-    icon.append(mark);
-  } else {
-    const path={
-      onedrive:'M7 11a6 6 0 0 1 11.5-2 5 5 0 0 1-.5 10H6a4 4 0 1 1 1-8Zm0 0 5 3 6.5-5',
-      webdav:'M6 17a4 4 0 0 1 0-8 6 6 0 0 1 12 0 4 4 0 0 1 0 8M12 12v9m-4-4 4 4 4-4',
-      local_folder:'M3 5h7l2 3h9v12H3Z',
-      files:'M6 3h8l5 5v13H6zM14 3v6h5M9 13h7m-7 4h5'
-    }[name] || 'M4 20h16M6 15V9m6 6V4m6 11v-4';
-    icon.innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>';
-  }
-  return icon;
-}
 
 function statsSourcePresent(key) {
   if (statsSetupCards.has(key)) return true;
@@ -77,7 +43,9 @@ function statsSettingsMessage(message, source) {
 function saveStatsChange(source, patch, onSaved) {
   const draft=statsSettingsDraft;
   if (!draft) return;
-  app.stats_save_sources(JSON.stringify({[source]:patch}),raw=>{
+  const learner=readingStats.profiles?.active;
+  app.stats_save_sources(JSON.stringify({learner,[source]:patch}),raw=>{
+    if (readingStats?.profiles?.active !== learner) return;
     const result=JSON.parse(raw);
     if (readingStats && result.ok) readingStats.source_settings=result.settings;
     if (statsSettingsDraft!==draft) return;
@@ -261,7 +229,7 @@ function statsAnimeSetup(source, parent) {
 function statsAnimeResult(source,result) {
   if (!statsSettingsDraft) {
     if (readingStats) window.statsImportNotice(result.error||('suggestion' in result?
-      'Open Stats settings to import watch time from a public profile.':statsSourceLabels[source]+' updated'));
+      'Open Profile settings to import watch time from a public profile.':statsSourceLabels[source]+' updated'));
     return;
   }
   const draft=statsAnimeDrafts.get(source)||{profile:''};
@@ -300,7 +268,7 @@ function statsSourceSubtitle(source) {
     if (names.length) return names.join(' · ');
   }
   if (files.length) return files.length+(files.length===1?' import':' imports');
-  return ({renshuu:'Study goals',jpdb:'Vocabulary reviews',ttsu:'Reading statistics',files:'CSV, JSON, TXT or ZIP',mokuro:'Progress and history',gsm_history:'Reading history'})[source] || '';
+  return ({renshuu:'Study goals',jpdb:'Vocabulary reviews',ttsu:'Profile',files:'CSV, JSON, TXT or ZIP',mokuro:'Progress and history',gsm_history:'Reading history'})[source] || '';
 }
 function statsProfileSignature() {
   return JSON.stringify(Object.entries(readingStats.anime_sources||{}).map(([key,value])=>[key,value.label,value.profile]));
@@ -335,13 +303,13 @@ function renderStatsSourceSettings() {
   heading.className='stats-top stats-options-heading';
   heading.innerHTML=`
     <div class="settings-navigation">
-      <button type="button" class="dictionary-back-icon" title="Back to Statistics" aria-label="Back to Statistics">
+      <button type="button" class="dictionary-back-icon" title="Back to Profile" aria-label="Back to Profile">
         <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
       </button>
     </div>
-    <h2>Stats settings</h2>
+    <h2>Profile settings</h2>
     `;
-  heading.querySelector('.dictionary-back-icon').onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);};
+  heading.querySelector('.dictionary-back-icon').onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);restoreWidgetPosition();};
   const form=document.createElement('div');
   form.id='stats-connections';
   form.className='stats-source-settings';
@@ -591,7 +559,7 @@ function renderStatsSourceSettings() {
       connectWebdav.onclick=()=>{
         if(![...body.querySelectorAll('input')].every(input=>input.reportValidity()))return;
         connectWebdav.disabled=true;webdavStatus.textContent='Saving…';
-        app.stats_save_sources(JSON.stringify({mokuro:{enabled:true,webdav:{...webdav,enabled:true}}}),response=>{
+        app.stats_save_sources(JSON.stringify({learner:readingStats.profiles?.active,mokuro:{enabled:true,webdav:{...webdav,enabled:true}}}),response=>{
           if(!form.isConnected)return;
           const result=JSON.parse(response);connectWebdav.disabled=false;
           if(result.error){webdavStatus.textContent=result.error;return;}

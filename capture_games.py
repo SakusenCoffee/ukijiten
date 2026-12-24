@@ -190,6 +190,8 @@ def gsm_database_path(path):
 
 
 def gsm_gallery(path, include_images=True):
+    if path is False:  # A new learning profile has no implicit GSM history.
+        return []
     database = gsm_database_path(path)
     if not database.is_file():
         if path:
@@ -304,10 +306,12 @@ class CaptureGames(QObject):
         self.checked_profile_covers = set()
         self.hidden_gsm = set(store.preference('capture_hidden_gsm', []))
         self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='capture-game')
-        self.completed.connect(lambda call: call())
+        self.closed = False
+        self.completed.connect(lambda call: None if self.closed else call())
         self.ocr.set_game_source(profile_source(self.active))
 
     def close(self):
+        self.closed = True
         self.pool.shutdown(wait=False, cancel_futures=True)
 
     def snapshot(self):
@@ -412,16 +416,16 @@ class CaptureGames(QObject):
                      if (match := re.search(r'\bv\d+\b', value or ''))), '')
         return title, vndb, f'{identifier}:{game_key(title)}:{vndb}'
 
-    def library(self, gsm_games):
+    def library(self, gsm_games, *, summaries=False):
         gsm_games = [game for game in gsm_games if game['id'] not in self.hidden_gsm]
         by_source = self.local_history()
         games = []
-        self.library_details = {}
+        details = {}
         for identifier, profile in self.profiles.items():
             linked = self.linked_gsm(profile, gsm_games)
             match = combine_gsm_games(linked)
             reports = [{'name': 'Ukijiten', 'days': by_source.get(profile_source(identifier), [])}]
-            image = self.profile_image(identifier, (176, 248))
+            image = '' if summaries else self.profile_image(identifier, (176, 248))
             if match:
                 for item in linked:
                     gsm_games.remove(item)
@@ -429,15 +433,19 @@ class CaptureGames(QObject):
                 reports.append({'name': 'GSM', 'days': match['days']})
             games.append({'id': identifier, 'title': profile['title'], 'image': image,
                           'local_id': identifier, 'reports': reports})
-            self.library_details[identifier] = match or {}
+            details[identifier] = match or {}
         for game in gsm_games:
             games.append({'id': 'gsm:' + game['id'], 'title': game['title'], 'image': game['image'],
                           'reports': [{'name': 'GSM', 'days': game['days']}]})
-            self.library_details['gsm:' + game['id']] = game
-        for game in games:
-            if not game['image']:
-                linked = self.library_details[game['id']]
-                game['image'] = self.cached_cover(game['id'], linked.get('ids', []))
+            details['gsm:' + game['id']] = game
+        # The Profile widget needs only activity. A request from a split pane
+        # must not disturb the open Games editor or load covers and metadata.
+        if not summaries:
+            self.library_details = details
+            for game in games:
+                if not game['image']:
+                    linked = details[game['id']]
+                    game['image'] = self.cached_cover(game['id'], linked.get('ids', []))
         games.sort(key=lambda game: game['title'].casefold())
         return sorted(games, key=lambda game: max((report['days'][0]['day'] for report in game['reports']
                                                    if report['days']), default=''), reverse=True)
@@ -647,7 +655,7 @@ class CaptureGames(QObject):
     def background(self, work, done):
         future = self.pool.submit(work)
         def finish(future):
-            if future.cancelled():
+            if self.closed or future.cancelled():
                 return
             try:
                 value, error = future.result(), ''
@@ -826,6 +834,13 @@ class CaptureGames(QObject):
             self.respond(token, active=self.active, reports=self.profile_reports())
         elif action == 'delete_library':
             self.delete_library_game(request['id'], request.get('delete_stats') is True, request.get('gsm_path'), token)
+        elif action == 'stats_game_days':
+            self.respond(token, days=self.local_history())
+        elif action == 'stats_games':
+            path = request.get('gsm_path')
+            self.background(lambda: gsm_gallery(path, include_images=False), lambda games, error: self.respond(
+                token, games=self.library(games or [], summaries=True),
+                error='Could not load the GSM library.' if error else ''))
         elif action == 'library':
             path = request.get('gsm_path')
             self.background(lambda: gsm_gallery(path), lambda games, error: self.respond(

@@ -52,7 +52,7 @@ class WordActions(QObject):
                     str(payload.get('term') or ''), str(payload.get('reading') or ''))
             else:
                 payload.pop('context', None)
-        config = dict(self.owner.source_settings.values['anki'])
+        config = dict(self.owner.dictionary_sources.values['anki'])
         future = self.pool.submit(self.execute, action, payload, config, recent, self.owner.detail_database_path)
         def done(task):
             if not self.closed and not task.cancelled():

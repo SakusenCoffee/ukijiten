@@ -31,7 +31,12 @@ def check_appearance(window, root, js, wait_until):
     theme('follow', 'popup')
     theme('midnight')
     wait("document.documentElement.dataset.paneFrame==='midnight'")
-    js("setLookupPaneView(1,'settings')")
+    # A positioned navbar normally paints during layout, which embedded panes
+    # skip. Their controls still inherit both initial and live highlight edits.
+    js("""window.savedTestLayout = motion.navbar_layout;
+        updateNavbarLayout({...motion.navbar_layout,palette:{...motion.navbar_layout.palette,
+          bands:[[0,.03,'#506070']],highlight_color:'#6870cf'}});
+        setLookupPaneView(1,'settings')""")
     wait("!!lookupCells.get(1).frame?.contentDocument?.querySelector('.settings-section-tabs')")
     frame_check = """(()=>{
       const f=lookupCells.get(1).frame, d=f.contentDocument;
@@ -40,6 +45,11 @@ def check_appearance(window, root, js, wait_until):
         .every(e=>getComputedStyle(e).backgroundColor==='rgba(0, 0, 0, 0)');
     })()"""
     assert js(frame_check)
+    accent = """getComputedStyle(lookupCells.get(1).frame.contentDocument.querySelector('#inline-settings input[role=switch]'))
+        .getPropertyValue('--accent').trim()"""
+    assert js(accent) == '#6870cf'
+    js("updateLookupViews('updateNavbarLayout',window.savedTestLayout);delete window.savedTestLayout")
+    assert js(accent) != '#6870cf'
     # A settings pane controls the same animation as the main window.
     js("""(()=>{
         const view=lookupCells.get(1).frame.contentWindow;
@@ -110,9 +120,7 @@ def check_appearance(window, root, js, wait_until):
         js(click)
         wait(width+"==="+json.dumps(original))
         assert js(opposite) == fixed
-    js("document.querySelector('.border-controls input[type=number]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))")
-    assert js("document.querySelector(window.ukijitenMenuStyle.selector)===document.querySelector('.border-controls input[type=number]')")
-    assert js("window.ukijitenMenuStyle.rule.includes('font-size:')")
+    assert js("!window.ukijitenMenuStyle && !document.querySelector('.theme-editor,.theme-layers,.theme-code')")
     js("document.querySelector('.border-controls [data-show]').click()")
     wait("document.documentElement.dataset.paneFrame==='none' && getComputedStyle(panel).borderBottomWidth==='0px'")
     assert js("!document.querySelector('#frame-glow')")
@@ -124,7 +132,9 @@ def check_appearance(window, root, js, wait_until):
     # Effects aren't part of the border, and switching themes leaves them alone.
     assert js("""(()=>{
         const section=document.querySelector('.animation-controls');
-        return section.previousElementSibling.classList.contains('border-controls') &&
+        return section.closest('details').dataset.section==='main-themes' &&
+          section.nextElementSibling.classList.contains('border-controls') &&
+          !!(section.compareDocumentPosition(document.querySelector('.settings-font-grid')) & Node.DOCUMENT_POSITION_FOLLOWING) &&
           section.querySelector('select').value==='sakura' && section.querySelector('[data-side]').checked &&
           section.querySelector('[data-faded]').checked && section.querySelector('select').offsetHeight>0;
     })()""")
@@ -227,6 +237,9 @@ def check_appearance(window, root, js, wait_until):
     source = window.db.execute("SELECT path FROM dictionaries WHERE title='国語'").fetchone()[0]
     group = dict(snapshot,catalog=[[path,path==source] for path,_ in snapshot['catalog']])
     initial_preset = window.dictionary_groups.summary()['selected']
+    # Make the fixture's current catalog the baseline for the split-pane
+    # test. New imports and earlier edits no longer overwrite it on their own.
+    window.dictionary_groups.save(initial_preset,snapshot,overwrite=True)
     window.dictionary_groups.save('Japanese definitions',group)
     window.dictionary_groups.apply(initial_preset,snapshot,window.popup_config)
     window.publish_dictionary_group_state()
@@ -262,6 +275,18 @@ def check_appearance(window, root, js, wait_until):
     assert window.settings['lookup_pane_groups']['0'] == initial_preset
     assert js("[0,1].every(id=>[...lookupCells.get(id).preset.querySelectorAll('option')].every(option=>option.value))")
     assert window.dictionary_catalog()==catalog
+    window.dictionary_action('toggle',{'id':catalog[0]['id'],'enabled':True})
+    wait("lookupCells.get(0).preset.querySelector('span').textContent.endsWith('(unsaved changes)')")
+    assert js("lookupCells.get(1).preset.querySelector('span').textContent==='Japanese definitions'")
+    assert catalog[0]['id'] in window.pane_presets[0][0]
+    assert window.dictionary_groups.load()['groups'][initial_preset] == snapshot
+    window.dictionary_action('group_select',initial_preset)
+    wait("!lookupCells.get(0).preset.querySelector('span').textContent.includes('(unsaved changes)')")
+    window.dictionary_action('group_rename',{'previous':'Japanese definitions','name':'Japanese'})
+    wait("lookupCells.get(1).preset.querySelector('span').textContent==='Japanese'")
+    assert window.settings['lookup_pane_groups']['1']=='Japanese'
+    window.dictionary_action('group_rename',{'previous':'Japanese','name':'Japanese definitions'})
+    wait("lookupCells.get(1).preset.querySelector('span').textContent==='Japanese definitions'")
 
     # The first pane can also be pinned, but never carries that override
     # into a one-pane layout.

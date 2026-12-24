@@ -78,20 +78,10 @@ button:focus-visible,select:focus-visible { outline:2px solid var(--accent); out
   .prefs[data-layout="1"] label { justify-content:space-between; border-width:0 0 1px; border-radius:0; padding:9px 0; }
   .prefs[data-layout="2"] .sections { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
 }
-#inline-settings #reading-stats[data-layout="1"] .stats-dashboard { display:block; }
-#inline-settings #reading-stats[data-layout="1"] .stats-jump { display:none; }
-#inline-settings #reading-stats[data-layout="1"] .stats-surface { padding:12px 16px; margin-bottom:8px; }
-#inline-settings #reading-stats[data-layout="2"] .stats-dashboard { grid-template-columns:1fr; gap:8px; }
-#inline-settings #reading-stats[data-layout="2"] .stats-jump {
-  position:static; flex-direction:row; align-items:center; border:0; flex-wrap:wrap;
-}
-#inline-settings #reading-stats[data-layout="2"] .stats-jump h2 { margin:0 auto 0 0; }
-#inline-settings #reading-stats[data-layout="2"] .stats-jump button[data-current] { box-shadow:inset 0 -2px var(--stats-accent); }
+#inline-settings #reading-stats[data-layout="1"] .stats-surface { padding:12px 16px; }
 @container (min-width:980px) {
-  #reading-stats[data-layout="2"] .stats-stream { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
-  #reading-stats[data-layout="2"] .stats-stream > * { margin:0 !important; }
-  #reading-stats[data-layout="2"] .stats-stream > :is(.stats-toolbar,.stats-cards,#stats-recent-reading,.stats-footer) { grid-column:1/-1; }
-  #reading-stats[data-layout="2"] .stats-stream > #anki-consistency { grid-row:3;grid-column:2; }
+  #reading-stats[data-layout="2"] .stats-stream > .stats-surface { grid-column:span 2; }
+  #reading-stats[data-layout="2"] .stats-stream > #stats-recent-reading { grid-column:1/-1; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .prefs input[type=checkbox]::after { transition:transform .15s; }
@@ -118,7 +108,7 @@ const themes = /* THEME_MAP */;
 const $ = (selector, root=document) => root.querySelector(selector);
 const main = $('#inline-settings'), prefs = $('.prefs'), stats = $('#reading-stats');
 const tab = $('.prefs nav'), themeSelect = $('#palette');
-const layouts = [['Sections','Sidebar','Columns'], ['Sidebar','Accordion','Dashboard']];
+const layouts = [['Sections','Sidebar','Columns'], ['Overview','Accordion','Columns']];
 let current = 0, panel = 0;
 const layout = [0,0];
 const animate = element => {
@@ -139,7 +129,7 @@ const choose = (row, names, selected, action) => {
 const controls = [
   ['App behavior', [
     ['Fade main pane',true],['Fade side pane',false],['Idle before fade (ms)',195],
-    ['Fade in (ms)',360],['Fade out (ms)',450],['Reveal on hover',true],['Reveal on',['Click','Double-click','Off']]
+    ['Fade in (ms)',360],['Fade out (ms)',450],['Hover avatar',true],['Single click',true],['Double click',false]
   ]],
   ['Side pane', [
     ['Position',['Left','Right','Top','Bottom']],['Corner radius',25],['Mirror on swap',true],
@@ -149,15 +139,16 @@ const controls = [
     ['Corner radius',25],['Order',['Default','Random']],['Mirror on swap',false],
     ['Blur',{value:5,max:24,unit:'px'}],['Opacity',{value:78,max:100,unit:'%'}]
   ]],
-  ['Font and Color', [
+  ['Themes', [
+    ['Main',Object.keys(themes)],['Dictionary',['Match main',...Object.keys(themes)]],
+    ['Lookup popup',['Match dictionary',...Object.keys(themes)]],
+    ['Animation',['Off','Snow','Sakura','Rain','Thunderstorm']],['Include side pane',true],
+    ['Except when faded',true],['Border',false],['Width (px)',1],['Match sides',true]
+  ]],
+  ['Dictionary entry', [
     ['Headword',{value:30,max:54,min:16,unit:'px'}],['Definition',{value:16,max:28,min:12,unit:'px'}],
     ['Headword color','#c5b0f9'],['Text color','#def4e7']
-  ]],
-  ['Audio', [
-    ['Local Audio Server for Yomitan',true],['Use Yomitan settings',true],['Deck',['Mining','Listening','Reading']],
-    ['Note type',['Vocabulary','Basic']]
-  ]],
-  ['Themes', [['Main', Object.keys(themes)],['Dictionary', ['Match main',...Object.keys(themes)]],['Lookup popup', ['Match main',...Object.keys(themes)]]]]
+  ]]
 ];
 const sections = controls.map(([name, fields], index) => {
   const block = document.createElement('details');
@@ -186,6 +177,12 @@ const sections = controls.map(([name, fields], index) => {
     } else if (typeof initial === 'boolean') {
       input.type = 'checkbox';
       input.checked = initial;
+      if (caption==='Single click' || caption==='Double click') {
+        input.name = 'avatar-click';
+        input.onchange = () => {
+          if (input.checked) for (const other of body.querySelectorAll('[name=avatar-click]')) other.checked = other===input;
+        };
+      }
     } else if (typeof initial === 'object') {
       input.type = 'range';
       input.min = initial.min || 0;
@@ -201,7 +198,7 @@ const sections = controls.map(([name, fields], index) => {
       input.value = initial;
     }
   }
-  if (name === 'Font and Color') {
+  if (name === 'Dictionary entry') {
     const example = document.createElement('div');
     example.className = 'sample';
     example.innerHTML = '<b lang="ja">辞典</b><span lang="ja">じてん</span><div>dictionary</div>';
@@ -285,7 +282,7 @@ function prepareStats() {
 function display(page=current, variant=layout[page]) {
   current=page;
   layout[current]=variant;
-  choose($('[aria-label=Page]'),['Settings','Stats'],page,index=>display(index));
+  choose($('[aria-label=Page]'),['Settings','Profile'],page,index=>display(index));
   choose($('[aria-label=Layout]'),layouts[page],variant,index=>display(page,index));
   prefs.hidden=page===1;
   stats.hidden=page===0;
@@ -310,7 +307,6 @@ function display(page=current, variant=layout[page]) {
         foldStatsSection(card,!folded);
       };
     }
-    markStatsSection();
   }
   animate(page?stats:prefs);
 }

@@ -7,7 +7,8 @@ window.addEventListener('ukijiten-dismiss-menus', () => discardLibraryEdit?.());
 function captureGameCommand(action, values = {}, callback) {
   const token = lookupViewRequestKey + String(++captureGameRequest);
   if (callback) captureGameReplies.set(token, callback);
-  app.capture_game_action(JSON.stringify({action, token, ...values}));
+  const learner = readingStats?.profiles?.active ?? captureGamesState?.learner;
+  app.capture_game_action(JSON.stringify({action, token, learner, ...values}));
 }
 
 function captureGameReply(result) {
@@ -75,7 +76,20 @@ function captureGameCard(openGame) {
   return card;
 }
 
+function resetProfileGames(state) {
+  captureGameReplies.clear();
+  discardLibraryEdit?.(true);
+  const games = document.getElementById('capture-pane-games');
+  if (games) games.replaceChildren();
+  document.getElementById('capture-mining-history')?.showProfile(null);
+  updateCaptureGames(state);
+  if (!games) return;
+  captureGameCommand('profile_catalog');
+  if (!games.hidden) loadCaptureLibrary(games);
+}
+
 function updateCaptureGames(state) {
+  state.learner ??= captureGamesState?.learner;
   captureGamesState = state;
   document.getElementById('capture-mining-history')?.showProfile(state.active);
   const card = document.getElementById('capture-game');
@@ -903,7 +917,7 @@ function captureGameEdit(profile, identifier = '', library = null, goBack = null
     if (remove.dataset.confirm !== 'true') {
       remove.dataset.confirm = 'true';
       remove.textContent = 'Confirm delete';
-      status.textContent = 'Delete this game profile? Its reading history will still be available in Statistics.';
+      status.textContent = 'Delete this game profile? Its reading history will still be available in Profile.';
       return;
     }
     remove.disabled = true;

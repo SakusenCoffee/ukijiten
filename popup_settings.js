@@ -34,7 +34,7 @@ function previewSettingsSection(section){
   section.open=permanent||!!settingsSectionState[section.dataset.section];
   const group=document.createElement('section');group.className='settings-preview-group'+(permanent?' settings-permanent':'');
   const heading=document.createElement(permanent?'h3':'button');if(!permanent)heading.type='button';heading.className='settings-preview-heading';
-  heading.textContent=section.dataset.section==='main-entry-text-size'?'Font size & color':section.dataset.section==='main-motion-visibility'?'Fade & transition':summary.textContent;
+  heading.textContent=section.dataset.section==='main-entry-text-size'?'Dictionary entry':section.dataset.section==='main-motion-visibility'?'Fade & transition':summary.textContent;
   const divider=document.createElement('button');divider.type='button';divider.className='settings-section-divider';divider.setAttribute('aria-label','Toggle '+heading.textContent);
   const bottom=document.createElement('button');bottom.type='button';bottom.className='settings-collapse-space';bottom.setAttribute('aria-label','Collapse '+heading.textContent);
   const crop=section.querySelector('#edit-avatar-image,#edit-background-image');
@@ -91,6 +91,7 @@ function dictionaryIcon(key) {
     popup:'M3 4h18v13H9l-5 4v-4H3Z M7 9h10m-10 4h6',
     collapse:'M4 3h16M4 21h16M9 7l3 3 3-3m-6 10 3-3 3 3',
     audio:'M3 9h4l5-5v16l-5-5H3Z M16 9q3 3 0 6m3-9q6 6 0 12',
+    rename:'M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4',
     up:'m6 15 6-6 6 6', down:'m6 9 6 6 6-6', remove:'M6 6l12 12M6 18 18 6',
     all:'M4 4h16v16H4Z M8 12l3 3 5-6', none:'M4 4h16v16H4Z'
   };
@@ -271,7 +272,6 @@ function setupPopupAppearance(area, values, save) {
         if (pane !== frame) return;
         style = pane.contentDocument.createElement('style');
         pane.contentDocument.head.append(style);
-        pane.contentDocument.addEventListener('contextmenu',rememberMenuStyle,true);
         preview();
       };
       pane.srcdoc = html;
@@ -410,19 +410,7 @@ function showPopupSettings(values, dictionaries) {
 }
 
 function updateDictionaryGroupControls(groups, error='') {
-  const panel = document.getElementById('dictionary-group-controls');
-  if (!panel) return;
-  const select = panel.querySelector('select');
-  select.replaceChildren(...groups.names.map(name => new Option(name, name)));
-  select.value = groups.selected;
-  const status = panel.querySelector('[role=status]');
-  status.textContent = error;
-  if (!error && panel.querySelector('form').dataset.saving) {
-    panel.querySelector('form').hidden = true;
-    panel.querySelector('input').value = '';
-  }
-  delete panel.querySelector('form').dataset.saving;
-  panel.querySelector('form button').disabled = false;
+  document.getElementById('dictionary-group-controls')?.updateGroups(groups,error);
 }
 
 function dictionaryGroupControls() {
@@ -430,24 +418,124 @@ function dictionaryGroupControls() {
   card.id = 'dictionary-group-controls';
   card.className = 'stats-surface';
   card.innerHTML = `<div class="dictionary-group-bar"><label for="dictionary-group">Dictionary preset</label>
-    <select id="dictionary-group"></select>
-    <div class="dictionary-group-actions"><button type="button" data-new>New preset…</button></div>
+    <button type="button" id="dictionary-group" aria-controls="dictionary-presets" aria-expanded="false"
+      aria-haspopup="dialog"><span></span>${dictionaryIcon('down')}</button>
+    <div id="dictionary-presets" popover="auto" role="dialog" aria-label="Dictionary presets"></div>
+    <div class="dictionary-group-actions">
+      <button type="button" data-save>Save</button><button type="button" data-revert hidden>Revert</button>
+      <button type="button" data-new>New preset…</button>
+    </div>
     <span role="status"></span></div>
-    <form class="dictionary-group-form" hidden><input aria-label="Preset name" placeholder="Preset name" maxlength="80" required>
+    <form class="dictionary-group-form" hidden><span></span>
+    <input aria-label="Preset name" placeholder="Preset name" maxlength="80" autocomplete="off" required>
     <button type="submit">Create preset</button><button type="button" data-cancel>Cancel</button></form>`;
-  const select = card.querySelector('select');
+  const picker = card.querySelector('#dictionary-group');
+  const menu = card.querySelector('#dictionary-presets');
   const form = card.querySelector('form');
   const input = form.querySelector('input');
-  const send = (action, name) => app.dictionary_action(action, JSON.stringify(name));
-  select.onchange = () => send('group_select',select.value);
-  card.querySelector('[data-new]').onclick = () => { form.hidden = false;input.focus(); };
-  form.querySelector('[data-cancel]').onclick = () => { form.hidden = true;input.value = ''; };
+  const submit = form.querySelector('[type=submit]');
+  const status = card.querySelector('[role=status]');
+  const save = card.querySelector('[data-save]');
+  const revert = card.querySelector('[data-revert]');
+  const send = (action, value) => app.dictionary_action(action, JSON.stringify(value));
+  let mode, editing;
+  function closeForm() {
+    mode = editing = null;
+    form.hidden = true;
+    input.value = '';
+    picker.focus({preventScroll:true});
+  }
+  function edit(action,name='') {
+    menu.hidePopover();
+    editing = name;
+    mode = action;
+    const remove = action==='remove';
+    status.textContent = '';
+    form.hidden = false;
+    form.querySelector('span').textContent = remove ? 'Remove “'+name+'”?' : '';
+    input.hidden = input.disabled = remove;
+    input.value = name;
+    submit.textContent = remove ? 'Remove preset' : action==='rename' ? 'Rename' : 'Create preset';
+    if (remove) form.querySelector('[data-cancel]').focus();
+    else { input.focus(); input.select(); }
+  }
+  function presetRow(name,groups) {
+    const row = document.createElement('div');
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.value = name;
+    option.dataset.preset = name;
+    option.textContent = dictionaryPresetLabel(name,groups);
+    option.setAttribute('aria-pressed',String(name===groups.selected));
+    option.onclick = () => {
+      menu.hidePopover();
+      closeForm();
+      if (name!==groups.selected) send('group_select',name);
+    };
+    row.append(option);
+    for (const [action,label] of [['rename','Rename'],['remove','Remove']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset[action] = name;
+      button.title = button.ariaLabel = label+' '+name;
+      button.innerHTML = dictionaryIcon(action);
+      if (action==='remove' && groups.names.length===1) {
+        button.disabled = true;
+        button.title = 'Keep at least one preset';
+      }
+      button.onclick = () => edit(action,name);
+      row.append(button);
+    }
+    return row;
+  }
+  card.updateGroups = (groups,error) => {
+    picker.value = groups.selected;
+    picker.querySelector('span').textContent = dictionaryPresetLabel(groups.selected,groups);
+    picker.title = picker.textContent;
+    menu.replaceChildren(...groups.names.map(name=>presetRow(name,groups)));
+    save.disabled = !groups.dirty;
+    revert.hidden = !groups.dirty;
+    status.textContent = error;
+    if (!error && submit.disabled) closeForm();
+    submit.disabled = false;
+  };
+  menu.ontoggle = () => picker.setAttribute('aria-expanded',String(menu.matches(':popover-open')));
+  picker.onclick = () => {
+    if (menu.matches(':popover-open')) { menu.hidePopover(); return; }
+    const box = picker.getBoundingClientRect();
+    menu.style.minWidth = box.width+'px';
+    menu.showPopover();
+    menu.style.left = Math.max(5,Math.min(box.left,innerWidth-menu.offsetWidth-5))+'px';
+    menu.style.top = Math.max(5,box.bottom+menu.offsetHeight+10<=innerHeight ? box.bottom+4 : box.top-menu.offsetHeight-4)+'px';
+    menu.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+  };
+  picker.onkeydown = event=>{
+    if (['ArrowUp','ArrowDown'].includes(event.key)) { event.preventDefault(); picker.click(); }
+  };
+  menu.onkeydown = event=>{
+    if (!['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+    const options = [...menu.querySelectorAll('[data-preset]')];
+    const index = options.indexOf(event.target.closest('div').firstElementChild);
+    const next = event.key==='Home' ? 0 : event.key==='End' ? options.length-1 :
+      (index+(event.key==='ArrowUp'?-1:1)+options.length)%options.length;
+    event.preventDefault();
+    options[next].focus();
+  };
+  save.onclick = () => { save.disabled = true; send('group_overwrite',picker.value); };
+  revert.onclick = () => send('group_select',picker.value);
+  card.querySelector('[data-new]').onclick = () => edit('create');
+  form.querySelector('[data-cancel]').onclick = closeForm;
+  form.onkeydown = event => {
+    if (event.key==='Escape') { event.preventDefault();event.stopPropagation();closeForm(); }
+  };
   form.onsubmit = event => {
     event.preventDefault();
-    if (!input.value.trim()) return;
-    form.dataset.saving = 'true';
-    form.querySelector('button').disabled = true;
-    send('group_save',input.value.trim());
+    if (!mode || submit.disabled || (mode!=='remove' && !input.value.trim())) return;
+    submit.disabled = true;
+    const name = input.value.trim();
+    if (mode==='rename') send('group_rename',{previous:editing,name});
+    else if (mode==='remove') send('group_remove',editing);
+    else send('group_save',name);
   };
   return card;
 }

@@ -57,59 +57,91 @@ class DictionaryGroups:
         self.db.execute("INSERT OR REPLACE INTO settings VALUES ('dictionary_groups', ?)",
                         (json.dumps(data, ensure_ascii=False),))
 
-    def remember(self, current, *, startup=False):
-        """Keep the active named preset in sync with the working catalog.
-
-        The caller owns the transaction so dictionary changes and the named
-        selection commit together. Old installations may have an unnamed setup.
-        """
+    def ensure_selected(self, current):
+        """Migrate an unnamed setup once. The live catalog is the editable copy."""
         data = self.load()
-        selected = data['selected']
         groups = data['groups']
-        if selected not in groups:
-            selected = next((name for name, group in groups.items()
-                             if resolve_group(group, current) == current), None)
-            if not selected:
-                taken = {name.casefold() for name in groups}
-                selected = 'Main'
-                number = 1
-                while selected.casefold() in taken:
-                    number += 1
-                    selected = f'Main {number}'
-            data['selected'] = selected
-        elif groups[selected] == current:
+        if data['selected'] in groups:
             return
-        elif startup and resolve_group(groups[selected], current) != current:
-            # Older versions kept the last explicit save and an independent
-            # edited copy. Retain the former privately during migration.
-            self.db.execute("INSERT OR IGNORE INTO settings VALUES ('dictionary_groups_before_autosave', ?)",
-                            (json.dumps(data, ensure_ascii=False),))
-        groups[selected] = current
+        selected = next((name for name, group in groups.items()
+                         if resolve_group(group, current) == current), None)
+        if not selected:
+            taken = {name.casefold() for name in groups}
+            selected = 'Main'
+            number = 1
+            while selected.casefold() in taken:
+                number += 1
+                selected = f'Main {number}'
+            groups[selected] = current
+        data['selected'] = selected
         self.store(data)
 
-    def summary(self):
+    def summary(self, current=None):
         data = self.load()
-        return {'selected': data['selected'], 'names': list(data['groups'])}
+        active = data['selected']
+        result = {'selected': active, 'names': list(data['groups'])}
+        if current is not None:
+            saved = data['groups'].get(active)
+            result['dirty'] = saved is not None and resolve_group(saved, current) != current
+        return result
 
-    def save(self, name, current):
-        data = self.load()
+    @staticmethod
+    def checked_name(name, groups, previous=None):
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
             raise ValueError('Enter a preset name of up to 80 characters.')
         name = name.strip()
-        if any(existing.casefold() == name.casefold() for existing in data['groups']):
+        if any(key != previous and key.casefold() == name.casefold() for key in groups):
             raise ValueError('A preset with this name already exists.')
+        return name
+
+    def save(self, name, current, *, overwrite=False):
+        data = self.load()
+        if overwrite:
+            if name != data['selected'] or name not in data['groups']:
+                raise ValueError('The selected preset changed. Choose it again before saving.')
+        else:
+            name = self.checked_name(name, data['groups'])
         data['groups'][name] = current
         data['selected'] = name
         with self.db:
             self.store(data)
+
+    def rename(self, previous, name):
+        data = self.load()
+        if not isinstance(previous, str) or previous not in data['groups']:
+            raise ValueError('This dictionary preset is unavailable.')
+        name = self.checked_name(name, data['groups'], previous)
+        data['groups'] = {name if key == previous else key: value for key, value in data['groups'].items()}
+        if data['selected'] == previous:
+            data['selected'] = name
+        with self.db:
+            self.store(data)
+        return name
+
+    def remove(self, name, current, popup_settings):
+        data = self.load()
+        if not isinstance(name, str) or name not in data['groups']:
+            raise ValueError('This dictionary preset is unavailable.')
+        if len(data['groups']) == 1:
+            raise ValueError('Keep at least one dictionary preset.')
+        del data['groups'][name]
+        if data['selected'] == name:
+            data['selected'] = next(iter(data['groups']))
+            self._apply(data, current, popup_settings)
+        else:
+            with self.db:
+                self.store(data)
+        return data['selected']
 
     def apply(self, name, current, popup_settings):
         data = self.load()
         if not isinstance(name, str) or name not in data['groups']:
             raise ValueError('This dictionary preset is unavailable.')
         data['selected'] = name
+        self._apply(data, current, popup_settings)
 
-        resolved = resolve_group(data['groups'][name], current)
+    def _apply(self, data, current, popup_settings):
+        resolved = resolve_group(data['groups'][data['selected']], current)
         metadata = {f'main_{kind}_{field}': resolved[kind][field]
                     for kind in METADATA_KINDS for field in ('paths', 'order')}
 

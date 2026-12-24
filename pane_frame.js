@@ -6,6 +6,42 @@ let lastPanelShape = '';
 let frameObserver;
 let panelPreviewTint = '';
 
+// The same accent paints the navbar, switches, focus marks and other active
+// controls. Removing the layer restores every theme's own gradients and ink.
+function applyAppHighlight(doc, color) {
+  let layer = doc.getElementById('app-highlight-style');
+  if (!/^#[\da-f]{6}$/i.test(color || '')) {
+    layer?.remove();
+    return '';
+  }
+  if (layer?.dataset.highlight===color) return layer.dataset.ink;
+  const [r,g,b] = color.slice(1).match(/../g).map(channel => {
+    const c = parseInt(channel,16)/255;
+    return c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+  });
+  const ink = .2126*r + .7152*g + .0722*b > .179 ? '#000' : '#fff';
+  if (!layer) {
+    layer = doc.createElement('style');
+    layer.id = 'app-highlight-style';
+    doc.head.append(layer);
+  }
+  layer.dataset.highlight = color;
+  layer.dataset.ink = ink;
+  layer.textContent = `
+    body, #toolbar, #inline-settings, #lookup-area, .settings-font-example,
+    .searchbar, .recording-menu, .search-history-popup, .navbar-icon-menu, #content, header {
+      --accent:${color} !important;
+      --ui-active:${color} !important;
+      --ui-focus:${color} !important;
+      --ui-selected:${color} !important;
+      --ui-mark:${color} !important;
+      --ui-on:${ink} !important;
+      --ui-thumb-on:${ink} !important;
+    }
+    ::selection { color:${ink};background:${color}; }`;
+  return ink;
+}
+
 function paneTheme(scope='main') {
   return paneThemes[scope] || paneThemes.main || plainFrame;
 }

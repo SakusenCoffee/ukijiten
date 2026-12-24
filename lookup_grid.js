@@ -11,6 +11,10 @@ function updateLookupPresets(state) {
   for (const cell of lookupCells.values()) syncLookupPreset(cell);
 }
 
+function dictionaryPresetLabel(name, state) {
+  return name===state.selected && state.dirty ? name+' (unsaved changes)' : name;
+}
+
 function syncLookupPreset(cell) {
   if (!lookupPresets) return;
   const {names, selected, empty, emptyGroups} = lookupPresets;
@@ -21,12 +25,13 @@ function syncLookupPreset(cell) {
   if (control.hidden) return;
   const select = control.querySelector('select');
   const name = preset || selected;
-  control.querySelector('span').textContent = name;
-  control.title = 'Dictionary preset · ' + name;
-  const signature = JSON.stringify(names);
+  const label = dictionaryPresetLabel(name,lookupPresets);
+  control.querySelector('span').textContent = label;
+  control.title = 'Dictionary preset · ' + label;
+  const signature = JSON.stringify([names,selected,lookupPresets.dirty]);
   if (control.optionsKey !== signature) {
     control.optionsKey = signature;
-    select.replaceChildren(...names.map(value => new Option(value, value)));
+    select.replaceChildren(...names.map(value => new Option(dictionaryPresetLabel(value,lookupPresets),value)));
   }
   if (select.value !== name) select.value = name;
 }
@@ -49,7 +54,7 @@ function createLookupPreset(cell) {
 const initialLookupViews=new Map();
 const lookupViewChoices = new Map([
   ['dictionary', {label:'Dictionary'}],
-  ['stats', {label:'Reading statistics', icon:'reading-stats-button', render:'showReadingStats'}],
+  ['stats', {label:'Profile', icon:'reading-stats-button', render:'showReadingStats'}],
   ['translation', {label:'Translation', icon:'translation-button', render:'openTranslation'}],
   ['capture', {label:'Screen OCR', icon:'screen-ocr-button', render:'openScreenOcr'}],
   ['dictionaries', {label:'Dictionary settings', icon:'dictionaries', render:'showDictionarySettings'}],
@@ -232,7 +237,7 @@ function syncLookupPaneView(cell) {
       const scripts = [...document.querySelectorAll('body > script')].map(script => script.outerHTML).join('');
       const head = document.head.cloneNode(true);
       // Custom CSS is only assigned as text. Never serialize it as iframe HTML.
-      head.querySelectorAll('[data-ukijiten-style]').forEach(node => node.remove());
+      head.querySelectorAll('[data-ukijiten-style], #app-highlight-style').forEach(node => node.remove());
       lookupViewDocument = `<!doctype html><html lang="en">${head.outerHTML}<body>${lookupPaneShell}${scripts}</html>`;
     }
     const frame = document.createElement('iframe');

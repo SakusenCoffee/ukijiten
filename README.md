@@ -23,7 +23,7 @@ For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository.
 
 1. Open **Dictionaries** using the book icon.
 2. Select **Download** to browse by word language and definition language. For ZIPs you already have, choose **Add ZIPs** and leave them compressed. If you use Yomitan in a browser, see [Import a Yomitan collection](#import-a-yomitan-collection).
-3. New dictionaries appear at the top, switched off. Enable the ones you want and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Changes update the selected preset automatically. Choose **New preset…** before editing to keep a separate copy.
+3. New dictionaries appear at the top, switched off. Enable the ones you want and set their order. Frequency, pitch accent and kanji dictionaries supply additional information. Changes take effect immediately and stay active when you leave the page. **Save** updates the selected preset. **New preset…** saves the current selection separately. **Revert** reloads the saved selection.
 4. Click **浮き辞典** to return to search. Try `読む`, `よむ` or `yomu`.
 
 You can also drop one or more ZIPs onto the window. Ukijiten opens **Dictionaries** and displays import progress. When no word dictionaries are enabled, the search pane links directly to **Dictionaries**.
@@ -57,6 +57,8 @@ Ukijiten reads the collection locally and stores the selected dictionaries in it
 | Use different dictionaries side by side | Choose a named preset at the top right of each split pane. A single pane uses the preset selected in **Dictionaries**. |
 | Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
 | Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |
+
+An edited preset shows **(unsaved changes)** until you save, revert or switch presets. In the **Dictionary preset** dropdown, use the pencil to rename a preset or **×** to remove it. Removing a preset leaves installed dictionaries in place.
 
 Configure nested lookups separately under **Dictionaries → Popup settings**. **Collapse defaults** controls which dictionary groups start closed.
 
@@ -110,11 +112,15 @@ Ukijiten reads the active overlay's Yomitan term card format when available. Dic
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 
-## Reading statistics
+## Profile
 
-**Reading statistics** shows daily character counts, reading time, characters per minute, streaks, review time and activity heatmaps. Click a section heading to collapse it. Click **Statistics** to jump to a section. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
+Select the profile name to switch learners, create a **New profile** or rename the current one. The **Main** profile keeps your existing progress. Each profile has its own reading history, game library, study sources and widget layout. Profiles are local and require no sign-in. Dictionary presets, card creation settings, themes and images stay the same when you switch.
 
-Open **Stats settings → Add source** to import a file or connect a service. Each source has its own card. **Day starts at** sets the local hour when a new study day begins. Settings save automatically. Uploaded history keeps its original dates.
+Choose **Add widget** to show daily totals, reading speed, streaks, activity heatmaps, reviews or individual services. You can add a service before connecting it. Open its widget to connect or import data. The **Games** widget lists your games and opens each game's reading statistics.
+
+Choose **Edit** to move, resize or remove widgets. **Restore layout** returns to the default arrangement. Removing a widget keeps its history. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
+
+Open **Profile settings → Add source** to import a file or connect a service. **Day starts at** sets the local hour when a new study day begins. Settings save automatically. Uploaded history keeps its original dates.
 
 - Reading sources include OCR, a Texthooker WebSocket, GSM databases, Mokuro, Mokuro Browser, Ttsu Reader and local files. For Mokuro WebDAV, **Test connection** checks access without saving the login or importing records.
 - Connect Anki through AnkiConnect or a local collection. JPDB and Renshuu provide study activity. Reading speed excludes review time.
@@ -125,14 +131,15 @@ For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON wit
 ## Appearance and navigation
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
-- **Side pane** and **Main pane** control images, position and opacity. **Main pane → Radius** sets the corners of the pane and border together. Under **Border**, choose the edges, widths and glow direction. Turn off **Match sides** to give each edge a different image.
-- **Main pane → Animation** adds falling snow, cherry blossom petals, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
-- In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
-- **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS and animation while keeping saved themes. See the [CSS guide](docs/appearance.md).
+- The palette beside the pencil opens the navbar color strip. **Highlight color** changes the accent for active buttons, switches and selections. The picker includes swatches for colors in use. **Clear color** removes the selected override.
+- **Side pane** and **Main pane** control images, position and opacity. **Main pane → Radius** sets the corners of the pane and border together. Under **Themes → Border**, choose the edges, widths and glow direction. Turn off **Match sides** to give each edge a different image.
+- **Themes → Animation** adds falling snow, cherry blossom petals, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
+- In **Dictionary entry**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
+- **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. **Ctrl+Alt+0** restores Main and disables animation while keeping saved themes. See the [appearance guide](docs/appearance.md).
 
 ![Book theme with side-by-side English and Japanese definitions for 先生](docs/screenshots/book.png)
 
-To compare three Settings layouts and three Stats layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
+To compare three Settings layouts and three Profile layouts with sample data, run the independent preview. The second command exports it as an offline HTML file.
 
 ```sh
 .venv/bin/python tools/design_preview.py

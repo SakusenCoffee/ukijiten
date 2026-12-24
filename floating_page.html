@@ -17,7 +17,7 @@
   <header class="toolbar" id="toolbar">
     <div class="toolbar-left">
     <button type="button" class="brand" id="dictionary-home" title="Dictionary search" aria-label="Dictionary search">浮き辞典</button>
-    <button id="reading-stats-button" title="Reading statistics" aria-label="Reading statistics"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19V12M10 19V5M16 19V9M22 19H2"/></svg></button>
+    <button id="reading-stats-button" title="Profile" aria-label="Profile"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19V12M10 19V5M16 19V9M22 19H2"/></svg></button>
     <button id="translation-button" type="button" title="Translation" aria-label="Translation"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h12M9 3v2M5 5c1 5 4 8 8 10M13 5c-1 5-4 9-10 12M14 21l4-10 4 10M15.5 17h5"/></svg></button>
     <button id="screen-ocr-button" type="button" title="Screen OCR" aria-label="Screen OCR">
       <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -516,7 +516,7 @@ function showSettings(values) {
   avatarSection.append(avatarPicker,sourceButtons,status);backgroundSection.append(backgroundPicker,backgroundButtons);
   const visibility=document.createElement('div');visibility.className='background-pane-options';
   const visibilityTitle=document.createElement('span');visibilityTitle.textContent='Show image in';visibility.append(visibilityTitle);
-  for(const [pane,title] of [['dictionary','Dictionary'],['popup','Popup dictionary'],['stats','Statistics'],['translation','Translation'],['settings','Settings']]){
+  for(const [pane,title] of [['dictionary','Dictionary'],['popup','Popup dictionary'],['stats','Profile'],['translation','Translation'],['settings','Settings']]){
     const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.dataset.backgroundPane=pane;input.checked=values['background_show_'+pane]!==false;input.onchange=()=>app.preference('background_show_'+pane,JSON.stringify(input.checked));label.append(input,document.createTextNode(title));visibility.append(label);
   }backgroundSection.append(visibility);
   for(const [section,keys] of [[avatarSection,['avatar_fill_pane','avatar_image_blur','avatar_image_opacity','avatar_blur','avatar_background_color','avatar_background_opacity','avatar_auto_mirror_sides','avatar_auto_mirror_vertical','avatar_seconds','avatar_order','avatar_crossfade','avatar_fade_ms']],
@@ -580,8 +580,6 @@ function showSettings(values) {
     }
 
   }
-  appendBorderControls(backgroundSection);
-  appendAnimationControls(backgroundSection);
   area.querySelector('[data-section="main-background-appearance"]')?.remove();
   controls.remove();
   const firstSection=area.querySelector('details');firstSection.before(avatarSection,backgroundSection);
@@ -674,13 +672,13 @@ function showSettings(values) {
   example.addEventListener('pointerup',finishEntryDrag);example.addEventListener('pointercancel',finishEntryDrag);
   layout.append(fontControls,example);fontSection.append(layout);
   syncThemeColorControl();
-  appendThemeSettings(area);
+  appendThemeSettings(fontSection);
   for(const section of [...area.querySelectorAll(':scope > .settings-section')])previewSettingsSection(section);
   const sectionTabs=document.createElement('nav');
   sectionTabs.id='appearance-settings-tabs';
   sectionTabs.className='settings-section-tabs';
   sectionTabs.setAttribute('aria-label','Settings sections');
-  for(const [key,title] of [['main-motion-visibility','App behavior'],['main-avatar','Side pane'],['main-dictionary-background','Main pane'],['main-entry-text-size','Font and Color'],['main-themes','Themes']]){
+  for(const [key,title] of [['main-motion-visibility','App behavior'],['main-avatar','Side pane'],['main-dictionary-background','Main pane'],['main-themes','Themes'],['main-entry-text-size','Dictionary entry']]){
     if(sectionTabs.children.length){const separator=document.createElement('span');separator.textContent='|';separator.setAttribute('aria-hidden','true');sectionTabs.append(separator);}
     const tab=document.createElement('button');tab.type='button';tab.textContent=title;tab.dataset.sectionTarget=key;
     tab.onclick=async()=>{
@@ -722,6 +720,7 @@ let fadePaused = false;
 let colorPreviewOpen=false,colorPreviewWasPaused=false;
 let windowActive = true;
 let ownedPopupOpen = false;
+let screenshotOpen = false;
 const motion = INITIAL_SETTINGS;
 if (lookupPaneFrame) {
   Object.assign(motion, parent.lookupPanePreferences(), {lookup_grid:[[0]], lookup_pane_views:{}, lookup_slot_views:{}, lookup_slot_sizes:{}, lookup_slot_queries:{},
@@ -930,18 +929,21 @@ function setPanelVisible(visible, hiddenByAvatar = false) {
 }
 function scheduleFade() {
   clearTimeout(fadeTimer);
-  if (motion.auto_fade && !panelHiddenByAvatar && !imageHovered && !panelHovered && !nativePanelHovered && !fadePaused && !colorPreviewOpen && !windowActive && !ownedPopupOpen && !dictionaryTransferOpen()) {
+  if (motion.auto_fade && !panelHiddenByAvatar && !imageHovered && !panelHovered && !nativePanelHovered && !fadePaused && !colorPreviewOpen && !windowActive && !ownedPopupOpen && !screenshotOpen && !dictionaryTransferOpen()) {
     fadeTimer = setTimeout(() => setPanelVisible(false), motion.fade_delay_ms);
   }
 }
-panel.addEventListener('pointerenter', () => {
-  panelHovered = true;
-  if (!panelHiddenByAvatar) showPanel();
-});
-panel.addEventListener('pointerleave', () => {
-  panelHovered = false;
+function setScreenshotOpen(open) {
+  screenshotOpen = open;
   scheduleFade();
-});
+}
+function mainPaneHover(inside) {
+  panelHovered = inside;
+  if (inside && !panelHiddenByAvatar) showPanel();
+  else scheduleFade();
+}
+panel.addEventListener('pointerenter', () => mainPaneHover(true));
+panel.addEventListener('pointerleave', () => mainPaneHover(false));
 function showPanel() {
   setPanelVisible(true);
   scheduleFade();
@@ -961,7 +963,8 @@ function dismissTransientPopups() {
   document.querySelectorAll('dialog[open]:not([data-dictionary-transfer])').forEach(dialog => dialog.close());
   document.querySelectorAll(':popover-open').forEach(popup => popup.hidePopover());
 }
-function setWindowActive(active, popupOpen = ownedPopupOpen) {
+function setWindowActive(active, popupOpen = ownedPopupOpen, avatarActivation = false) {
+  const activated = active && !windowActive && !avatarActivation;
   windowActive = active;
   ownedPopupOpen = popupOpen;
   if (ownedPopupOpen) {
@@ -969,9 +972,11 @@ function setWindowActive(active, popupOpen = ownedPopupOpen) {
     return;
   }
   if(!active){updateLookupViews('dismissTransientPopups');hideNavbar();}
-  if (panelHiddenByAvatar) return;
+  // A keyboard or task-switcher activation is independent of avatar hover.
+  if (activated) showPanel();
+  if (panelHiddenByAvatar || (avatarActivation && panel.classList.contains('faded'))) return;
   if (active) {
-    if((motion.avatar_enabled!==false&&motion.avatar_reveal_hover)||!motion.auto_fade||!panel.classList.contains('faded'))showPanel();
+    if (!activated) showPanel();
     if (!document.getElementById('inline-settings') && !lookupCells.get(activeLookup)?.frame &&
         !document.activeElement?.closest('select,dialog,[popover]')) activeLookupQuery().focus({preventScroll:true});
   }

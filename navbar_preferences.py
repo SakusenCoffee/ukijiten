@@ -13,7 +13,7 @@ DEFAULT_NAVBAR_LAYOUT = {
 }
 NAVBAR_ACTIONS = {
     NAVBAR_TITLE: 'Dictionary search',
-    'reading-stats-button': 'Reading statistics',
+    'reading-stats-button': 'Profile',
     'translation-button': 'Translation',
     'screen-ocr-button': 'Screen OCR',
     'manga-ocr-button': 'Screen tab',
