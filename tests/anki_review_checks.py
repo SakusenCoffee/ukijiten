@@ -2,10 +2,11 @@
 import base64
 import json
 from threading import Event
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
+from anki_surface import ANKIWEB_URL, AnkiWebView
 
 
 def check_anki_review(window, js, wait_until):
@@ -13,18 +14,31 @@ def check_anki_review(window, js, wait_until):
     reveal = Event()
     data = dict(id='17', noteId='9', deck={'name': 'JP'}, templateIndex=1)
     markup = dict(cardId='17', questionHtml=(
-        '<ruby>水<rt>みず</rt></ruby><img src="絵 1.gif">'
-        '<script>localStorage.setItem("my-mode","vertical")</script>'),
-        answerHtml='<b>water</b>', css='.card2 #qa { color: rgb(10, 145, 84); }')
+        '<div class="lapis-card"><div id="click" class="tappable">'
+        '<div class="front-vocab"><ruby>水<rt>みず</rt></ruby></div>'
+        '<div class="front-sentence" hidden>水を飲む。</div></div></div><img src="絵 1.gif">'
+        '<script>localStorage.setItem("my-mode","vertical");'
+        'document.getElementById("click").addEventListener("click",()=>{'
+        'for (const el of document.querySelectorAll("#click > div")) el.hidden = !el.hidden;'
+        '});</script>'),
+        answerHtml='<b>water</b>', css=(
+            'body.card,html,#qa,.lapis-card {background:#2c2c2c!important;color:#fff!important}'
+            '.card2 #qa ruby { color: rgb(10, 145, 84); }'))
 
     def mock_rpc(config, method, **params):
         if method == 'collection.get':
+            if state.get('slow'):
+                assert state['slow'].wait(10)
             if not state['online']:
                 raise ValueError('AnkiConnect unavailable')
             return {'session': 'test', 'profile': 'Fixture', 'scheduler': 'fsrs'}
         if method == 'decks.list':
-            return [{'name': 'JP'}]
+            return [{'name': name} for name in ['JP::Words', 'JP', 'Z & <test>']]
         if method == 'decks.getCounts':
+            if params['deck']['name'] == 'JP::Words':
+                return {'new': 5, 'learning': 2, 'review': 117}
+            if params['deck']['name'].startswith('Z'):
+                return {'new': 0, 'learning': 0, 'review': 0}
             return {'new': int(not state['reviews']), 'learning': 0, 'review': 0}
         if method == 'cards.search':
             return {'ids': ['17'] if 'absent' not in params['query'] else [], 'nextCursor': None}
@@ -85,6 +99,20 @@ def check_anki_review(window, js, wait_until):
         assert review.mode == 'home' and not window.has_owned_popup()
         assert js("document.getElementById('inline-settings')?.dataset.page==='anki'")
         assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'true'
+        assert js("document.querySelector('#uki-anki h2').textContent") == 'Anki'
+        assert js("!document.querySelector('#uki-anki :is(.anki-account,.stats-surface,#anki-filter)')")
+        assert js("!document.querySelector('#uki-anki').innerText.includes('Fixture')")
+        wait_until(lambda: js("document.querySelectorAll('#anki-decks .anki-due.anki-zero').length===2"))
+        assert js("Array.from(document.querySelectorAll('.anki-option')).every(row=>row.offsetHeight<=45)")
+        assert js("Array.from(document.querySelectorAll('.anki-columns span'),s=>s.textContent).join()") == 'Deck,New,Learn,Due'
+        assert js("Array.from(document.querySelectorAll('.anki-option:nth-child(2) span'),s=>s.textContent).join()") == 'JP::Words,5,2,117'
+        assert js("document.querySelector('.anki-option:last-child').firstChild.textContent") == 'Z & <test>'
+        assert js("!document.querySelector('.anki-option test')")
+        js("document.querySelector('.anki-option:nth-child(2) .anki-new').click()")
+        wait_until(lambda: review.deck == 'JP::Words')
+        js("document.querySelector('.anki-option[aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}))")
+        wait_until(lambda: review.deck == 'JP')
+        assert js("getComputedStyle(document.querySelector('#anki-decks')).backgroundColor") == 'rgba(0, 0, 0, 0)'
         click('anki-browse')
         wait_until(lambda: ready() and enabled('anki-flip'))
         assert review.mode == 'browse' and not review.view.isWindow()
@@ -101,8 +129,19 @@ def check_anki_review(window, js, wait_until):
         wait_until(lambda: not review.view.mask().isEmpty())
         js("document.getElementById('anki-check-menu').remove()")
         wait_until(lambda: review.view.mask().isEmpty())
-        assert card_js('[typeof qt,document.images[0].naturalWidth,getComputedStyle(document.querySelector("#qa")).color]') == [
+        assert card_js('[typeof qt,document.images[0].naturalWidth,getComputedStyle(document.querySelector("ruby")).color]') == [
             'undefined', 1, 'rgb(10, 145, 84)']
+        assert review.view.page().backgroundColor().alpha() == 0
+        assert card_js('Array.from(document.querySelectorAll("html,body,#qa,.lapis-card"),n=>getComputedStyle(n).backgroundColor)') == [
+            'rgba(0, 0, 0, 0)'] * 4
+        assert card_js('getComputedStyle(document.querySelector(".front-vocab")).color') == review.appearance['headword']
+        assert card_js("""(()=>{
+            const box = document.querySelector('.lapis-card');
+            box.style.setProperty('--font-serif','monospace');
+            return getComputedStyle(box.querySelector('.front-vocab')).fontFamily.startsWith('monospace');
+        })()""")
+        assert card_js('(document.querySelector(".front-vocab").click(),document.body.innerText.trim())') == '水を飲む。'
+        assert not review.back and not state['reviews']
         click('anki-flip')
         wait_until(lambda: ready() and review.back)
         assert card_js('document.querySelector("#qa").textContent') == 'water'
@@ -144,18 +183,19 @@ def check_anki_review(window, js, wait_until):
             wait_until(lambda: not review.token)
             review.release_hidden()
             click('anki-button')
-            wait_until(lambda: ready() and enabled('anki-night'))
-            night = review.night
-            click('anki-night')
-            wait_until(lambda: card_js('document.body.classList.contains("nightMode")') != night)
+            wait_until(lambda: ready() and enabled('anki-flip'))
+            before = review.appearance.copy()
+            window.bridge.theme_command('select',json.dumps({'name':'library'}))
+            wait_until(lambda: review.appearance['headword'] != before['headword'])
+            wait_until(lambda: card_js('getComputedStyle(document.body).color') == review.appearance['definition'])
             assert card_js('document.querySelector("#typeans").value') == 'water r123'
             QTest.keyClick(field, Qt.Key.Key_Return)
             wait_until(lambda: ready() and review.back)
             assert card_js('document.querySelector("#typedResponse").textContent') == 'water r123'
             assert card_js('document.querySelector("#typedResponse .typeBad").textContent') == ' r123'
             assert card_js('document.querySelector("#typedCorrection").textContent') == 'water'
-            wait_until(lambda: enabled('anki-night'))
-            click('anki-night')
+            window.bridge.theme_command('select',json.dumps({'name':'main'}))
+            wait_until(lambda: review.appearance['headword'] == before['headword'])
             assert not state['reviews']
         js("document.getElementById('anki-query').value='absent';document.querySelector('.anki-search').requestSubmit()")
         wait_until(lambda: review.mode == 'empty' and enabled('anki-home'))
@@ -191,9 +231,74 @@ def check_anki_review(window, js, wait_until):
         click('anki-refresh')
         wait_until(lambda: review.mode == 'offline' and enabled('anki-reconnect'))
         assert 'Open Anki' in review.status
-        state['online'] = True
-        click('anki-reconnect')
+        assert js("document.getElementById('anki-login').offsetWidth>125")
+        # No network or credentials. Exercise both entry points, the separate
+        # browser session, and return from AnkiWeb without a desktop connection.
+        with patch.object(AnkiWebView, 'open_decks') as navigate:
+            click('anki-login')
+            wait_until(lambda: review.website and review.positioned and review.view.isVisible())
+            profile = review.view.page().profile()
+            assert profile.isOffTheRecord() and profile != window.web.page().profile()
+            assert review.view.page().webChannel() is None and navigate.call_count == 1
+            allow = review.view.page().acceptNavigationRequest
+
+            def blocked(url):
+                info = Mock()
+                info.requestUrl.return_value = QUrl(url)
+                profile.guard.interceptRequest(info)
+                return info.block.called
+
+            # AnkiWeb moves between two origins during an ordinary review.
+            # A working sign-in page alone does not guarantee access to cards.
+            for url in ['https://ankiweb.net/account/login', ANKIWEB_URL,
+                        'https://ankiuser.net/study', 'https://ankiuser.net/add']:
+                assert allow(QUrl(url), None, True) and not blocked(url)
+            assert allow(QUrl('https://ankiuser.net/study'), None, False)
+            assert not allow(QUrl(ANKIWEB_URL), None, False)
+            assert not blocked('https://media.ankiuser.net/example.jpg')
+            assert not allow(QUrl('https://media.ankiuser.net/'), None, True)
+            for url in ['file:///tmp/deck', 'ukicard://view/', 'http://127.0.0.1:8765/',
+                        'https://ankiuser.net.example.org/', 'https://exampleankiuser.net/',
+                        'https://ankiweb.net@example.org/', 'https://example.org@ankiuser.net/',
+                        'https://ankiweb.net.example.org/', 'http://ankiweb.net/', 'https://ankiweb.net:8443/']:
+                assert not allow(QUrl(url), None, True) and blocked(url)
+            with patch.object(AnkiWebView, 'url', return_value=QUrl('https://ankiuser.net/study?secret=test')):
+                review.view.urlChanged.emit(review.view.url())
+                wait_until(lambda: js("document.getElementById('anki-web-host').textContent") == 'ankiuser.net')
+                assert not js("document.getElementById('uki-anki').innerText.includes('secret')")
+            assert not enabled('anki-sync') and not js("document.querySelector('.anki-controls').checkVisibility()")
+            with patch('anki_pane.QDesktopServices.openUrl') as external:
+                click('anki-external')
+                wait_until(lambda: external.called)
+                assert external.call_args.args[0].toString() == ANKIWEB_URL
+            click('dictionary-home')
+            wait_until(lambda: not review.token and not review.view.isVisible())
+            click('anki-button')
+            wait_until(lambda: review.website and review.view.isVisible())
+            assert navigate.call_count == 1
+            click('anki-home')
+            wait_until(lambda: not review.website and enabled('anki-reconnect'))
+            state['online'] = True
+            click('anki-reconnect')
+            wait_until(lambda: enabled('anki-web') and enabled('anki-study'))
+            # A slow/failed desktop connection must not delay the web button or
+            # subsequently replace the user's login form with the offline page.
+            state['slow'] = Event()
+            state['online'] = False
+            try:
+                click('anki-refresh')
+                wait_until(lambda: review.connecting and enabled('anki-web'))
+                click('anki-web')
+                wait_until(lambda: review.website and review.view.isVisible())
+            finally:
+                state['slow'].set()
+            wait_until(lambda: not review.connecting)
+            assert review.website and review.view.isVisible()
+            assert profile == review.view.page().profile()
+            state['online'] = True
+            click('anki-home')
         wait_until(lambda: review.mode == 'home' and enabled('anki-study'))
+        assert state['reviews'] == ['good'] and state['syncs'] == 1
         click('dictionary-home')
         wait_until(lambda: not review.token)
         assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'false'

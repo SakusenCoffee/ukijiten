@@ -154,6 +154,30 @@ class ReviewTests(unittest.TestCase):
         self.assertIn('requested', self.review.sync())
         self.assertEqual(self.legacy.call_args.args[1], 'sync')
 
+    def test_deck_list_matches_ankis_hidden_unused_default(self):
+        meta = {'session': 'desktop', 'scheduler': 'fsrs', 'profile': 'Test'}
+        default = {'id': '1', 'name': 'デフォルト'}
+        other = {'id': '22', 'name': 'JP'}
+        for records, ids, expected in (
+            ([other, default], [], ['JP']),
+            ([other, default], ['54'], ['JP', 'デフォルト']),
+            ([default], [], ['デフォルト']),
+            ([default, {'id': '23', 'name': 'デフォルト::Words'}], [], ['デフォルト', 'デフォルト::Words']),
+        ):
+            with self.subTest(decks=records, ids=ids):
+                self.remote.side_effect = [meta, records, {'ids': ids}]
+                self.assertEqual(self.review.connect(), expected)
+
+    def test_counts_keep_learning_and_due_distinct_in_both_protocols(self):
+        self.remote.return_value = {'new': 0, 'learning': 3, 'review': 12, 'total': 500}
+        self.assertEqual(self.review.counts('JP'), (0, 3, 12))
+        self.assertEqual(self.remote.call_args.kwargs['deck'], {'name': 'JP'})
+        self.review.session = ''
+        self.legacy.return_value = {'1': {'new_count': 1, 'learn_count': 2, 'review_count': 13}}
+        self.assertEqual(self.review.counts('JP'), (1, 2, 13))
+        self.legacy.return_value = {}
+        self.assertIsNone(self.review.counts('JP'))
+
     def test_classic_unadvanced_card_cannot_be_rated_twice(self):
         self.review.session = ''
         gui = {'cardId': 11, 'question': 'a', 'answer': 'A', 'buttons': [1, 2, 3, 4], 'reps': 0}

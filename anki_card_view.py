@@ -1,19 +1,20 @@
 """Isolated Anki card renderer. Collection media is read through AnkiConnect."""
 from concurrent.futures import ThreadPoolExecutor
 import html
+import json
 import mimetypes
 import sys
 from urllib.parse import quote
 
-from PySide6.QtCore import QBuffer, QCoreApplication, QEasingCurve, QIODevice, QPropertyAnimation, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QBuffer, QCoreApplication, QIODevice, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWebEngineCore import (
     QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
     QWebEngineUrlRequestJob, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler,
 )
-from PySide6.QtWebEngineWidgets import QWebEngineView
 import shiboken6
 from anki_card_content import COMPARE_TYPED, SOUND
+from anki_surface import PaneSurface
 
 
 def register_card_scheme():
@@ -25,11 +26,72 @@ def register_card_scheme():
         QWebEngineUrlScheme.registerScheme(scheme)
 
 
-def card_document(card, back, night):
+# The note supplies layout, interactions and media. Keep the dictionary
+# visible through the page, including templates with !important night styles.
+# Limit the overrides to the page and text roles. In particular, image
+# occlusions, answer comparisons and hints need their own paint and visibility.
+CARD_STYLE = """
+@layer dictionary {
+  html:root, body.card, body.card #qa, #qa .lapis-card, #qa .lapis-card :is(.main-def,.dh-left) {
+    background:transparent !important;
+    box-shadow:none !important;
+    backdrop-filter:none !important;
+  }
+  body.card, body.card #qa {
+    color:var(--uki-definition) !important;
+    --fg-color:var(--uki-definition) !important;
+    --fg-subtle:var(--uki-muted) !important;
+    --bg-color:var(--uki-panel) !important;
+    --bold:var(--uki-headword) !important;
+  }
+  #qa :is(.front-vocab,.vocab,.headword,.expression) {
+    color:var(--uki-headword) !important;
+    font-family:var(--font-serif,var(--uki-font)),var(--uki-font) !important;
+  }
+  #qa :is(.front-sentence,.sentence,.sentence-vertical,.sentence-mobile,.example-sentence,.hint) {
+    color:var(--uki-example) !important;
+    font-family:var(--sentence-font,var(--uki-font)),var(--uki-font) !important;
+  }
+  #qa :is(.reading,.vocab rt,.front-vocab rt) { color:var(--uki-reading) !important }
+  #qa .pitch { color:var(--uki-pitch) !important }
+  #qa .lapis-card .main-def { font-family:var(--dictionary-font,var(--uki-font)),var(--uki-font) !important }
+  #qa #settings-menu #settings-button { min-width:28px; min-height:28px; color:var(--uki-muted) !important }
+  #qa #settings-panel { background:var(--uki-panel) !important;color:var(--uki-definition) !important }
+}
+body {font:20px/1.6 var(--uki-font);margin:12px;overflow-wrap:anywhere;text-align:center}
+body.nightMode {color-scheme:dark}
+hr {border:0;border-top:1px solid color-mix(in srgb,currentColor 26%,transparent)}
+a {color:var(--uki-reading)}
+input#typeans {color:inherit;background:transparent;border:1px solid var(--uki-muted);border-radius:5px}
+input#typeans:focus-visible {outline:2px solid var(--uki-accent)}
+"""
+
+
+def theme_script(appearance):
+    # Install the same computed colors at first paint and on live theme
+    # changes. CSS values never become executable markup or selectors.
+    values = {key: appearance[key] for key in (
+        'font', 'headword', 'reading', 'definition', 'example', 'pitch', 'panel', 'muted', 'accent'
+    ) if isinstance(appearance.get(key), str)}
+    encoded = json.dumps(values).replace('<', r'\u003c')
+    night = 'true' if appearance.get('night') else 'false'
+    return f"""
+    (() => {{
+        const root = document.documentElement;
+        for (const [name, value] of Object.entries({encoded}))
+            root.style.setProperty('--uki-' + name, value);
+        for (const node of [root, document.body]) {{
+            if (!node) continue;
+            for (const mode of ['nightMode','night_mode']) node.classList.toggle(mode, {night});
+        }}
+    }})();"""
+
+
+def card_document(card, back, appearance):
     markup = card.back if back else card.front
     # card.question() usually includes the note type's stylesheet already.
     css = '' if card.css in markup else card.css
-    mode = 'nightMode night_mode' if night else ''
+    mode = 'nightMode night_mode' if appearance.get('night') else ''
     platform = {'darwin': 'mac', 'win32': 'win'}.get(sys.platform, 'linux')
 
     def sound(match):
@@ -50,18 +112,18 @@ def card_document(card, back, night):
 script-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:;
 font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>body {{color:#222;background:white;margin:16px;overflow-wrap:anywhere}}
-body.nightMode {{color:#eee;background-color:#202124;color-scheme:dark}}
+<style>{CARD_STYLE}
 img, video, audio {{max-width:100%}}
 img, video {{height:auto}} #qa {{min-height:1em}}
 .replay-button svg {{width:32px;height:32px;vertical-align:middle}}
-.replay-button circle {{fill:#f6f6f6;stroke:#777}} .replay-button path {{fill:#444}}
+.replay-button circle {{fill:transparent;stroke:currentColor}} .replay-button path {{fill:currentColor}}
 #typeans {{font:inherit;max-width:100%;box-sizing:border-box;line-height:1.75}}
 input#typeans {{width:100%}} code#typeans {{white-space:pre-wrap;font-variant-ligatures:none}}
 .typeGood {{background:#afa;color:#000}} .typeBad {{background:#faa;color:#000}}
 .typeMissed {{background:#ccc;color:#000}}
 {css}</style>
-<script>var onUpdateHook=[],onShownHook=[];{compare}</script></head>
+<script>{theme_script(appearance)}
+var onUpdateHook=[],onShownHook=[];{compare}</script></head>
 <body class="card card{int(card.ordinal)+1} {mode}"><div id="qa">{markup}</div>
 <script>for (const fn of [...onUpdateHook,...onShownHook]) {{try {{fn()}} catch (_) {{}}}}</script>
 </body></html>""".encode()
@@ -171,23 +233,13 @@ class _CollectionMedia(QWebEngineUrlSchemeHandler):
             self.poll.stop()
 
 
-class CardView(QWebEngineView):
+class CardView(PaneSurface):
     rendered = Signal(bool)
 
     def __init__(self, reviewer, parent):
-        # Load the optional widget binding before WebEngine creates its
-        # rendering surface. A plain QWidget backend still works without it.
-        try:
-            from PySide6.QtQuickWidgets import QQuickWidget
-        except ImportError:
-            QQuickWidget = None
         super().__init__(parent)
-        self.quick_type = QQuickWidget
-        self.present = False
-        self.fade = QPropertyAnimation(self)
-        self.fade.setPropertyName(b'opacity')
-        self.fade.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        self.fade.finished.connect(self.fade_finished)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setStyleSheet('QWebEngineView {background:transparent}')
         # Keep the private profile alive until the last page has been retired.
         profile = self.profile_private = QWebEngineProfile(QCoreApplication.instance())
         profile.setHttpCacheType(QWebEngineProfile.HttpCacheType.NoCache)
@@ -197,6 +249,7 @@ class CardView(QWebEngineView):
         self.handler = _CollectionMedia(reviewer, profile)
         profile.installUrlSchemeHandler(b'ukicard', self.handler)
         page = _CardPage(profile, self)
+        page.setBackgroundColor(QColor('transparent'))
         page.destroyed.connect(profile.deleteLater)
         page.revision = ''
         self.setPage(page)
@@ -212,34 +265,8 @@ class CardView(QWebEngineView):
                 page.settings().setAttribute(getattr(attributes, name), False)
         self.setAcceptDrops(False)
         self.revision = 0
+        self.pending_appearance = None
         self.loadFinished.connect(self.loaded)
-
-    def set_present(self, visible, duration=0):
-        """Fade the card's actual surface along with the outer dictionary."""
-        if self.present == visible:
-            return
-        self.present = visible
-        self.page().setAudioMuted(not visible)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, not visible)
-        self.fade.stop()
-        layer = self.focusProxy()
-        if self.quick_type and isinstance(layer, self.quick_type) and layer.quickWindow():
-            item = layer.quickWindow().contentItem()
-            if duration:
-                layer.setClearColor(QColor('transparent'))
-                self.fade.setTargetObject(item)
-                self.fade.setDuration(duration)
-                self.fade.setStartValue(item.opacity())
-                self.fade.setEndValue(float(visible))
-                self.show()
-                self.fade.start()
-                return
-            item.setOpacity(float(visible))
-        self.setVisible(visible)
-
-    def fade_finished(self):
-        if not self.present:
-            self.hide()
 
     def loaded(self, ok):
         revision = self.revision
@@ -251,37 +278,37 @@ class CardView(QWebEngineView):
         if not ok:
             self.rendered.emit(False)
             return
+        if self.pending_appearance is not None:
+            self.page().runJavaScript(theme_script(self.pending_appearance))
+            self.pending_appearance = None
         def ready(value):
             if shiboken6.isValid(self) and revision == self.revision and value == self.handler.revision:
                 QTimer.singleShot(50, self, lambda: self.rendered.emit(True) if revision == self.revision else None)
         self.page().runJavaScript("location.search.slice(1)", ready)
 
-    def navigate(self, data, night):
+    def navigate(self, data):
         self.stop()
         self.handler.clear()
+        self.pending_appearance = None
         self.revision += 1
         self.handler.revision = self.page().revision = f'v={self.revision}'
         self.handler.document = data
-        self.page().setBackgroundColor(QColor('#202124' if night else '#ffffff'))
         self.setUrl(QUrl('ukicard://view/?' + self.handler.revision))
 
-    def show_card(self, card, back, night):
-        self.navigate(card_document(card, back, night), night)
+    def show_card(self, card, back, appearance):
+        self.navigate(card_document(card, back, appearance))
 
-    def set_night(self, night):
+    def set_appearance(self, appearance):
         # Reloading loses the typed response, playback position and scroll.
-        self.page().setBackgroundColor(QColor('#202124' if night else '#ffffff'))
-        self.page().runJavaScript("""
-            for (const node of [document.documentElement, document.body]) {
-                for (const mode of ['nightMode', 'night_mode']) node.classList.toggle(mode, %s);
-            }
-        """ % ('true' if night else 'false'))
+        if self.page().isLoading():
+            self.pending_appearance = appearance
+        else:
+            self.page().runJavaScript(theme_script(appearance))
 
     def reset(self):
         if self.handler.document:
-            self.navigate(b'<!doctype html><title></title>', False)
+            self.navigate(b'<!doctype html><title></title>')
 
     def shutdown(self):
-        self.fade.stop()
-        self.stop()
+        super().shutdown()
         self.handler.shutdown()

@@ -1,4 +1,4 @@
-"""ukiAnki talks to Anki's reviewer. It never schedules a card or writes a collection."""
+"""Review through Anki Desktop, which owns scheduling and the collection."""
 import base64
 from dataclasses import dataclass, replace
 import json
@@ -105,7 +105,6 @@ class Reviewer:
         self.progress = progress
         self.closed = Event()
         self.session = ''
-        self.scheduler = ''
         self.profile = ''
         self.decks = []
         self.card = None
@@ -146,9 +145,10 @@ class Reviewer:
         self.browse_ids.clear()
         self.cursor = None
         self.templates.clear()
+        self.profile = ''
         meta = rpc(self.config, 'collection.get')
         if meta is None:
-            self.session = self.scheduler = self.profile = ''
+            self.session = ''
             self.decks = self.classic('deckNames')
             try:
                 self.profile = self.classic('getActiveProfile') or ''
@@ -156,9 +156,19 @@ class Reviewer:
                 pass  # Older add-ons do not expose the profile name.
         else:
             self.session = meta['session']
-            self.scheduler = meta['scheduler']
-            self.profile = meta['profile']
-            self.decks = [deck['name'] for deck in self.call('decks.list')]
+            records = self.call('decks.list')
+            self.decks = [deck['name'] for deck in records]
+            # The scheduler omits an unused default deck when others exist.
+            # Match by Anki's stable ID so localized names work as well.
+            default = next((d['name'] for d in records if str(d.get('id')) == '1'), None)
+            if (default and len(records) > 1 and
+                    not any(name.startswith(default + '::') for name in self.decks)):
+                try:
+                    unused = not self.call('cards.search', query='did:1', limit=1)['ids']
+                except ValueError:
+                    unused = False
+                if unused:
+                    self.decks.remove(default)
         if not self.decks:
             raise ValueError('Open a collection in Anki and refresh.')
         return sorted(self.decks, key=str.casefold)

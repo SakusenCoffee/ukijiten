@@ -31,13 +31,42 @@ function reconnectAnkiPane() {
   document.getElementById('uki-anki')?.attach();
 }
 
+// Resolve the dictionary's actual entry styles. This also picks up Book's
+// serif type, custom entry colors, and a dictionary theme separate from Main.
+function ankiCardAppearance() {
+  const doc = window.top.document;
+  const sample = doc.createElement('div');
+  sample.className = 'dictionary';
+  sample.style.display = 'none';
+  sample.innerHTML = '<div class="entry"><h3></h3><div class="reading"></div>'+
+    '<div class="definition"><span class="example-sentence"></span></div><div class="pitch-row"></div></div>'+
+    '<span class="anki-panel-color" style="color:var(--ui-panel,light-dark(#fff,#202124))"></span>'+
+    '<span class="anki-muted-color" style="color:var(--muted)"></span>'+
+    '<span class="anki-accent-color" style="color:var(--ui-active,var(--accent))"></span>';
+  doc.getElementById('lookup-area').append(sample);
+  const style = selector => window.top.getComputedStyle(sample.querySelector(selector));
+  try {
+    const entry = style('.entry'), night = entry.colorScheme !== 'light';
+    const darkControls = entry.getPropertyValue('--ui-scheme').trim() !== 'light';
+    return {
+      night, font:entry.fontFamily,
+      headword:style('h3').color, reading:style('.reading').color, pitch:style('.pitch-row').color,
+      definition:style('.definition').color, example:style('.example-sentence').color,
+      panel:night === darkControls ? style('.anki-panel-color').color : night ? '#202124' : '#fff',
+      muted:style('.anki-muted-color').color, accent:style('.anki-accent-color').color
+    };
+  } finally {
+    sample.remove();
+  }
+}
+
 const ankiGlyphs = {
   back:'M20 12H4m7-7-7 7 7 7',
   next:'M4 12h16m-7-7 7 7-7 7',
   refresh:'M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
   sync:'M7 20V4L2 9m5-5 5 5m5-5v16l-5-5m5 5 5-5',
-  moon:'M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z',
-  deck:'M3 9h18v12H3zM5 6h14M7 3h10',
+  globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z',
+  external:'M14 4h6v6m0-6-10 10m0-9H4v15h15v-6',
   audio:'M3 9v6h4l5 4V5L7 9H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
 };
 function ankiGlyph(name) {
@@ -45,43 +74,40 @@ function ankiGlyph(name) {
 }
 
 function showAnkiPane() {
-  const area = createAppPage('ukiAnki','anki');
+  const area = createAppPage('Anki','anki');
   const pane = document.createElement('section');
   area.append(pane);
   pane.id = 'uki-anki';
   pane.tabIndex = -1;
-  pane.setAttribute('aria-label','ukiAnki');
+  pane.setAttribute('aria-label','Anki');
   pane.innerHTML = [
     '<div class="anki-head">',
       '<button id="anki-home" title="Decks" aria-label="Decks" hidden>'+ankiGlyph('back')+'</button>',
-      '<h2>ukiAnki</h2><span class="anki-account"></span>',
-      '<button id="anki-night" title="Night mode for cards" aria-label="Night mode for cards" hidden>'+ankiGlyph('moon')+'</button>',
+      '<h2>Anki</h2>',
+      '<button id="anki-web" title="Log in to AnkiWeb and review online">'+ankiGlyph('globe')+'<span>AnkiWeb</span></button>',
+      '<span id="anki-web-host" hidden></span>',
+      '<button id="anki-external" title="Open AnkiWeb in your browser" aria-label="Open AnkiWeb in your browser" hidden>'+ankiGlyph('external')+'</button>',
       '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks">'+ankiGlyph('refresh')+'</button>',
-      '<button id="anki-sync" disabled>'+ankiGlyph('sync')+'<span>Sync</span></button>',
+      '<button id="anki-sync" aria-label="Sync" disabled>'+ankiGlyph('sync')+'<span>Sync</span></button>',
     '</div>',
     '<div class="anki-status" role="status" hidden></div>',
-    '<div class="anki-home">',
-      '<div class="anki-overview stats-surface">',
-        '<div class="anki-heading"><h3>Decks</h3><input type="search" id="anki-filter" placeholder="Filter decks" aria-label="Filter decks" hidden></div>',
+    '<div class="anki-home" hidden>',
+      '<div class="anki-list">',
+        '<div class="anki-columns" aria-hidden="true"><span>Deck</span><span>New</span><span>Learn</span><span>Due</span></div>',
         '<div id="anki-decks" role="listbox" aria-label="Decks"></div>',
-        '<div class="anki-no-decks" hidden>No matching decks</div>',
       '</div>',
-      '<div class="anki-selection stats-surface">',
-        '<h3 class="anki-selected"></h3>',
-        '<div class="anki-result" role="status" hidden></div>',
-        '<div class="anki-counts">',
-          '<div><strong>–</strong>New</div><div><strong>–</strong>Learning</div><div><strong>–</strong>Review</div>',
-        '</div>',
-        '<div class="anki-deck-actions">',
-          '<button id="anki-browse" disabled>Browse</button>',
-          '<button id="anki-study" class="anki-primary" disabled>Study now</button>',
-          '<button id="anki-finish-sync" class="anki-primary" hidden>Sync now</button>',
-        '</div>',
+      '<div class="anki-result" role="status" hidden></div>',
+      '<div class="anki-deck-actions">',
         '<button id="anki-resume" hidden></button>',
+        '<button id="anki-browse" disabled>Browse</button>',
+        '<button id="anki-study" class="anki-primary" disabled>Study now</button>',
+        '<button id="anki-finish-sync" class="anki-primary" hidden>Sync now</button>',
       '</div>',
     '</div>',
-    '<div class="anki-offline stats-surface" hidden><h3>AnkiConnect</h3>',
-      '<p class="anki-error" role="alert"></p><button id="anki-reconnect">Reconnect</button>',
+    '<div class="anki-offline" hidden>',
+      '<p class="anki-error" role="alert"></p>',
+      '<div class="anki-deck-actions"><button id="anki-reconnect">Reconnect</button>',
+      '<button id="anki-login" class="anki-primary">'+ankiGlyph('globe')+'<span>Log in to AnkiWeb</span></button></div>',
     '</div>',
     '<div class="anki-session" hidden>',
       '<div class="anki-summary"><span class="anki-deck"></span>',
@@ -100,7 +126,8 @@ function showAnkiPane() {
     '</div>',
   ].join('');
   const $ = selector => pane.querySelector(selector);
-  const decks = $('#anki-decks'), filter = $('#anki-filter'), queryField = $('#anki-query');
+  const decks = $('#anki-decks'), queryField = $('#anki-query');
+  const rows = new Map();
   const card = $('#anki-card'), ratings = $('.anki-ratings');
   const abort = new AbortController(), {signal} = abort;
   let state = {}, version = -1, selected = '', lastLayout = '', pendingLayout = 0;
@@ -112,33 +139,40 @@ function showAnkiPane() {
     if (node.textContent !== value) node.textContent = value;
   };
   function choose(option, notify = false) {
-    decks.querySelector('[aria-selected=true]')?.setAttribute('aria-selected','false');
-    for (const node of decks.querySelectorAll('[tabindex="0"]')) node.tabIndex = -1;
+    const old = rows.get(selected);
+    if (notify && old === option) return;
+    if (old) {
+      old.setAttribute('aria-selected','false');
+      old.tabIndex = -1;
+    }
     selected = option?.title || '';
     if (option) {
       option.setAttribute('aria-selected','true');
       option.tabIndex = 0;
-      if (notify && selected !== state.deck) act('select',{deck:selected});
+      if (notify) act('select',{deck:selected});
     }
-    $('.anki-no-decks').hidden = !!selected || state.busy;
-    text($('.anki-selected'),selected);
-    $('.anki-selection').hidden = !selected;
-    for (const node of [$('#anki-browse'),$('#anki-study')]) node.disabled = state.busy || !selected;
-    updateCounts();
   }
-  function filterDecks() {
-    const needle = filter.value.trim().toLowerCase();
-    let first, current;
-    for (const node of decks.children) {
-      node.hidden = !node.title.toLowerCase().includes(needle);
-      if (!node.hidden) {
-        first ||= node;
-        if (node.title === state.deck) current = node;
-      }
+  function updateCounts(name, counts) {
+    const row = rows.get(name);
+    if (!row) return;
+    const summary = ['new','learning','due'].map((label,i) => {
+      const cell = row.children[i+1], value = counts?.[i] ?? '–';
+      text(cell,String(value));
+      cell.classList.toggle('anki-zero',!value || value === '–');
+      return value+' '+label;
+    });
+    row.setAttribute('aria-label',[name,...summary].join(', '));
+  }
+  function showResult() {
+    const result = $('.anki-result'), counts = state.deckCounts?.[selected];
+    result.hidden = !state.finished || state.busy;
+    if (!result.hidden) {
+      const summary = counts && !counts.some(Boolean) ? 'No cards due' : 'Session finished';
+      text(result,[summary,state.status].filter(Boolean).join(' · '));
     }
-    choose(current || first, true);
   }
   function populate(names) {
+    rows.clear();
     const fragment = document.createDocumentFragment();
     for (const name of names) {
       const option = document.createElement('div');
@@ -147,26 +181,17 @@ function showAnkiPane() {
       option.setAttribute('aria-selected','false');
       option.title = name;
       option.tabIndex = -1;
-      option.innerHTML = ankiGlyph('deck')+'<span></span>';
-      option.lastChild.textContent = name;
+      option.innerHTML = '<span class="anki-name"></span><span class="anki-new"></span><span class="anki-learn"></span><span class="anki-due"></span>';
+      option.firstChild.textContent = name;
+      rows.set(name,option);
+      updateCounts(name,state.deckCounts[name]);
       fragment.append(option);
     }
     decks.replaceChildren(fragment);
-    filter.value = '';
-    filter.hidden = names.length <= 5;
-    filterDecks();
-    const option = decks.querySelector('[aria-selected=true]');
-    if (option) decks.scrollTop = option.offsetTop - (decks.clientHeight - option.offsetHeight)/2;
+    const option = rows.get(state.deck);
+    choose(option);
+    option?.scrollIntoView({block:'nearest'});
   }
-  function updateCounts() {
-    $('.anki-counts').querySelectorAll('strong').forEach((node, i) => {
-      text(node, String(selected && selected === state.deck ? state.counts?.[i] ?? '–' : '–'));
-    });
-  }
-  filter.oninput = filterDecks;
-  filter.onkeydown = event => {
-    if (event.key === 'Enter' && !event.isComposing && selected) act('study',{deck:selected});
-  };
   decks.onclick = event => {
     const node = event.target.closest('.anki-option');
     if (node && !state.busy) choose(node, true);
@@ -175,13 +200,29 @@ function showAnkiPane() {
     const node = event.target.closest('.anki-option');
     if (node) act('study',{deck:node.title});
   };
+  let prefix = '', lastTyped = 0;
   decks.onkeydown = event => {
     if (state.busy || event.isComposing) return;
-    if (event.key === 'Enter' && selected) act('study',{deck:selected});
-    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+    if (event.key === 'Enter' && selected) {
+      event.preventDefault();
+      if (!event.repeat) act('study',{deck:selected});
+      return;
+    }
+    if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+      if (event.key.length !== 1 || event.ctrlKey || event.altKey || event.metaKey) return;
+      event.preventDefault();
+      prefix = (event.timeStamp-lastTyped < 800 ? prefix : '') + event.key.toLowerCase();
+      lastTyped = event.timeStamp;
+      const match = state.decks.find(name => name.toLowerCase().startsWith(prefix));
+      if (match) {
+        choose(rows.get(match),true);
+        rows.get(match).focus();
+      }
+      return;
+    }
     event.preventDefault();
-    const items = [...decks.children].filter(node => !node.hidden);
-    const index = items.findIndex(node => node.title === selected);
+    const items = decks.children;
+    const index = state.decks.indexOf(selected);
     const next = event.key==='Home' ? 0 : event.key==='End' ? items.length-1 :
       Math.min(items.length-1,Math.max(0,index + (event.key === 'ArrowDown' ? 1 : -1)));
     choose(items[next],true);
@@ -189,9 +230,12 @@ function showAnkiPane() {
   };
   $('#anki-study').onclick = () => act('study',{deck:selected});
   $('#anki-browse').onclick = () => act('browse',{deck:selected});
-  $('#anki-refresh').onclick = $('#anki-reconnect').onclick = $('#anki-home').onclick = () => act('home');
+  $('#anki-web').onclick = $('#anki-login').onclick = () => send('web');
+  $('#anki-external').onclick = () => send('external');
+  $('#anki-home').onclick = () => act(state.mode === 'web' ? 'desktop' : 'home');
+  $('#anki-refresh').onclick = $('#anki-reconnect').onclick = () => act(state.mode === 'web' ? 'reload' : 'home');
   $('#anki-finish-sync').onclick = $('#anki-sync').onclick = () => act('sync');
-  for (const name of ['resume','flip','next','previous','play','night']) {
+  for (const name of ['resume','flip','next','previous','play']) {
     $('#anki-'+name).onclick = () => act(name);
   }
   $('.anki-search').onsubmit = event => {
@@ -220,7 +264,7 @@ function showAnkiPane() {
     if (!event.repeat) act(action,action==='rate'?{index:Number(key)-1}:{});
   },{signal});
 
-  // The active card has its own restricted WebEngine profile. Position it in
+  // The card and AnkiWeb each have an isolated browser profile. Position them in
   // page coordinates, including the offset of a split pane. Clip it around
   // floating menus and grid dividers rather than covering those controls.
   const menus = new Set();
@@ -275,6 +319,20 @@ function showAnkiPane() {
   const geometry = new ResizeObserver(queueLayout);
   for (const node of [area, pane, card, lookupPaneFrame]) if (node) geometry.observe(node);
   const outerPanel = window.top.document.querySelector('.panel');
+  let lastAppearance = '', nextAppearance = 0;
+  const appearanceChanges = new MutationObserver(() => {
+    if (nextAppearance) return;
+    nextAppearance = requestAnimationFrame(() => {
+      nextAppearance = 0;
+      const appearance = ankiCardAppearance();
+      const signature = JSON.stringify(appearance);
+      if (signature !== lastAppearance) send('appearance',appearance);
+      lastAppearance = signature;
+    });
+  });
+  appearanceChanges.observe(window.top.document.documentElement,{attributes:true,
+    attributeFilter:['style','data-contrast-scheme']});
+  appearanceChanges.observe(window.top.document.head,{subtree:true,childList:true});
   const changes = new MutationObserver(queueLayout);
   changes.observe(window.top.document.body,{childList:true});
   changes.observe(outerPanel,{childList:true,attributes:true,attributeFilter:['class','style']});
@@ -295,6 +353,8 @@ function showAnkiPane() {
     geometry.disconnect();
     menus.clear();
     changes.disconnect();
+    appearanceChanges.disconnect();
+    cancelAnimationFrame(nextAppearance);
     cancelAnimationFrame(pendingLayout);
     send('detach');
     highlight(false);
@@ -304,51 +364,63 @@ function showAnkiPane() {
     lastLayout = '';
     version = -1;
     highlight(true);
-    send('attach');
+    const appearance = ankiCardAppearance();
+    lastAppearance = JSON.stringify(appearance);
+    send('attach',{appearance});
   };
   pane.display = next => {
+    if (next.row !== undefined) {
+      if (state.mode === 'home' && next.deckVersion === version) {
+        state.deckCounts[next.row] = next.counts;
+        updateCounts(next.row,next.counts);
+        if (selected === next.row) showResult();
+      }
+      return;
+    }
     const before = state.mode;
     state = next;
-    const {mode,busy,ready,back,night} = state;
+    const {mode,busy,ready,back} = state;
     const study = mode === 'study', browsing = mode === 'browse';
     const hasCard = study || browsing;
-    const home = mode === 'home', offline = mode === 'offline';
+    const home = mode === 'home', offline = mode === 'offline', web = mode === 'web';
     pane.dataset.mode = mode;
     pane.setAttribute('aria-busy',String(busy));
-    $('.anki-home').hidden = !home;
+    $('.anki-home').hidden = !home || !state.decks?.length;
     $('.anki-offline').hidden = !offline;
     $('.anki-session').hidden = home || offline;
-    text($('.anki-account'),offline ? '' : [state.profile,state.scheduler].filter(Boolean).join('  ·  '));
-    $('.anki-account').title = $('.anki-account').textContent;
-    text($('.anki-status'),state.status);
-    $('.anki-status').hidden = offline || !state.status || (home && state.finished && !busy);
+    $('.anki-summary').hidden = web;
+    text($('h2'),web ? 'AnkiWeb' : 'Anki');
+    const status = web && state.pendingSync ? 'Sync Anki Desktop to include your latest local reviews.' : state.status;
+    text($('.anki-status'),status);
+    $('.anki-status').hidden = offline || !status || (home && state.finished && !busy) ||
+      (state.connecting && state.decks?.length > 0);
     if (offline) text($('.anki-error'),state.status);
     $('#anki-home').hidden = home || offline;
-    $('#anki-refresh').hidden = !home;
-    $('#anki-sync').hidden = offline;
+    $('#anki-home').title = web ? 'Back to local decks' : 'Decks';
+    $('#anki-home').setAttribute('aria-label',$('#anki-home').title);
+    $('#anki-web').hidden = !home;
+    $('#anki-web-host').hidden = !web;
+    text($('#anki-web-host'),state.webHost || '');
+    $('#anki-external').hidden = !web;
+    $('#anki-refresh').hidden = !home && !web;
+    $('#anki-refresh').title = web ? 'Open AnkiWeb decks' : 'Refresh decks';
+    $('#anki-refresh').setAttribute('aria-label',$('#anki-refresh').title);
+    $('#anki-sync').hidden = offline || web;
     $('#anki-sync').title = state.pendingSync ? 'Sync your latest reviews' : 'Sync with Anki';
-    $('#anki-night').hidden = !hasCard;
-    $('#anki-night').setAttribute('aria-pressed',String(night));
     for (const node of pane.querySelectorAll('input,button')) node.disabled = busy;
+    $('#anki-web').disabled = busy && !state.connecting;
     if (home) {
-      const anyDue = state.counts?.some(value => value>0);
-      const result = $('.anki-result');
-      result.hidden = !state.finished || busy;
-      if (!result.hidden) {
-        const summary = anyDue ? 'Session finished' : 'No cards due';
-        text(result,[summary,state.status].filter(Boolean).join(' · '));
-      }
       if (version !== state.deckVersion) {
         version = state.deckVersion;
         populate(state.decks);
       }
+      showResult();
       $('#anki-resume').hidden = !state.resume;
       text($('#anki-resume'),'Resume · '+state.resume);
       $('#anki-resume').title = 'Continue in ' + state.resume;
       $('#anki-study').hidden = state.finished && state.pendingSync;
       $('#anki-finish-sync').hidden = !$('#anki-study').hidden;
       $('#anki-study').disabled = $('#anki-browse').disabled = busy || !selected;
-      updateCounts();
     }
     $('.anki-search').hidden = study;
     if (before !== mode || !queryField.matches(':focus')) queryField.value = state.query;
@@ -357,7 +429,8 @@ function showAnkiPane() {
     $('.anki-deck').title = $('.anki-deck').textContent;
     text($('.anki-position'),study ? state.reviewed+' reviewed' : mode === 'empty' ? '0 cards' :
       (state.index+1)+' / '+state.total+(state.more?'+':''));
-    card.hidden = !hasCard;
+    card.hidden = !hasCard && !web;
+    card.setAttribute('aria-label',web ? 'AnkiWeb' : 'Anki card');
     $('.anki-controls').hidden = !hasCard;
     $('#anki-previous').hidden = $('#anki-next').hidden = !browsing;
     $('#anki-previous').disabled = busy || !ready || state.index===0;
@@ -365,7 +438,7 @@ function showAnkiPane() {
     $('#anki-play').hidden = !study;
     $('#anki-flip').hidden = study && back;
     text($('#anki-flip'),back?'Show question':'Show answer');
-    for (const node of [$('#anki-night'),$('#anki-play'),$('#anki-flip')]) node.disabled = busy || !ready;
+    for (const node of [$('#anki-play'),$('#anki-flip')]) node.disabled = busy || !ready;
     ratings.hidden = !state.ratings.length;
     ratings.replaceChildren(...state.ratings.map(([name,time],index)=>{
       const button = document.createElement('button');

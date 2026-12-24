@@ -16,7 +16,7 @@ NAVBAR_ACTIONS = {
     'reading-stats-button': 'Profile',
     'translation-button': 'Translation',
     'screen-ocr-button': 'Screen OCR',
-    'anki-button': 'ukiAnki',
+    'anki-button': 'Anki',
     'manga-ocr-button': 'Screen tab',
     'pin': 'Toggle keep above',
     'pane-stay-visible': 'Toggle dictionary fade',

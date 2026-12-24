@@ -1,17 +1,19 @@
 """One Anki session shared between the full page and its split-pane view."""
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import json
 
-from PySide6.QtCore import QObject, QEvent, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QRegion
+from PySide6.QtCore import QObject, QEvent, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QRegion
 
 from anki_card_view import CardView
 from anki_review import Reviewer
+from anki_surface import ANKIWEB_URL, AnkiWebProfile, AnkiWebView
 
 
 class AnkiPane(QObject):
     completed = Signal(object)
-    counts_ready = Signal(str, object)
+    counts_ready = Signal(int, str, object)
     message = Signal(str)
 
     def __init__(self, window, directory, config):
@@ -19,27 +21,28 @@ class AnkiPane(QObject):
         self.window = window
         self.directory = directory
         self.config = config
-        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='ukianki')
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='anki-review')
         self.reviewer = Reviewer(config, self.message.emit)
         self.completed.connect(self.finish)
         self.counts_ready.connect(self.update_counts)
         self.message.connect(self.show_status)
-        self.count_timer = QTimer(self, singleShot=True, interval=150)
-        self.count_timer.timeout.connect(self.load_counts)
         self.idle = QTimer(self, singleShot=True, interval=60000)
         self.idle.timeout.connect(self.release_hidden)
         self.token = ''
         self.revision = 0
         self.mode = 'home'
         self.busy = False
+        self.connecting = False
+        self.web_profile = None
         self.status = ''
         self.deck = next(iter(config.get('decks', [])), '')
         self.decks = []
-        self.counts = None
+        self.counts = {}
+        self.count_queue = deque()
         self.resume_deck = ''
         self.finished = False
         self.pending_sync = False
-        self.night = window.themes.frame()['theme'] not in ('book', 'parchment')
+        self.appearance = {}
         self.query = ''
         self.index = self.total = 0
         self.more = self.back = self.card_ready = self.composing = False
@@ -47,23 +50,30 @@ class AnkiPane(QObject):
         self.positioned = self.on_page = self.active = self.want_focus = False
         self.deck_version = 0
 
+    @property
+    def website(self):
+        return isinstance(self.view, AnkiWebView)
+
     def emit_state(self):
         if not self.token or self.reviewer.closed.is_set():
             return
         self.revision += 1
-        r = self.reviewer
         state = dict(
             token=self.token, revision=self.revision, mode=self.mode, busy=self.busy,
-            status=self.status, profile=r.profile, scheduler=r.scheduler.upper(),
-            deck=self.deck, counts=self.counts, resume=self.resume_deck,
-            finished=self.finished, pendingSync=self.pending_sync, night=self.night,
+            status=self.status, connecting=self.connecting,
+            deck=self.deck, resume=self.resume_deck,
+            finished=self.finished, pendingSync=self.pending_sync,
             query=self.query, index=self.index, total=self.total, more=self.more,
-            back=self.back, reviewed=r.reviewed, ready=self.card_ready,
+            back=self.back, reviewed=self.reviewer.reviewed, ready=self.card_ready,
             cardDeck=self.card.deck if self.card else '', typing=self.typing_answer(),
             ratings=self.card.ratings if self.card and self.back and self.mode == 'study' else [],
         )
-        if self.mode == 'home':
-            state.update(decks=self.decks, deckVersion=self.deck_version)
+        if self.website:
+            # Only the browser's current host belongs in the header. Keep the
+            # full URL, including login redirects, inside the browser.
+            state.update(mode='web', busy=False, status='', webHost=self.view.url().host())
+        elif self.mode == 'home':
+            state.update(decks=self.decks, deckCounts=self.counts, deckVersion=self.deck_version)
         self.window.bridge.anki_state.emit(json.dumps(state, ensure_ascii=False))
 
     def show_status(self, message):
@@ -76,7 +86,9 @@ class AnkiPane(QObject):
         self.idle.stop()
         self.token = token
         self.want_focus = self.typing_answer()
-        if self.mode in ('home', 'offline') and not self.busy:
+        if self.website:
+            self.emit_state()
+        elif self.mode in ('home', 'offline') and not self.busy:
             self.refresh(self.status if self.finished else '', finished=self.finished)
         elif self.card and self.view is None:
             self.render()
@@ -86,14 +98,14 @@ class AnkiPane(QObject):
     def detach(self):
         self.token = ''
         self.positioned = self.on_page = self.active = False
-        self.count_timer.stop()
+        self.count_queue.clear()
         if self.view:
             self.view.set_present(False)
         self.idle.start()
 
     def release_hidden(self):
-        # Recreating a typing template would erase its draft or comparison.
-        if self.card and 'id="typeans"' in self.card.front:
+        # Keep browser sessions and typed responses intact when switching pages.
+        if self.website or (self.card and 'id="typeans"' in self.card.front):
             return
         if not self.token or not self.card:
             self.release_view()
@@ -111,15 +123,44 @@ class AnkiPane(QObject):
             return
         self.reviewer.closed.set()
         self.token = ''
-        self.count_timer.stop()
+        self.count_queue.clear()
         self.idle.stop()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.release_view()
+        if self.web_profile:
+            self.web_profile.deleteLater()
+            self.web_profile = None
+
+    def open_website(self):
+        self.idle.stop()
+        self.count_queue.clear()
+        self.release_view()
+        if self.web_profile is None:
+            self.web_profile = AnkiWebProfile(self.window)
+        self.view = AnkiWebView(self.web_profile, self.window.web)
+        self.view.hide()
+        self.view.installEventFilter(self)
+        self.view.urlChanged.connect(self.emit_state)
+        self.view.loadFinished.connect(self.website_loaded)
+        self.emit_state()
+        self.view.open_decks()
+
+    def website_loaded(self, _success):
+        if self.sender() is self.view and self.website and self.view.focusProxy():
+            self.view.focusProxy().installEventFilter(self)
+
+    def set_appearance(self, data):
+        if not isinstance(data, dict) or data == self.appearance:
+            return
+        self.appearance = data
+        if self.card and isinstance(self.view, CardView):
+            self.view.set_appearance(data)
 
     def action(self, token, action, data):
         if self.reviewer.closed.is_set():
             return
         if action == 'attach':
+            self.set_appearance(data.get('appearance'))
             self.attach(token)
             return
         if not self.token or token != self.token:
@@ -129,6 +170,24 @@ class AnkiPane(QObject):
             return
         if action == 'layout':
             self.place(data)
+            return
+        if action == 'appearance':
+            self.set_appearance(data)
+            return
+        if self.website:
+            if action == 'desktop':
+                self.release_view()
+                if self.busy:
+                    self.emit_state()
+                else:
+                    self.refresh()
+            elif action == 'reload':
+                self.view.open_decks()
+            elif action == 'external':
+                QDesktopServices.openUrl(QUrl(ANKIWEB_URL))
+            return
+        if action == 'web' and self.mode in ('home', 'offline') and (not self.busy or self.connecting):
+            self.open_website()
             return
         if self.busy:
             return
@@ -159,18 +218,12 @@ class AnkiPane(QObject):
                 self.show_answer()
             elif action == 'play':
                 self.play()
-            elif action == 'night':
-                self.night = not self.night
-                self.view.set_night(self.night)
-                if self.typing_answer():
-                    self.view.setFocus(Qt.FocusReason.OtherFocusReason)
-                self.emit_state()
             elif action in ('previous', 'next'):
                 self.move(-1 if action == 'previous' else 1)
 
     def place(self, data):
-        """Only the untrusted card surface is native. Never cover the app's menus."""
-        if not self.view or not self.card:
+        """Fit the native browser to the visible pane without covering menus."""
+        if not self.view or not (self.card or self.website):
             return
         area = data.get('rect')
         self.on_page = bool(area)
@@ -200,7 +253,7 @@ class AnkiPane(QObject):
     def update_visibility(self, *, animate=False):
         if not self.view:
             return
-        visible = bool(self.positioned and self.token and self.card and self.window.panel_visible)
+        visible = bool(self.positioned and self.token and (self.card or self.website) and self.window.panel_visible)
         duration = self.window.settings['fade_in_ms' if visible else 'fade_out_ms'] if animate else 0
         self.view.set_present(visible, duration)
         if visible:
@@ -225,6 +278,7 @@ class AnkiPane(QObject):
 
     def finish(self, result):
         self.busy = False
+        self.connecting = False
         task, callback = result
         if self.reviewer.closed.is_set():
             return
@@ -234,7 +288,7 @@ class AnkiPane(QObject):
         except Exception as error:
             message = str(error) if isinstance(error, ValueError) else 'Unexpected response from AnkiConnect.'
             if message == 'AnkiConnect unavailable':
-                message = 'Open Anki with AnkiConnect enabled, then reconnect.'
+                message = 'Open Anki Desktop with AnkiConnect for local decks, or review online.'
             self.mode = 'offline'
             self.clear_card()
             self.show_status(message)
@@ -243,6 +297,8 @@ class AnkiPane(QObject):
 
     def clear_card(self):
         self.card = None
+        if self.website:
+            return  # A pending desktop connection can finish after opening AnkiWeb.
         self.card_ready = self.back = self.positioned = self.on_page = self.want_focus = False
         if self.view:
             self.view.set_present(False)
@@ -254,7 +310,8 @@ class AnkiPane(QObject):
         self.clear_card()
         self.finished = finished
         self.resume_deck = ''
-        self.count_timer.stop()
+        self.count_queue.clear()
+        self.connecting = True
         preferred = self.deck
 
         def load():
@@ -267,13 +324,17 @@ class AnkiPane(QObject):
             names = self.reviewer.connect()
             default = preferred or values.get('deck')
             deck = default if default in names else names[0]
-            return names, deck, self.reviewer.counts(deck), self.reviewer.current(content=False)
+            return names, deck, self.reviewer.current(content=False)
 
         def loaded(result):
-            self.decks, self.deck, self.counts, active = result
+            self.decks, self.deck, active = result
+            self.counts = {}
             self.deck_version += 1
             self.resume_deck = active.deck if active else ''
             self.show_status(message)
+            if self.token and not self.website:
+                self.count_queue.extend([self.deck, *(d for d in self.decks if d != self.deck)])
+                self.load_counts()
 
         self.run(load, loaded, 'Connecting to Anki…')
 
@@ -283,19 +344,33 @@ class AnkiPane(QObject):
         self.deck = name
         self.finished = False
         self.status = ''
-        self.counts = None
-        self.count_timer.start()
+        if name in self.count_queue:
+            self.count_queue.remove(name)
+            self.count_queue.appendleft(name)
         self.emit_state()
 
     def load_counts(self):
-        deck = self.deck
-        if self.mode == 'home' and not self.busy and deck:
-            self.submit(lambda: self.reviewer.counts(deck), lambda task: self.counts_ready.emit(deck, task))
+        # Only queue one read at a time. Opening a deck never waits for the
+        # rest of a large collection and no work is queued on hidden pages.
+        if self.count_queue and self.token and not self.busy and not self.website and self.mode == 'home':
+            deck = self.count_queue.popleft()
+            version = self.deck_version
+            self.submit(lambda: self.reviewer.counts(deck),
+                        lambda task: self.counts_ready.emit(version, deck, task))
 
-    def update_counts(self, deck, task):
-        if self.mode == 'home' and not self.busy and deck == self.deck:
-            self.counts = None if task.exception() else task.result()
-            self.emit_state()
+    def update_counts(self, version, deck, task):
+        if (self.busy or not self.token or self.mode != 'home' or self.website or
+                self.reviewer.closed.is_set() or version != self.deck_version):
+            return
+        error = task.exception()
+        self.counts[deck] = None if error else task.result()
+        # Send just this row, without replacing the list or moving focus.
+        change = dict(token=self.token, deckVersion=version, row=deck, counts=self.counts[deck])
+        self.window.bridge.anki_state.emit(json.dumps(change, ensure_ascii=False))
+        if error and str(error) == 'AnkiConnect unavailable':
+            self.count_queue.clear()
+            self.show_status('Connection lost. Refresh to reconnect.')
+        self.load_counts()
 
     def start_review(self):
         deck = self.deck
@@ -329,7 +404,7 @@ class AnkiPane(QObject):
             self.view.installEventFilter(self)
             self.view.rendered.connect(self.card_rendered)
         self.emit_state()
-        self.view.show_card(self.card, self.back, self.night)
+        self.view.show_card(self.card, self.back, self.appearance)
 
     def typing_answer(self):
         return self.card is not None and not self.back and 'id="typeans"' in self.card.front
@@ -360,11 +435,13 @@ class AnkiPane(QObject):
             if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.Hide):
                 inside = 'true' if event.type() == QEvent.Type.Enter else 'false'
                 self.window.web.page().runJavaScript('dictionaryHover(' + inside + ')')
-        if (not self.token or not self.card_ready or not self.view or not self.view.isVisible()
+        if (not self.token or not self.view or not self.view.isVisible()
                 or not self.window.panel_visible):
             return False
-        if event.type() == QEvent.Type.MouseButtonPress:
+        if not self.active and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn):
             self.window.web.page().runJavaScript('activateAnkiPane()')
+        if self.website or not self.card_ready:
+            return False  # The browser handles all input on the official site.
         if event.type() == QEvent.Type.InputMethod:
             self.composing = bool(event.preeditString())
         if (event.type() != QEvent.Type.KeyPress or self.busy or self.composing or

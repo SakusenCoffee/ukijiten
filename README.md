@@ -112,19 +112,25 @@ Ukijiten reads the active overlay's Yomitan term card format when available. Dic
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 
-### Review cards in ukiAnki
+### Review cards in Anki
 
-Open Anki Desktop with AnkiConnect enabled, then select the **Anki stars** in the Ukijiten navbar. **ukiAnki** opens inside the dictionary. To keep search beside your cards, split the page or select **ukiAnki** from the view menu at the top right of a split pane. Switching pages or moving the review into a split keeps your place.
+Select the **Anki** stars in the navbar. To review beside a dictionary, split the page or choose **Anki** from the view menu at the top right of a split pane.
 
-![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/ukianki.png)
+**AnkiWeb** works with Anki Desktop closed. Choose **Log in to AnkiWeb**, or **AnkiWeb** above the deck list. Sign in on the [official site](https://ankiweb.net/decks) and review your synced decks there. The site runs in a private browser inside the pane and uses its own appearance. Ukijiten keeps the session in memory. You can also use the external link button to open AnkiWeb in your usual browser.
+
+**Anki Desktop with AnkiConnect** enables the themed reviewer, card search and adding notes from the dictionary. Each row shows the deck's **New**, **Learn** and **Due** counts. Select a deck and choose **Study now**, double-click a row or use the arrow keys and **Enter**. Start typing with the list focused to jump to a deck.
+
+![Anki deck list and review counts](docs/screenshots/anki-decks.png)
 
 Anki Desktop chooses the next card, calculates intervals and records each rating in the active collection. This uses [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) when enabled in Anki.
 
-- Choose a deck and click **Study now**, or **Resume** the review already open in Anki. With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
+- **Resume** continues the review already open in Anki. With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
 - **Sync** uses the sync account and server configured in Anki Desktop. After the deck is finished, **Sync now** does the same thing. Wait for **Synced**, then [sync your phone](https://docs.ankiweb.net/syncing.html) with the same account. If an older AnkiConnect version reports **Sync requested**, check desktop Anki for completion. Make any full upload or download choice in Anki.
 
-The reviewer uses the AnkiConnect connection in **Profile settings → Anki** when enabled and otherwise uses the dictionary's connection. Changing a Ukijiten learner does not switch the open Anki profile. Cards use Anki's rendered HTML, note type CSS and collection media. The card view has no access to the dictionary's commands, arbitrary local files or external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
+![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
+
+The reviewer uses the AnkiConnect connection in **Profile settings → Anki** when enabled and otherwise uses the dictionary's connection. Changing a Ukijiten learner does not switch the open Anki profile. Cards use Anki's rendered HTML, template interactions and collection media. Ukijiten applies the dictionary background and entry colors. The local card view has no access to the dictionary's commands, arbitrary local files, AnkiWeb session or external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
 
 ## Profile
 
