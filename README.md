@@ -114,12 +114,18 @@ See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add
 
 **Reading statistics** shows daily character counts, reading time, characters per minute, streaks, review time and activity heatmaps. Click a section heading to collapse it. Click **Statistics** to jump to a section. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
 
-Open **Stats settings** to set the day boundary and configure reading and study sources. For Mokuro WebDAV, **Test connection** checks access to the reading history without saving credentials or importing records. Available sources include OCR, texthooker WebSockets, Mokuro, Mokuro Browser, ttsu, JPDB, Renshuu and local files. Anki review time can come from AnkiConnect or a local collection. Reading speed excludes review time.
+Open **Stats settings → Add source** to import a file or connect a service. Each source has its own card. **Day starts at** sets the local hour when a new study day begins. Settings save automatically. Uploaded history keeps its original dates.
+
+- Reading sources include OCR, a Texthooker WebSocket, GSM databases, Mokuro, Mokuro Browser, Ttsu Reader and local files. For Mokuro WebDAV, **Test connection** checks access without saving the login or importing records.
+- Connect Anki through AnkiConnect or a local collection. JPDB and Renshuu provide study activity. Reading speed excludes review time.
+- Select **MyAnimeList** or **AniList** and enter a public username or profile URL to add anime watch time to **Total time**. Each refresh replaces that profile's previous total. Watch time stays separate from reading, reviews and streaks. If both accounts track the same shows, turn off **Include watch time in total** on one card.
+
+For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON with `anime_statistics.num_days_watched` or AniList JSON with `statistics.anime.minutesWatched`. List exports with episode counts alone lack runtimes. A MyAnimeList XML or XML.GZ export can fill in the username for a profile lookup. Click **Import** to request the watch time.
 
 ## Appearance and navigation
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
-- **Side pane** and **Main pane** control images, position and opacity. Under **Main pane → Border**, choose the visible edges and adjust widths and corners. Turn off **Match sides** to give each edge a different image.
+- **Side pane** and **Main pane** control images, position and opacity. **Main pane → Radius** sets the corners of the pane and border together. Under **Border**, choose the edges, widths and glow direction. Turn off **Match sides** to give each edge a different image.
 - **Main pane → Animation** adds falling snow, cherry blossom petals, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
 - In **Font and Color**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
 - **Themes** includes Main, Tavern, Book, Parchment, Evergreen and Midnight. Main, Dictionary and Lookup popup can use separate themes. Edit the CSS and choose **Save as theme** to keep a copy. **Ctrl+Alt+0** restores Main and disables extra CSS and animation while keeping saved themes. See the [CSS guide](docs/appearance.md).

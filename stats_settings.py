@@ -47,6 +47,8 @@ class StatsSettings:
             'ttsu': {'enabled': False, 'paths': [],'folder':''},
             'jpdb': {'enabled': False, 'paths': [],'include_activity':True,'include_anki_reviews':False},
             'renshuu': {'enabled': False, 'paths': [],'key':'','include_activity':True},
+            'myanimelist': {'enabled': True, 'include_time': True},
+            'anilist': {'enabled': True, 'include_time': True},
         }
         for name in ('gsm','mokuro','mokuro_browser','files','ttsu'):defaults[name].update(include_time=True,include_characters=True)
         defaults['anki']['include_time']=True

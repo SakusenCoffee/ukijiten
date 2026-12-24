@@ -65,6 +65,9 @@ class ReadingStats:
                 day TEXT PRIMARY KEY,milliseconds INTEGER NOT NULL,reviews INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS anki_deck_totals (
                 deck TEXT PRIMARY KEY,milliseconds INTEGER NOT NULL,reviews INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS anime_watch_time (
+                service TEXT PRIMARY KEY, profile TEXT NOT NULL, label TEXT NOT NULL,
+                seconds INTEGER NOT NULL, updated INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS imports (digest TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY,value TEXT);
             CREATE TABLE IF NOT EXISTS study_activity(key TEXT PRIMARY KEY,service TEXT,day TEXT,reviews INTEGER,completion REAL,captured REAL,from_anki INTEGER);
@@ -383,9 +386,19 @@ class ReadingStats:
         sources = [dict(zip(('source', 'characters', 'seconds', 'days'), row)) for row in self.db.execute(
             f'SELECT {display_source} AS display_source,SUM(characters),SUM(seconds),COUNT(DISTINCT day) FROM {readings} WHERE characters>0 OR seconds>0 GROUP BY display_source ORDER BY SUM(characters) DESC', parameters)]
         from reading_scripts import totals as script_totals
+        # Lifetime tracker totals have no day or title breakdown. Keep them out of
+        # reading speed, activity days, streaks, study sources and review charts.
+        anime_sources = {
+            service: dict(profile=profile, label=label, seconds=seconds, updated=updated,
+                          included=metrics.get(service, {}).get('include_time', True))
+            for service, profile, label, seconds, updated in self.db.execute(
+                'SELECT service,profile,label,seconds,updated FROM anime_watch_time ORDER BY service')
+        }
+        anime_seconds = sum(item['seconds'] for item in anime_sources.values() if item['included'])
         return {'scripts':script_totals(self.db,readings,total),'study_sources':study_sources,'today_day':today.isoformat(),'day_cutoff_hour':cutoff,'total': total, 'today': days.get(today.isoformat(), {}).get('characters', 0),
             'days': days, 'consistency_days': consistency_days, 'pace_days': pace_days, 'anki_days': anki_days, 'active_days': len(rows), 'streak': current, 'longest': longest,
-            'seconds': reading_seconds + anki_seconds, 'reading_seconds': reading_seconds, 'anki_seconds': anki_seconds, 'anki_decks': anki_decks, 'sources': sources,
+            'seconds': reading_seconds + anki_seconds + anime_seconds, 'reading_seconds': reading_seconds, 'anki_seconds': anki_seconds, 'anki_decks': anki_decks, 'sources': sources,
+            'anime_seconds': anime_seconds, 'anime_sources': anime_sources,
             'recent': [dict(zip(('day','source','characters','kind','seconds'), row)) for row in self.db.execute(
                 f'SELECT day,{display_source} AS display_source,SUM(characters),kind,SUM(seconds) FROM {readings} WHERE characters>0 OR seconds>0 GROUP BY day,display_source,kind ORDER BY day DESC LIMIT 12', parameters)],
             'capture': self.preference('capture', True)}

@@ -95,6 +95,7 @@ def refresh_sources(database, anki_paths, connection_path):
 
 def refresh_configured(database, settings, source_dir):
     from anki_stats import refresh_anki
+    from anime_watch import SERVICES, import_watch_time
     from import_assets import import_path, import_snapshot
     from mokuro_cloud import read_progress
     store = ReadingStats(database)
@@ -150,6 +151,10 @@ def refresh_configured(database, settings, source_dir):
                 if service=='renshuu' and conf.get('key'):
                     from study_imports import fetch_renshuu,ingest_study
                     run('Renshuu',lambda:ingest_study(store,'renshuu:api','Renshuu API','','renshuu',fetch_renshuu(conf['key'])))
+        profiles = store.db.execute("SELECT service,profile FROM anime_watch_time WHERE profile<>''").fetchall()
+        for service, profile in profiles:
+            if service in SERVICES and settings.get(service, {}).get('enabled', True):
+                run(SERVICES[service], lambda s=service, p=profile: import_watch_time(store, s, profile=p))
     finally:
         store.db.close()
     return ' · '.join(results) or 'No refresh sources enabled.'

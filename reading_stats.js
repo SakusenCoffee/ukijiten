@@ -20,7 +20,13 @@ function receiveReadingStats(payload) {
 }
 window.statsImportNotice = message => {
   statsNotice=message;clearTimeout(statsNoticeTimer);
-  statsNoticeTimer=setTimeout(()=>{statsNotice='';if(readingStats)updateReadingStats(readingStats);},5000);
+  const status=document.getElementById('stats-source-save-status');
+  if (status) status.textContent=message;
+  statsNoticeTimer=setTimeout(()=>{
+    statsNotice='';
+    if (status?.textContent===message) status.textContent='';
+    if(readingStats)updateReadingStats(readingStats);
+  },5000);
 };
 const statsDays = n => statsNumber(n)+' '+(n===1?'day':'days');
 function statsNumber(n) { return Number(n || 0).toLocaleString(); }
@@ -36,7 +42,7 @@ function updateReadingStats(data) {
   if(!area)return;
   readingStats=data;
   if(typeof readingHistoryState!=='undefined'&&readingHistoryState&&area.querySelector('#reading-history'))return;
-  if(typeof statsSettingsDraft !== 'undefined' && statsSettingsDraft){refreshUploadedFiles();updateCloudConnections();return;}
+  if(typeof statsSettingsDraft !== 'undefined' && statsSettingsDraft){updateStatsSourceCards();return;}
   if(statsEntryDraft && area.querySelector('#stats-entry-form'))return;
   const scroll=document.getElementById('inline-settings').scrollTop;
   if (area.childElementCount) retireView();
@@ -45,6 +51,7 @@ function updateReadingStats(data) {
   const dates=Object.keys(data.days).sort();
   const notice=data.refresh_notice||statsNotice;
   const cards=[['Characters read',statsNumber(data.total),'All time'],['Today',statsNumber(data.today),'Japanese characters'],['Streak',statsDays(data.streak),'Best: '+statsDays(data.longest)],['Total time',Math.floor(data.seconds/3600)+'h '+Math.floor(data.seconds%3600/60)+'m','Reading + Anki reviews']];
+  if (data.anime_seconds) cards[3][2]='Reading + Anki + anime';
   const sectionsOpen = !!area.querySelector('.stats-index[open]');
   area.innerHTML=`<div class="stats-top stats-toolbar">
     <div class="stats-overview-heading">
@@ -78,6 +85,21 @@ function updateReadingStats(data) {
   area.querySelector('.stats-sources').id = 'stats-by-source';
   area.querySelector('#stats-history').closest('section').id = 'stats-recent-reading';
   area.querySelector('#stats-recent-reading').before(area.querySelector('.stats-sources'));
+  if (Object.keys(data.anime_sources||{}).length) {
+    const section=document.createElement('section');
+    section.className='stats-surface';
+    section.id='stats-anime-time';
+    section.innerHTML='<div class="stats-section-head"><h3>Anime watch time</h3><span>'+statsDuration(data.anime_seconds)+'</span></div>';
+    for (const [key,item] of Object.entries(data.anime_sources)) {
+      const row=document.createElement('div'), label=document.createElement('span'), time=document.createElement('strong');
+      label.textContent=statsSourceLabels[key]+' · '+item.label;
+      time.textContent=statsDuration(item.seconds)+(item.included?'':' · Excluded');
+      row.className='stats-anime-row';
+      row.append(statsServiceIcon(key), label, time);
+      section.append(row);
+    }
+    area.querySelector('.stats-sources').before(section);
+  }
   const reuseGrid = section => {
     const old = oldGrids.get(section.id);
     if (old) section.querySelector('.stats-heatmap').replaceWith(old);
@@ -251,6 +273,7 @@ const statsLinks = {
   'reading-consistency':['Reading','M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1ZM12 6v14'],
   'anki-time-summary':['Reviews','M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 6v6l4 2'],
   'anki-consistency':['Anki','M4 5h16v16H4ZM8 3v4M16 3v4M4 10h16M8 15l3 3 5-5'],
+  'stats-anime-time':['Anime','M3 4h18v14H3zM8 21h8M10 8l5 3-5 3z'],
   'stats-by-source':['Sources','M3 4h18l-7 9v6l-4 2v-8Z'],
   'stats-recent-reading':['Recent','M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v6h4']
 };

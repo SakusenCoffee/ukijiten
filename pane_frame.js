@@ -10,8 +10,27 @@ function paneTheme(scope='main') {
   return paneThemes[scope] || paneThemes.main || plainFrame;
 }
 
-// Blur a second ring into the pane. This keeps the border and its images crisp
-// and lets disabled edges stay dark. The overlay never reserves layout space.
+// WebEngine clips at the window edge. Keep a transparent gutter outside each
+// lit edge so the halo can fade to zero without covering the avatar. The
+// gutter stays fixed while the intensity slider moves.
+function setGlowSpace(root, theme, corners, popup) {
+  const outside=theme.enabled && theme.glow && theme.sides.includes('1') &&
+                ['outward','both'].includes(theme.glow_direction);
+  root.toggleAttribute('data-outer-glow',outside);
+  if (!outside) {
+    root.style.removeProperty('--window-inset');
+    root.style.removeProperty('--glow-outer-corners');
+    return;
+  }
+  const base=popup ? [0,0,0,0] : [7,theme.facing==='right'?0:8,12,theme.facing==='left'?0:4];
+  const inset=base.map((value,i)=>theme.sides[i]==='1' ?
+    'max('+value+'px,min('+(popup?13:22)+'px,5vmin))' : value+'px');
+  root.style.setProperty('--window-inset',inset.join(' '));
+  // The content-box mask rounds the inner cutout by subtracting its padding.
+  const radii=indices=>indices.map((side,i)=>'calc('+corners[i]+' + '+inset[side]+')').join(' ');
+  root.style.setProperty('--glow-outer-corners',radii([3,1,1,3])+' / '+radii([0,0,2,2]));
+}
+
 function drawFrameGlow(doc, theme, intensity, popup=false) {
   let glow = doc.getElementById('frame-glow');
   if (!theme.enabled || !theme.glow || !intensity || !theme.sides.includes('1')) {
@@ -25,7 +44,9 @@ function drawFrameGlow(doc, theme, intensity, popup=false) {
     doc.body.append(glow);
   }
   const strength = intensity/100;
-  const spread = (3 + strength * 14) * (popup ? .6 : 1);
+  glow.dataset.direction=theme.glow_direction || 'inward';
+  const outside=glow.dataset.direction!=='inward';
+  const spread = (3 + strength * (outside ? 6 : 14)) * (popup ? .6 : 1);
   glow.style.setProperty('--glow-strength',strength);
   glow.style.setProperty('--glow-blur',spread+'px');
   glow.style.setProperty('--glow-edges',['top','right','bottom','left'].map((side,i)=>
@@ -43,7 +64,9 @@ function drawPaneFrame(doc, owner, theme, radius, flags, popup) {
     style.setProperty('--edge-'+side,value);
     return value;
   }).join(' ');
-  const corners = flags.map(on => on ? radius+'px' : '0px').join(' ');
+  const cornerSizes = flags.map(on => on ? radius+'px' : '0px');
+  const corners = cornerSizes.join(' ');
+  setGlowSpace(root, theme, cornerSizes, popup);
   root.dataset.paneTheme = theme.theme;
   root.dataset.paneFrame = enabled ? theme.theme : 'none';
   root.dataset.facingPage = enabled && theme.facing || '';
@@ -135,7 +158,8 @@ function appendBorderControls(section) {
     '<div class="corner-split corner-icons frame-sides" role="group" aria-label="Border sides"></div>'+
     '<div class="behavior-group"><label>Width <input type="number" min="1" max="128" aria-label="Border width in pixels">px</label></div></div>'+
     '<div class="frame-options"><label class="frame-color">Color <input type="color" aria-label="Border color"></label>'+
-    '<div class="behavior-group"><label>Glow <input type="checkbox" role="switch" data-glow></label></div>'+
+    '<div class="behavior-group"><label>Glow <input type="checkbox" role="switch" data-glow></label>'+
+    '<select data-glow-direction aria-label="Glow direction"><option value="inward">Inward</option><option value="outward">Outward</option><option value="both">Both</option></select></div>'+
     '<label class="frame-glow-intensity">Intensity <input type="range" min="0" max="100" aria-label="Border glow intensity"><output></output></label>'+
     '<button type="button" data-default>Reset border</button></div>';
   section.append(group);
@@ -157,9 +181,11 @@ function appendBorderControls(section) {
   color.onchange = () => save({color:color.value});
   group.querySelector('[data-default]').onclick = () => save({reset:true});
   const glow = group.querySelector('[data-glow]');
+  const direction = group.querySelector('[data-glow-direction]');
   const intensity = group.querySelector('input[type=range]');
   const percentage = group.querySelector('output');
   glow.onchange = () => save({glow:glow.checked});
+  direction.onchange = () => save({glow_direction:direction.value});
   intensity.oninput = () => {
     percentage.textContent = intensity.value+'%';
     drawFrameGlow(parent.document,paneTheme(),Number(intensity.value));
@@ -226,6 +252,7 @@ function appendBorderControls(section) {
     if (document.activeElement !== width) width.value = frame.width;
     color.value = frame.color;
     glow.checked = !!frame.glow;
+    direction.value = frame.glow_direction || 'inward';
     intensity.value = frame.glow_intensity ?? 50;
     percentage.textContent = intensity.value+'%';
     Array.from(sides.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(frame.sides[i]==='1')));
@@ -233,7 +260,7 @@ function appendBorderControls(section) {
     width.closest('.behavior-group').hidden = !match.checked;
     images.hidden = match.checked;
     group.querySelectorAll('input:not([data-show]),button:not([data-default])').forEach(el=>el.disabled=!frame.enabled);
-    intensity.disabled = !frame.enabled || !glow.checked;
+    intensity.disabled = direction.disabled = !frame.enabled || !glow.checked;
     Array.from(images.children).forEach((row,i)=>{
       const item = frame.images?.[row.dataset.side];
       const active = frame.enabled && frame.sides[i]==='1';

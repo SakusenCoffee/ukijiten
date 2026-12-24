@@ -18,7 +18,7 @@ class ThemesTest(unittest.TestCase):
         self.library.change('select', {'name':'midnight'})
         self.assertTrue(self.library.frame()['enabled'])
         self.library.change('frame', {'key':'midnight','enabled':False,'match':False,
-            'glow':True, 'glow_intensity':175, 'radius':5,
+            'glow':True, 'glow_intensity':175, 'glow_direction':'both', 'radius':5,
             'sides':'1010','mode':'corners:1001','widths':[200,25,12,-1],'tint':'#314159'})
         self.library.change('select', {'name':'book'})
         self.library.facing_page = 'right'
@@ -39,9 +39,11 @@ class ThemesTest(unittest.TestCase):
         self.assertNotIn('mode',frame)
         self.assertTrue(frame['glow'])
         self.assertEqual(frame['glow_intensity'],100)
+        self.assertEqual(frame['glow_direction'],'both')
         restored.change('frame', {'key':'midnight','reset':True})
         self.assertTrue(restored.frame()['enabled'])
         self.assertFalse(restored.frame()['glow'])
+        self.assertEqual(restored.frame()['glow_direction'],'inward')
         self.assertEqual(restored.frame()['tint'], '#314159')
         restored.change('select', {'name':'main'})
         self.assertFalse(restored.frame()['enabled'])

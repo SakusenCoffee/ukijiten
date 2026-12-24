@@ -60,6 +60,8 @@ def frame_preferences(data):
             result['glow'] = data['glow']
         if type(data.get('glow_intensity')) is int:
             result['glow_intensity'] = max(0, min(100, data['glow_intensity']))
+        if data.get('glow_direction') in ('inward', 'outward', 'both'):
+            result['glow_direction'] = data['glow_direction']
         if isinstance(data.get('sides'), str) and re.fullmatch('[01]{4}', data['sides']):
             result['sides'] = data['sides']
         for key in ('color', 'tint'):
@@ -181,7 +183,7 @@ class ThemeLibrary:
         tint, color, width = PANE_STYLES[theme]
         result = dict(key=key, name=preset or THEMES[theme], theme=theme, tint=tint,
                       color=color, width=width, sides='1111', enabled=theme != 'main' or bool(preset),
-                      match=True, images={}, glow=False, glow_intensity=50)
+                      match=True, images={}, glow=False, glow_intensity=50, glow_direction='inward')
         if theme == 'book':
             facing = self.facing_page if scope == 'main' else None
             reverse = facing == 'left'

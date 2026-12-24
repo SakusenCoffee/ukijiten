@@ -16,6 +16,7 @@ from stats_feed import StatsFeed
 from anki_stats_feed import AnkiStatsFeed
 from anki_insights import load_insights, kanji_options, clean_kanji_preferences
 from stats_refresh import fetch_webdav, refresh_configured
+from anime_watch import SERVICES as ANIME_SERVICES, import_watch_time
 from stats_settings import StatsSettings
 from anki_stats import available_decks, config_version
 import copy
@@ -714,6 +715,33 @@ class Bridge(QObject):
     def stats_import(self):
         self.owner.import_reading_stats()
 
+    @Slot(str, str, result=str)
+    def stats_import_anime(self, service, profile):
+        if service not in ANIME_SERVICES:
+            return json.dumps({'error': 'Unknown anime service.'})
+        if self.owner.stats_import_future or self.owner.stats_refresh_future:
+            return json.dumps({'error': 'Wait for the current import to finish.'})
+        filename = None
+        if not profile:
+            filters = 'Anime statistics (*.json *.xml *.xml.gz)' if service == 'myanimelist' else 'AniList statistics (*.json)'
+            filename, _ = QFileDialog.getOpenFileName(self.owner, 'Import ' + ANIME_SERVICES[service], '', filters)
+            if not filename:
+                return json.dumps({'cancelled': True})
+        started = self.owner.start_stats_import(
+            lambda store: import_watch_time(store, service, profile=profile, filename=filename), service)
+        return json.dumps({'started': True} if started else {'error': 'Wait for the current import to finish.'})
+
+    @Slot(str, result=str)
+    def stats_remove_anime(self, service):
+        if service not in ANIME_SERVICES:
+            return json.dumps({'error': 'Unknown anime service.'})
+        if self.owner.stats_import_future or self.owner.stats_refresh_future:
+            return json.dumps({'error': 'Wait for the current import to finish.'})
+        with self.owner.stats_store.db:
+            self.owner.stats_store.db.execute('DELETE FROM anime_watch_time WHERE service=?', (service,))
+        self.owner.refresh_reading_stats()
+        return json.dumps({'ok': True})
+
     @Slot(bool)
     def stats_capture(self, enabled):
         values = copy.deepcopy(self.owner.source_settings.values)
@@ -725,8 +753,9 @@ class Bridge(QObject):
     def stats_save_sources(self, payload):
         try:
             values = json.loads(payload)
+            previous = self.owner.source_settings.values
             self.owner.source_settings.save(values)
-            self.owner.configure_stats_sources()
+            self.owner.configure_stats_sources(previous)
             return json.dumps({'ok': True, 'settings': self.owner.source_settings.public()})
         except (ValueError, TypeError, KeyError, OSError) as error:
             return json.dumps({'error': str(error)})
@@ -766,7 +795,16 @@ class Bridge(QObject):
         filters = {'anki': 'Anki collections (*.anki2)', 'gsm_history': 'GSM database (*.db *.sqlite3)',
                    'mokuro': 'Mokuro history (*.json)', 'files': 'Reading history (*.csv *.json *.txt *.zip)',
                    'ttsu':'Ttsu statistics (*.json *.zip)','jpdb':'JPDB reviews (*.json)','renshuu':'Renshuu heatmap (*.json)'}
-        paths, _ = QFileDialog.getOpenFileNames(self.owner, 'Choose source files', '', filters[source])
+        if source != 'anki' and (self.owner.stats_import_future or self.owner.stats_refresh_future):
+            return json.dumps({'error': 'Wait for the current import to finish.'})
+        if source == 'gsm_history':
+            path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose GSM database', '', filters[source])
+            paths = [path] if path else []
+        else:
+            paths, _ = QFileDialog.getOpenFileNames(self.owner, 'Choose source files', '', filters[source])
+        if paths and source != 'anki':
+            if not self.owner.start_stats_import(lambda store: sum(import_path(store, p, source) for p in paths)):
+                return json.dumps({'error': 'Wait for the current import to finish.'})
         return json.dumps(paths)
 
     @Slot(str,result=str)
@@ -799,7 +837,8 @@ class Bridge(QObject):
             if kind in ('files','mokuro','ttsu','jpdb','renshuu'):
                 for source in ('files','mokuro','ttsu','jpdb','renshuu'):
                     values[source]['paths']=[item for item in values[source]['paths'] if str(Path(item).expanduser().resolve())!=path]
-            if kind=='gsm_history' and values[kind]['path']==path:values[kind]['enabled']=False
+            if kind=='gsm_history' and values[kind]['path']==path:
+                values[kind].update(enabled=False, path='')
             if kind=='mokuro' and path:
                 folder=values['mokuro']['local_folder']['path']
                 if folder and Path(path) in (Path(folder).expanduser()/'volume-data.json',Path(folder).expanduser()/'mokuro-reader/volume-data.json'):
@@ -1397,6 +1436,7 @@ class FloatingDictionary(QWidget):
         QApplication.instance().aboutToQuit.connect(self.anki_stats_feed.close)
         self.stats_import_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='stats-import')
         self.stats_import_future = None
+        self.stats_anime_service = ''
         self.stats_refresh_future = None
         self.cloud_connections = {}
         self.refresh_auth_attempted = set()
@@ -2090,6 +2130,8 @@ class FloatingDictionary(QWidget):
         data['imported_files'] = list_assets(self.stats_store)
         data['manual_entries'] = [dict(zip(('id','day','description','characters','seconds'),row)) for row in self.stats_store.db.execute("SELECT key,day,source,characters,seconds FROM readings WHERE kind='manual' ORDER BY day DESC,key DESC")]
         data['refreshing'] = bool(self.stats_refresh_future)
+        data['importing'] = bool(self.stats_import_future)
+        data['anime_importing'] = self.stats_anime_service
         data['refresh_notice'] = self.stats_refresh_notice
         data['anki_status'] = self.anki_stats_feed.status
         data['texthooker_status'] = self.stats_feed.status
@@ -2412,20 +2454,26 @@ class FloatingDictionary(QWidget):
         self.stats_refresh_notice = ''
         self.refresh_reading_stats()
 
-    def configure_stats_sources(self):
+    def configure_stats_sources(self, previous=None):
         self.stats_refresh_notice = ''
-        if self.page_loaded:self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
+        previous = previous or {}
         values = self.source_settings.values
-        self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
-        self.stats_store.set_preference('day_cutoff_hour',values['day']['cutoff_hour'])
+        if previous.get('day') != values['day']:
+            self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
+            self.stats_store.set_preference('day_cutoff_hour',values['day']['cutoff_hour'])
         self.stats_store.set_preference('source_metrics',{name:{key:value for key,value in fields.items() if key.startswith('include_')} for name,fields in values.items()})
-        self.stats_store.set_preference('anki_config_version', config_version(values['anki']))
-        self.stats_feed.configure(values['gsm']['url'], values['gsm']['enabled'])
-        self.mokuro_browser_feed.configure(values['mokuro_browser'])
-        self.anki_stats_feed.config = copy.deepcopy(values['anki'])
-        self.anki_stats_feed.paths = values['anki']['paths']
-        self.anki_stats_feed.fingerprint = None
-        self.anki_stats_feed.update()
+        if any(previous.get('gsm', {}).get(key) != values['gsm'][key] for key in ('url', 'enabled')):
+            self.stats_feed.configure(values['gsm']['url'], values['gsm']['enabled'])
+        if any(previous.get('mokuro_browser', {}).get(key) != values['mokuro_browser'][key] for key in ('path', 'enabled')):
+            self.mokuro_browser_feed.configure(values['mokuro_browser'])
+        if self.page_loaded and any(previous.get(key) != values[key] for key in ('day','anki')):
+            self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
+        if previous.get('anki') != values['anki']:
+            self.stats_store.set_preference('anki_config_version', config_version(values['anki']))
+            self.anki_stats_feed.config = copy.deepcopy(values['anki'])
+            self.anki_stats_feed.paths = values['anki']['paths']
+            self.anki_stats_feed.fingerprint = None
+            self.anki_stats_feed.update()
         self.refresh_reading_stats()
 
     def load_stats_decks(self, payload):
@@ -2458,30 +2506,49 @@ class FloatingDictionary(QWidget):
             return
         paths, _ = QFileDialog.getOpenFileNames(self, 'Import reading history', '',
             'Reading history (*.csv *.json *.txt *.zip);;All files (*)')
-        if not paths:
-            return
+        if paths:
+            self.start_stats_import(lambda store: sum(import_path(store,path) for path in paths))
+
+    def start_stats_import(self, operation, anime_service=''):
+        if self.stats_import_future or self.stats_refresh_future:
+            return False
         self.stats_refresh_notice = ''
         database = CONFIG_DIR / 'reading-stats.sqlite3'
         def import_files():
             store = ReadingStats(database)
             try:
-                return sum(import_path(store,path) for path in paths)
+                return operation(store)
             finally:
                 store.db.close()
+        self.stats_anime_service = anime_service
         self.stats_import_future = self.stats_import_pool.submit(import_files)
         self.stats_import_poll.start()
         self.refresh_reading_stats()
+        return True
 
     def finish_stats_import(self):
         if not self.stats_import_future or not self.stats_import_future.done():
             return
         self.stats_import_poll.stop()
         future, self.stats_import_future = self.stats_import_future, None
+        service, self.stats_anime_service = self.stats_anime_service, ''
+        if service:
+            try:
+                result = future.result()
+            except ValueError as error:
+                result = {'error': str(error)}
+            except Exception:
+                result = {'error': 'Could not read anime watch time. Previous totals were kept.'}
+            self.web.page().runJavaScript('updateLookupViews("statsAnimeResult",' +
+                                         json.dumps(service) + ',' + json.dumps(result) + ')')
+            self.refresh_reading_stats()
+            return
         try:
             imported = future.result()
             self.web.page().runJavaScript('updateLookupViews("statsImportNotice",' + json.dumps(f'Imported {imported} record' + ('' if imported == 1 else 's')) + ')')
-        except (OSError, ValueError, sqlite3.Error) as error:
-            QMessageBox.warning(self, 'Import reading history', str(error))
+        except Exception as error:
+            message = str(error) if isinstance(error, (ValueError, OSError, sqlite3.Error)) else 'Could not import reading history.'
+            self.web.page().runJavaScript('updateLookupViews("statsImportNotice",' + json.dumps(message) + ')')
         self.refresh_reading_stats()
 
     def scanner_dictionaries(self):

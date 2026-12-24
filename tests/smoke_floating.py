@@ -422,7 +422,14 @@ with tempfile.TemporaryDirectory() as directory:
         floating.refresh_configured=original_refresh
         # Source settings stay editable during background updates and save through Qt.
         js("document.getElementById('stats-settings').click()")
-        assert js("document.querySelectorAll('.stats-source-setting').length")==9
+        assert js("!document.querySelector('.stats-options-save') && document.querySelectorAll('#stats-source-picker [data-add-source]').length===16")
+        assert js("[...document.querySelectorAll('[data-add-source]')].every(item=>item.firstElementChild.matches('.stats-service-icon'))")
+        assert js("document.querySelectorAll('.stats-source-setting').length<9 && !document.querySelector('[data-source=anilist]')")
+        js("document.querySelector('#stats-source-picker summary').click()")
+        assert js("document.querySelector('#stats-source-picker').open")
+        from stats_import_checks import check_anime_imports
+        check_anime_imports(window, js, wait_until, root, floating)
+        js("document.querySelector('[data-add-source=mokuro]').click();document.querySelector('[data-source=mokuro]').open=false")
         assert js("[...document.querySelectorAll('.stats-source-setting')].every(card=>!card.open)")
         assert js("[...document.querySelectorAll('.stats-source-setting > summary input')].every(toggle=>toggle.getBoundingClientRect().width>0)")
         original_capture=window.source_settings.values['gsm']['enabled']
@@ -452,7 +459,7 @@ with tempfile.TemporaryDirectory() as directory:
         js("readingStats.cloud_connections=savedCloudFixture;statsSettingsDraft.mokuro=savedMokuroFixture;renderStatsSourceSettings()")
         original_decks=floating.available_decks
         floating.available_decks=lambda config:['Book','Book::Subdeck']
-        js("document.querySelector('[data-source=anki] input[role=switch]').click();document.getElementById('stats-load-decks').click()")
+        js("document.querySelector('[data-add-source=anki]').click();document.querySelector('[data-source=anki] input[role=switch]').click();document.getElementById('stats-load-decks').click()")
         wait_until(lambda:js("document.querySelectorAll('#stats-deck-list label').length===2"))
         js("document.querySelector('#stats-deck-list input').click()")
         assert js("statsSettingsDraft.anki.decks.includes('Book')")
@@ -466,12 +473,14 @@ with tempfile.TemporaryDirectory() as directory:
         window.refresh_reading_stats();app.processEvents()
         assert js("document.querySelector('[data-source=gsm] input[type=text]').value").startswith('ws://localhost:55123')
         # Saving a disabled source must retain existing ledger entries.
-        js("document.querySelector('[data-source=files] input[role=switch]').click();document.querySelector('.stats-source-settings').requestSubmit()")
+        js("document.querySelector('[data-add-source=files]').click();document.querySelector('[data-source=files] input[role=switch]').click()")
         wait_until(lambda:not window.source_settings.values['files']['enabled'])
+        assert js("!!document.getElementById('stats-connections')")
+        js("document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:js("!!document.getElementById('stats-settings')"))
         assert not js("document.getElementById('stats-add').disabled")
         assert not js("!!document.querySelector('[data-source=manual]')")
-        js("document.getElementById('stats-settings').click();document.querySelector('[data-source=files] input[role=switch]').click();document.querySelector('.stats-source-settings').requestSubmit()")
+        js("document.getElementById('stats-settings').click();document.querySelector('[data-add-source=files]').click();document.querySelector('[data-source=files] input[role=switch]').click();document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:window.source_settings.values['files']['enabled'])
         wait_until(lambda:js("!!document.getElementById('stats-settings')"))
         window.resize(1500,920);app.processEvents();pump_deadline=time.monotonic()+.3
@@ -486,17 +495,18 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js("!!document.getElementById('stats-capture')")
         assert js("document.querySelector('.stats-card-streak span').textContent")=='Streak'
         assert js("(()=>{const c=document.querySelector('.stats-card').getBoundingClientRect(),t=document.querySelector('.stats-card-total').getBoundingClientRect();return Math.abs(c.x-t.x)<2 && t.y>c.y;})()")
-        js("document.getElementById('stats-settings').click();document.querySelector('[data-source=gsm] input[role=switch]').click();document.querySelector('.stats-source-settings').requestSubmit()")
+        js("document.getElementById('stats-settings').click();document.querySelector('[data-source=gsm] input[role=switch]').click();document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:not window.stats_store.preference('capture',True))
         assert window.stats_feed.status=='Paused'
         history=root/'history.csv'
         history.write_text('Date,Log Name,Language,Characters,Duration\n2026-11-01,Imported book,Japanese,100,5\n')
         original_picker=floating.QFileDialog.getOpenFileNames
         floating.QFileDialog.getOpenFileNames=lambda *args:([str(history)],'')
-        js("document.getElementById('stats-settings').click();document.getElementById('stats-source-import').click()")
+        js("document.getElementById('stats-settings').click();document.querySelector('[data-add-source=files]').click();document.querySelector('.stats-track-files input').click();document.getElementById('stats-source-import').click()")
         wait_until(lambda:window.stats_import_future is not None)
         wait_until(lambda:window.stats_import_future is None)
         wait_until(lambda:js("readingStats.total===106"))
+        wait_until(lambda:str(history) in window.source_settings.values['files']['paths'])
         js("document.querySelector('.stats-top button').click()")
         wait_until(lambda:js("document.querySelector('.stats-card strong').textContent==='106'"))
         assert window.stats_store.summary()['seconds']==300
@@ -505,6 +515,7 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.getElementById('stats-settings').click()")
         assert js("document.querySelector('[data-asset-source=files]').textContent.includes('history.csv')")
         assert not js("document.querySelector('.stats-source-settings').textContent.includes('Mangaseedbox')")
+        js("document.querySelector('[data-add-source=webdav]').click()")
         assert js("document.querySelectorAll('[data-source=mokuro] details.mokuro-provider').length")==5
         js("document.querySelector('[data-source=mokuro] input[role=switch]').click();document.querySelector('[data-provider=webdav]').open=true")
         assert js("document.querySelector('[data-provider=webdav]').textContent.includes('WebDAV URL')")
@@ -525,7 +536,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert window.source_settings.values['gsm']['url']==saved_gsm_url
         assert js("statsSettingsDraft.gsm.url")=='ws://unsaved.example:55000/ws/texthooker'
         assert js("document.querySelector('[data-source=mokuro]').open && document.querySelector('[data-provider=webdav]').open")
-        assert js("document.getElementById('stats-webdav-save').textContent")=='Save connection'
+        assert js("document.getElementById('stats-webdav-save').textContent")=='Update connection'
         js("const password=document.querySelector('[data-provider=webdav] input[type=password]');password.value='changed-password';password.dispatchEvent(new Event('input'));document.getElementById('stats-webdav-save').click()")
         wait_until(lambda:window.source_settings.values['mokuro']['webdav']['webdav_password']=='changed-password')
         wait_until(lambda:js("document.getElementById('stats-webdav-status').textContent.includes('Connection saved')"))
@@ -537,7 +548,8 @@ with tempfile.TemporaryDirectory() as directory:
         window.web.grab().save('/tmp/floating-mokuro-settings.png')
         js("document.querySelector('[data-asset-source=files] button').click()")
         wait_until(lambda:window.stats_store.summary()['total']==6)
-        wait_until(lambda:not js("document.querySelector('[data-asset-source=files]').textContent.includes('history.csv')"))
+        assert str(history) not in window.source_settings.values['files']['paths']
+        wait_until(lambda:not js("document.querySelector('[data-asset-source=files]')?.textContent.includes('history.csv')"))
         # Reimport the same file to keep the later dashboard fixture unchanged.
         store=floating.ReadingStats(root/'reading-stats.sqlite3')
         floating.import_path(store,history);store.db.close()
@@ -1330,13 +1342,13 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.getElementById('stats-settings').click()")
         assert js("!!document.getElementById('stats-day-boundary')")
         assert js("document.getElementById('stats-day-cutoff').value")=='0'
-        js("document.getElementById('stats-day-cutoff').value='4';document.getElementById('stats-day-cutoff').dispatchEvent(new Event('input'));document.querySelector('.stats-source-settings').requestSubmit()")
+        js("document.getElementById('stats-day-cutoff').value='4';document.getElementById('stats-day-cutoff').dispatchEvent(new Event('change'));document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:window.stats_store.day_cutoff_hour()==4)
         wait_until(lambda:js("!document.querySelector('.stats-source-settings')"))
         assert json.loads((root/'stats-sources.json').read_text())['day']['cutoff_hour']==4
         js("document.getElementById('stats-settings').click()")
         assert js("document.getElementById('stats-day-cutoff').value")=='4'
-        js("document.getElementById('stats-day-cutoff').value='0';document.getElementById('stats-day-cutoff').dispatchEvent(new Event('input'));document.querySelector('.stats-source-settings').requestSubmit()")
+        js("document.getElementById('stats-day-cutoff').value='0';document.getElementById('stats-day-cutoff').dispatchEvent(new Event('change'));document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:window.stats_store.day_cutoff_hour()==0)
         wait_until(lambda:js("!document.querySelector('.stats-source-settings')"))
         before_entry=window.stats_store.summary()
