@@ -2085,13 +2085,14 @@ with tempfile.TemporaryDirectory() as directory:
         voices = root/'voices'
         voices.mkdir()
         (voices/'先生.opus').write_bytes(b'test recording')
-        word_audio.save_preferences(root, {'addon': False, 'follow': True,
+        word_audio.save_preferences(root, {'addon': False, 'follow': True, 'anki_target': 'connect',
             'sources': [{'type': 'folder', 'path': str(voices), 'name': 'Sample'}]})
         profile = {'anki': {'cardFormats': [{'name': 'Default', 'type': 'term',
             'deck': 'Test deck', 'model': 'Test note', 'fields': {
             'Expression': '{expression}', 'Sound': '{audio}'}}]}}
         with patch('word_actions.overlay_profile',return_value=profile), \
-                patch('word_audio.anki_request',side_effect=[[True],321,[]]) as anki:
+                patch('word_audio.anki_request',side_effect=[[True],321]) as anki, \
+                patch.object(window,'browse_anki_note') as browse_note:
             js("""results.querySelector('h3 .word-audio').dispatchEvent(
                 new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))""")
             wait_until(lambda:js("!!document.querySelector('.recording-menu .word-pin')"))
@@ -2103,9 +2104,9 @@ with tempfile.TemporaryDirectory() as directory:
             assert note['fields']['Expression']=='先生'
             assert base64.b64decode(note['audio'][0]['data'])==b'test recording'
             js("results.querySelector('h3 .word-browse').click()")
-            wait_until(lambda:anki.call_count==3)
-            assert [call.args[1] for call in anki.call_args_list]==['canAddNotes','addNote','guiBrowse']
-            assert anki.call_args.kwargs['query']=='nid:321'
+            wait_until(lambda:browse_note.called)
+            browse_note.assert_called_once_with(321)
+            assert [call.args[1] for call in anki.call_args_list]==['canAddNotes','addNote']
 
         window.open_manager()
         wait_until(lambda:js("document.querySelectorAll('[data-character-source]').length") == 2)

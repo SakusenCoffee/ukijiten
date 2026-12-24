@@ -249,7 +249,9 @@ function appendAudioSettings(page, navigation, area) {
     '<button>Add</button><button type="reset">Cancel</button></form>' +
     '</div>';
   anki.innerHTML += '<div class="audio-settings">' +
-    '<div class="controls-row"><label><input type="checkbox" class="audio-follow">Use Yomitan settings</label>' +
+    '<div class="controls-row"><label>Add to<select class="audio-anki-target">' +
+    '<option value="private">Ukijiten</option><option value="connect">AnkiConnect</option></select></label>' +
+    '<label><input type="checkbox" class="audio-follow">Use Yomitan settings</label>' +
     '<select class="audio-format" aria-label="Yomitan card format"></select>' +
     '<button type="button" class="audio-import">Load settings file…</button>' +
     '<button type="button" class="audio-choices">Load decks and note types</button></div>' +
@@ -276,6 +278,7 @@ function appendAudioSettings(page, navigation, area) {
   const get = selector => card.querySelector(selector);
   const addon = get('.audio-addon'), follow = get('.audio-follow'), server = get('.audio-server input');
   const formats = get('.audio-format'), deck = get('.audio-deck'), model = get('.audio-model');
+  const destination = get('.audio-anki-target');
   const tags = get('.audio-tags'), form = get('form');
   const folder = get('.audio-folder'), url = get('.audio-url');
   const note = text => { get('.audio-info').textContent = text; };
@@ -377,6 +380,7 @@ function appendAudioSettings(page, navigation, area) {
       imported = null;
       addon.checked = values.addon;
       server.value = values.server;
+      destination.value = values.anki_target;
       get('.audio-server').hidden = !addon.checked;
       follow.checked = values.follow && profiles.length > 0;
       follow.disabled = !profiles.length;
@@ -434,6 +438,12 @@ function appendAudioSettings(page, navigation, area) {
     note('');
   };
   formats.onchange = loadFormat;
+  destination.onchange = () => {
+    values.anki_target = destination.value;
+    renderNote();
+    save();
+    note('');
+  };
   follow.onchange = () => {
     if (follow.checked) {
       imported = null;
@@ -457,10 +467,10 @@ function appendAudioSettings(page, navigation, area) {
   });
   async function loadFields() {
     if (!model.value) return;
-    const chosen = model.value;
+    const chosen = model.value, target = destination.value;
     try {
       const reply = await wordRequest('fields', {model: chosen});
-      if (model.value !== chosen) return;
+      if (model.value !== chosen || target !== destination.value) return;
       values.fields = reply.fields;
       values.model = chosen;
       values.deck = deck.value;
@@ -470,13 +480,17 @@ function appendAudioSettings(page, navigation, area) {
   }
   get('.audio-choices').onclick = async event => {
     const button = event.currentTarget;
+    const target = destination.value;
     button.disabled = true;
     try {
       const choices = await wordRequest('choices');
-      options(deck, choices.decks, choices.deck);
-      options(model, choices.models, choices.model);
+      if (target !== destination.value) return;
+      options(deck, choices.decks, values.deck || choices.deck);
+      options(model, choices.models, values.model || choices.model);
       if (!values.model && choices.model) await loadFields();
-      note('');
+      if (values.deck && !choices.decks.includes(values.deck)) note('Select a deck in this collection.');
+      else if (values.model && !choices.models.includes(values.model)) note('Select a note type in this collection.');
+      else note('');
     } catch (error) { report(error); } finally { button.disabled = false; }
   };
   model.onchange = loadFields;

@@ -65,8 +65,9 @@ const ankiGlyphs = {
   next:'M4 12h16m-7-7 7 7-7 7',
   refresh:'M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
   sync:'M7 20V4L2 9m5-5 5 5m5-5v16l-5-5m5 5 5-5',
-  globe:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z',
-  external:'M14 4h6v6m0-6-10 10m0-9H4v15h15v-6',
+  login:'M10 4h9a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-9 M3 12h12m-5-5 5 5-5 5',
+  logout:'M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9 M9 12h12m-5-5 5 5-5 5',
+  import:'M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6',
   audio:'M3 9v6h4l5 4V5L7 9H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
 };
 function ankiGlyph(name) {
@@ -84,13 +85,19 @@ function showAnkiPane() {
     '<div class="anki-head">',
       '<button id="anki-home" title="Decks" aria-label="Decks" hidden>'+ankiGlyph('back')+'</button>',
       '<h2>Anki</h2>',
-      '<button id="anki-web" title="Log in to AnkiWeb and review online">'+ankiGlyph('globe')+'<span>AnkiWeb</span></button>',
-      '<span id="anki-web-host" hidden></span>',
-      '<button id="anki-external" title="Open AnkiWeb in your browser" aria-label="Open AnkiWeb in your browser" hidden>'+ankiGlyph('external')+'</button>',
-      '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks">'+ankiGlyph('refresh')+'</button>',
-      '<button id="anki-sync" aria-label="Sync" disabled>'+ankiGlyph('sync')+'<span>Sync</span></button>',
+      '<div class="anki-actions" hidden>',
+        '<button id="anki-import" title="Import an Anki deck (.apkg)">'+ankiGlyph('import')+'<span>Import deck…</span></button>',
+        '<button id="anki-login" class="anki-primary">'+ankiGlyph('login')+'<span>Log in to AnkiWeb</span></button>',
+      '</div>',
+      '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks" hidden>'+ankiGlyph('refresh')+'</button>',
+      '<button id="anki-sync" hidden>'+ankiGlyph('sync')+'<span>Sync</span></button>',
+      '<button id="anki-logout" title="Sign out of AnkiWeb" aria-label="Sign out of AnkiWeb" aria-expanded="false" aria-controls="anki-signout" hidden>'+ankiGlyph('logout')+'</button>',
+    '</div>',
+    '<div id="anki-signout" role="group" aria-label="Sign out of AnkiWeb" hidden>',
+      '<span></span><button id="anki-confirm-logout">Sign out</button><button id="anki-cancel-logout">Cancel</button>',
     '</div>',
     '<div class="anki-status" role="status" hidden></div>',
+    '<div class="anki-media" role="status" hidden></div>',
     '<div class="anki-home" hidden>',
       '<div class="anki-list">',
         '<div class="anki-columns" aria-hidden="true"><span>Deck</span><span>New</span><span>Learn</span><span>Due</span></div>',
@@ -98,16 +105,17 @@ function showAnkiPane() {
       '</div>',
       '<div class="anki-result" role="status" hidden></div>',
       '<div class="anki-deck-actions">',
-        '<button id="anki-resume" hidden></button>',
         '<button id="anki-browse" disabled>Browse</button>',
         '<button id="anki-study" class="anki-primary" disabled>Study now</button>',
         '<button id="anki-finish-sync" class="anki-primary" hidden>Sync now</button>',
       '</div>',
     '</div>',
+    '<div class="anki-welcome" hidden>',
+      '<p></p>',
+    '</div>',
     '<div class="anki-offline" hidden>',
       '<p class="anki-error" role="alert"></p>',
-      '<div class="anki-deck-actions"><button id="anki-reconnect">Reconnect</button>',
-      '<button id="anki-login" class="anki-primary">'+ankiGlyph('globe')+'<span>Log in to AnkiWeb</span></button></div>',
+      '<button id="anki-reconnect">Try again</button>',
     '</div>',
     '<div class="anki-session" hidden>',
       '<div class="anki-summary"><span class="anki-deck"></span>',
@@ -230,12 +238,35 @@ function showAnkiPane() {
   };
   $('#anki-study').onclick = () => act('study',{deck:selected});
   $('#anki-browse').onclick = () => act('browse',{deck:selected});
-  $('#anki-web').onclick = $('#anki-login').onclick = () => send('web');
-  $('#anki-external').onclick = () => send('external');
-  $('#anki-home').onclick = () => act(state.mode === 'web' ? 'desktop' : 'home');
-  $('#anki-refresh').onclick = $('#anki-reconnect').onclick = () => act(state.mode === 'web' ? 'reload' : 'home');
-  $('#anki-finish-sync').onclick = $('#anki-sync').onclick = () => act('sync');
-  for (const name of ['resume','flip','next','previous','play']) {
+  $('#anki-refresh').onclick = $('#anki-reconnect').onclick = $('#anki-home').onclick = () => act('home');
+  $('#anki-login').onclick = $('#anki-finish-sync').onclick = $('#anki-sync').onclick = () => act('sync');
+  function showSignout(open) {
+    $('#anki-signout').hidden = !open;
+    $('#anki-logout').setAttribute('aria-expanded', String(open));
+    if (open) {
+      text($('#anki-signout span'), state.pendingSync ?
+        'Changes are waiting to sync. Sign out and keep them on this device?' :
+        'Sign out of AnkiWeb? Decks stay on this device.');
+      $('#anki-cancel-logout').focus();
+    }
+  }
+  $('#anki-logout').onclick = () => showSignout($('#anki-signout').hidden);
+  $('#anki-cancel-logout').onclick = () => {
+    showSignout(false);
+    $('#anki-logout').focus();
+  };
+  $('#anki-confirm-logout').onclick = () => {
+    showSignout(false);
+    act('logout');
+  };
+  pane.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('#anki-signout').hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      $('#anki-cancel-logout').click();
+    }
+  });
+  for (const name of ['import','flip','next','previous','play']) {
     $('#anki-'+name).onclick = () => act(name);
   }
   $('.anki-search').onsubmit = event => {
@@ -264,9 +295,7 @@ function showAnkiPane() {
     if (!event.repeat) act(action,action==='rate'?{index:Number(key)-1}:{});
   },{signal});
 
-  // The card and AnkiWeb each have an isolated browser profile. Position them in
-  // page coordinates, including the offset of a split pane. Clip it around
-  // floating menus and grid dividers rather than covering those controls.
+  // Keep the isolated card surface inside the visible pane, clear of menus.
   const menus = new Set();
   function layout() {
     pendingLayout = 0;
@@ -368,74 +397,84 @@ function showAnkiPane() {
     lastAppearance = JSON.stringify(appearance);
     send('attach',{appearance});
   };
+  function syncStatus() {
+    const {mode, busy, media, connected, finished, pendingSync} = state;
+    const home = mode === 'home', offline = mode === 'offline';
+    const status = $('.anki-status'), progress = $('.anki-media');
+    text(progress, media);
+    progress.hidden = !media;
+    text(status, state.status);
+    status.hidden = offline || !state.status || (home && finished && !busy);
+    const pending = pendingSync && connected;
+    $('#anki-sync').title = pending ? 'Sync your latest reviews with AnkiWeb' : 'Sync with AnkiWeb';
+    $('#anki-sync').classList.toggle('anki-pending', pending);
+    const finish = home && finished && pending && !media;
+    $('#anki-finish-sync').hidden = !finish;
+    $('#anki-study').hidden = finish;
+    for (const id of ['sync','logout','import','login','finish-sync']) {
+      $('#anki-'+id).disabled = busy || !!media;
+    }
+    if (home) showResult();
+  }
   pane.display = next => {
-    if (next.row !== undefined) {
-      if (state.mode === 'home' && next.deckVersion === version) {
-        state.deckCounts[next.row] = next.counts;
-        updateCounts(next.row,next.counts);
-        if (selected === next.row) showResult();
-      }
+    if (next.mediaUpdate !== undefined) {
+      state.media = next.mediaUpdate;
+      if (next.notice) state.status = next.notice;
+      syncStatus();
       return;
     }
     const before = state.mode;
     state = next;
-    const {mode,busy,ready,back} = state;
+    const {mode,busy,ready,back,connected} = state;
     const study = mode === 'study', browsing = mode === 'browse';
     const hasCard = study || browsing;
-    const home = mode === 'home', offline = mode === 'offline', web = mode === 'web';
+    const home = mode === 'home', offline = mode === 'offline';
+    const welcome = home && !state.decks.length && state.deckVersion > 0;
     pane.dataset.mode = mode;
     pane.setAttribute('aria-busy',String(busy));
-    $('.anki-home').hidden = !home || !state.decks?.length;
+    $('.anki-home').hidden = !home || !state.decks.length;
     $('.anki-offline').hidden = !offline;
     $('.anki-session').hidden = home || offline;
-    $('.anki-summary').hidden = web;
-    text($('h2'),web ? 'AnkiWeb' : 'Anki');
-    const status = web && state.pendingSync ? 'Sync Anki Desktop to include your latest local reviews.' : state.status;
-    text($('.anki-status'),status);
-    $('.anki-status').hidden = offline || !status || (home && state.finished && !busy) ||
-      (state.connecting && state.decks?.length > 0);
+    $('.anki-welcome').hidden = !welcome;
     if (offline) text($('.anki-error'),state.status);
     $('#anki-home').hidden = home || offline;
-    $('#anki-home').title = web ? 'Back to local decks' : 'Decks';
-    $('#anki-home').setAttribute('aria-label',$('#anki-home').title);
-    $('#anki-web').hidden = !home;
-    $('#anki-web-host').hidden = !web;
-    text($('#anki-web-host'),state.webHost || '');
-    $('#anki-external').hidden = !web;
-    $('#anki-refresh').hidden = !home && !web;
-    $('#anki-refresh').title = web ? 'Open AnkiWeb decks' : 'Refresh decks';
-    $('#anki-refresh').setAttribute('aria-label',$('#anki-refresh').title);
-    $('#anki-sync').hidden = offline || web;
-    $('#anki-sync').title = state.pendingSync ? 'Sync your latest reviews' : 'Sync with Anki';
+    $('#anki-refresh').hidden = !home || !state.decks.length;
+    $('#anki-sync').hidden = !connected || offline;
+    $('#anki-logout').hidden = !home || !connected;
+    if (busy || !home || !connected) showSignout(false);
+    $('#anki-login').hidden = connected;
+    const controls = $('.anki-actions');
+    controls.hidden = !home || !state.deckVersion;
+    if (welcome) {
+      text($('.anki-welcome p'), connected ? 'No decks in this collection.' :
+        'To get your existing decks, choose Download from AnkiWeb when prompted.');
+      if (controls.parentNode !== $('.anki-welcome')) $('.anki-welcome').append(controls);
+    } else if (controls.parentNode !== $('.anki-head')) $('#anki-refresh').before(controls);
     for (const node of pane.querySelectorAll('input,button')) node.disabled = busy;
-    $('#anki-web').disabled = busy && !state.connecting;
     if (home) {
       if (version !== state.deckVersion) {
         version = state.deckVersion;
         populate(state.decks);
       }
-      showResult();
-      $('#anki-resume').hidden = !state.resume;
-      text($('#anki-resume'),'Resume · '+state.resume);
-      $('#anki-resume').title = 'Continue in ' + state.resume;
-      $('#anki-study').hidden = state.finished && state.pendingSync;
-      $('#anki-finish-sync').hidden = !$('#anki-study').hidden;
       $('#anki-study').disabled = $('#anki-browse').disabled = busy || !selected;
     }
+    syncStatus();
     $('.anki-search').hidden = study;
     if (before !== mode || !queryField.matches(':focus')) queryField.value = state.query;
     $('.anki-empty').hidden = mode !== 'empty';
+    if (mode === 'empty') text($('.anki-empty'),state.query.startsWith('nid:') ?
+      'This note is missing from this profile. Sync the collection that contains it, then sync here.' :
+      'No matching cards');
     text($('.anki-deck'),state.cardDeck || state.deck);
     $('.anki-deck').title = $('.anki-deck').textContent;
     text($('.anki-position'),study ? state.reviewed+' reviewed' : mode === 'empty' ? '0 cards' :
-      (state.index+1)+' / '+state.total+(state.more?'+':''));
-    card.hidden = !hasCard && !web;
-    card.setAttribute('aria-label',web ? 'AnkiWeb' : 'Anki card');
+      (state.index+1)+' / '+state.total);
+    card.hidden = !hasCard;
     $('.anki-controls').hidden = !hasCard;
     $('#anki-previous').hidden = $('#anki-next').hidden = !browsing;
     $('#anki-previous').disabled = busy || !ready || state.index===0;
-    $('#anki-next').disabled = busy || !ready || (!state.more && state.index+1>=state.total);
-    $('#anki-play').hidden = !study;
+    $('#anki-next').disabled = busy || !ready || state.index+1>=state.total;
+    $('#anki-play').hidden = !state.audio;
     $('#anki-flip').hidden = study && back;
     text($('#anki-flip'),back?'Show question':'Show answer');
     for (const node of [$('#anki-play'),$('#anki-flip')]) node.disabled = busy || !ready;

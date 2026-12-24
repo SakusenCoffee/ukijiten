@@ -29,8 +29,9 @@ def source_metrics(values):
 
 
 class StatsSettings:
-    def __init__(self, directory, *, auto_connect=True, cutoff_hour=0):
+    def __init__(self, directory, *, auto_connect=True, cutoff_hour=0, private_collection=None):
         self.directory = Path(directory)
+        self.private_collection = str(private_collection) if private_collection else ''
         self.path = self.directory / 'stats-sources.json'
         paths = anki_collections()
         history = mokuro_history()
@@ -39,7 +40,7 @@ class StatsSettings:
             'gsm': {'enabled': auto_connect, 'url': 'ws://127.0.0.1:55000/ws/texthooker'},
             'gsm_history': {'enabled': False, 'path': ''},
             'mokuro_browser': {'enabled': auto_connect and history.is_file(), 'path': str(history)},
-            'anki': {'enabled': False, 'backend': 'connect',
+            'anki': {'enabled': False, 'backend': 'private' if self.private_collection else 'connect',
                      'url': 'http://127.0.0.1:8765', 'key': '', 'decks': [], 'paths': paths},
             'mokuro': {'enabled': False, 'paths': [],
                 'webdav': {'enabled': False, 'webdav_server_url': '', 'webdav_username': '',
@@ -98,9 +99,18 @@ class StatsSettings:
             self.save(self.values)
         elif old_webdav:
             self.save(self.values)
+        self._bind_private_collection(self.values['anki'])
+
+    def _bind_private_collection(self, config):
+        # Derived from the active learner. Neither a saved path nor a form
+        # submission should be able to point this option at another profile.
+        config.pop('private_path', None)
+        if config.get('backend') == 'private':
+            config['private_path'] = self.private_collection
 
     def public(self):
         values = copy.deepcopy(self.values)
+        values['anki'].pop('private_path', None)
         values['anki']['key_saved'] = bool(values['anki'].pop('key', ''))
         values['renshuu']['key_saved']=bool(values['renshuu'].pop('key',''))
         for field in ('webdav_password', 'webdav_token'):
@@ -137,6 +147,7 @@ class StatsSettings:
     def anki_connection(self, draft):
         saved = self.values['anki']
         conf = dict(saved, **draft)
+        self._bind_private_collection(conf)
         conf['url'] = validate_url(str(conf['url']), ('http', 'https'), 'AnkiConnect')
         if _origin(conf['url']) != _origin(saved['url']):
             conf['key'] = draft.get('key', '')
@@ -168,7 +179,7 @@ class StatsSettings:
         values['gsm']['url'] = validate_url(str(values['gsm']['url']), ('ws','wss'), 'GSM')
         anki_draft = self.anki_connection(incoming.get('anki', {}))
         values['anki'].update(url=anki_draft['url'], key=anki_draft['key'])
-        if values['anki']['backend'] not in ('connect', 'collection'):
+        if values['anki']['backend'] not in ('connect', 'collection', 'private'):
             raise ValueError('Choose an Anki connection type.')
         for source in ('anki','renshuu'):
             if not isinstance(values[source]['key'],str):raise ValueError('Invalid API key.')
@@ -180,6 +191,7 @@ class StatsSettings:
                 raise ValueError('Invalid deck or file list.')
             values[source][field] = list(dict.fromkeys(item.strip() for item in items if item.strip()))
         anki = values['anki']
+        anki.pop('private_path', None)
         if anki['enabled'] and not anki['decks']:
             raise ValueError('Select at least one Anki deck.')
         if anki['enabled'] and anki['backend'] == 'collection' and not anki['paths']:
@@ -200,4 +212,5 @@ class StatsSettings:
             json.dump(values, stream, ensure_ascii=False, indent=2)
         os.chmod(temporary, 0o600)
         temporary.replace(self.path)
+        self._bind_private_collection(anki)
         self.values = values

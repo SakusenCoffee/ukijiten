@@ -100,11 +100,20 @@ def anki_request(config, action, **params):
     return data.get('result')
 
 
+def collection_paths(config):
+    if config.get('backend') == 'private':
+        path = config.get('private_path')
+        return [path] if path else []
+    return config.get('paths', [])
+
+
 def available_decks(config):
     if config['backend'] == 'connect':
         return sorted(anki_request(config, 'deckNames'))
     names = set()
-    for source in config['paths']:
+    for source in collection_paths(config):
+        if config['backend'] == 'private' and not Path(source).is_file():
+            raise ValueError('Open Anki in Ukijiten to sync or import your decks first.')
         with closing(sqlite3.connect(Path(source).expanduser().resolve().as_uri() + '?mode=ro', uri=True)) as db:
             names.update(name.replace('\x1f', '::') for (name,) in db.execute('SELECT name FROM decks'))
     return sorted(names)
@@ -143,7 +152,7 @@ def refresh_anki(store, config):
         raise ValueError('Select at least one Anki deck in Profile settings.')
     if config['backend'] == 'connect':
         return import_connect_reviews(store, config)
-    paths = [Path(path).expanduser() for path in config['paths']]
+    paths = [Path(path).expanduser() for path in collection_paths(config)]
     # An empty, readable selected history is a valid replacement too.
     if paths and any(path.is_file() for path in paths):
         all_rows = [collection_reviews(path, config['decks']) for path in paths if path.is_file()]

@@ -17,7 +17,9 @@ python -m pip install -r requirements.txt
 python ukijiten.py
 ```
 
-For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository. To add Ukijiten to your desktop's app menu and associate its icon with the open window, run `.venv/bin/python tools/install_launcher.py` once. If the window is hard to see over a light desktop, open **Settings → Main pane** and adjust its background and opacity.
+For subsequent launches, run `.venv/bin/python ukijiten.py` from the repository. When upgrading, run `.venv/bin/python -m pip install -r requirements.txt` again. The dependencies include the [official Anki desktop application](https://pypi.org/project/aqt/26.11/) for the reviewer. You can use it without a separate Anki installation or AnkiConnect.
+
+To add Ukijiten to your desktop's app menu and associate its icon with the open window, run `.venv/bin/python tools/install_launcher.py` once. If the window is hard to see over a light desktop, open **Settings → Main pane** and adjust its background and opacity.
 
 ### Add dictionaries
 
@@ -106,7 +108,7 @@ The speaker and plus buttons appear beside words in dictionary results and looku
 
 - **Speaker** plays the first available recording. Right-click it to choose a speaker or source. Star a recording to use it for playback and the next note for that word.
 - **Dictionaries → Audio & Anki** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
-- **+** adds the note immediately through AnkiConnect. After a successful add, the button opens the note in **Anki Browse**.
+- **+** adds the note immediately to the current learner's Anki collection in Ukijiten. Click the resulting book icon to open the note in **Browse**. **Add to** in **Dictionaries → Audio & Anki** also offers AnkiConnect as an optional destination.
 
 Ukijiten reads the active overlay's Yomitan term card format when available. Dictionary-specific Anki fields can use installed dictionaries even when they are disabled for search. Use **Load settings file…** to import the active profile from a Yomitan settings export. With the [compatible OCR helper](docs/ocr.md#overlay-selection), this also loads the Anki term formats and sentence rules into the overlay. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
 
@@ -116,21 +118,26 @@ See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add
 
 Select the **Anki** stars in the navbar. To review beside a dictionary, split the page or choose **Anki** from the view menu at the top right of a split pane.
 
-**AnkiWeb** works with Anki Desktop closed. Choose **Log in to AnkiWeb**, or **AnkiWeb** above the deck list. Sign in on the [official site](https://ankiweb.net/decks) and review your synced decks there. The site runs in a private browser inside the pane and uses its own appearance. Ukijiten keeps the session in memory. You can also use the external link button to open AnkiWeb in your usual browser.
+Each Ukijiten learner has a separate Anki profile. Ukijiten starts its own instance of the official Anki application on demand. A local add-on connects the review pane to that instance. Your usual Anki window and its collection remain independent.
 
-**Anki Desktop with AnkiConnect** enables the themed reviewer, card search and adding notes from the dictionary. Each row shows the deck's **New**, **Learn** and **Due** counts. Select a deck and choose **Study now**, double-click a row or use the arrow keys and **Enter**. Start typing with the list focused to jump to a deck.
+1. If you have unsynced reviews on another device, sync that device first.
+2. Select **Log in to AnkiWeb** and enter your account details in Anki's sign-in dialog. Anki handles authentication and remembers the account in this profile. A previous browser login does not carry over.
+3. To bring existing decks into an empty profile, choose **Download from AnkiWeb** if prompted. A **full upload replaces the collection on AnkiWeb**. A full download replaces the local collection. If both copies have changes you need, cancel and check [Anki's sync guide](https://docs.ankiweb.net/manual/syncing) before proceeding.
+4. Wait for the deck list. Media may continue downloading while you study. Each row shows **New**, **Learn** and **Due** counts. Select **Study now**, double-click a row or use the arrow keys and **Enter**. Start typing with the list focused to jump to a deck.
+5. Choose **Sync** before and after studying, or **Sync now** after finishing a deck. Wait for **Synced** and for any media transfer to finish. Sync your phone with the same account to pick up reviews and new notes.
+
+You can also use **Import deck…** to open an `.apkg` package. Once your cards are local, you can review offline. Signing out keeps the collection on this device. Use a different Ukijiten profile for a different collection.
 
 ![Anki deck list and review counts](docs/screenshots/anki-decks.png)
 
-Anki Desktop chooses the next card, calculates intervals and records each rating in the active collection. This uses [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) when enabled in Anki.
+Anki chooses the next card, calculates intervals and records each rating. The scheduler uses [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) when enabled in the collection.
 
-- **Resume** continues the review already open in Anki. With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
+- With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
-- **Sync** uses the sync account and server configured in Anki Desktop. After the deck is finished, **Sync now** does the same thing. Wait for **Synced**, then [sync your phone](https://docs.ankiweb.net/syncing.html) with the same account. If an older AnkiConnect version reports **Sync requested**, check desktop Anki for completion. Make any full upload or download choice in Anki.
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 
-The reviewer uses the AnkiConnect connection in **Profile settings → Anki** when enabled and otherwise uses the dictionary's connection. Changing a Ukijiten learner does not switch the open Anki profile. Cards use Anki's rendered HTML, template interactions and collection media. Ukijiten applies the dictionary background and entry colors. The local card view has no access to the dictionary's commands, arbitrary local files, AnkiWeb session or external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
+Cards use Anki's rendered HTML, styles, template interactions and collection media. Ukijiten applies the dictionary background and entry colors. The card view is isolated from dictionary commands, the AnkiWeb login and external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
 
 ## Profile
 
@@ -143,7 +150,7 @@ Choose **Edit** to move, resize or remove widgets. **Restore layout** returns to
 Open **Profile settings → Add source** to import a file or connect a service. **Day starts at** sets the local hour when a new study day begins. Settings save automatically. Uploaded history keeps its original dates.
 
 - Reading sources include OCR, a Texthooker WebSocket, GSM databases, Mokuro, Mokuro Browser, Ttsu Reader and local files. For Mokuro WebDAV, **Test connection** checks access without saving the login or importing records.
-- Connect Anki through AnkiConnect or a local collection. JPDB and Renshuu provide study activity. Reading speed excludes review time.
+- For review statistics, add **Anki**, choose **Ukijiten (this profile)**, then **Load decks** and select the decks to count. AnkiConnect and other local collection files are optional sources. JPDB and Renshuu provide study activity. Reading speed excludes review time.
 - Select **MyAnimeList** or **AniList** and enter a public username or profile URL to add anime watch time to **Total time**. Each refresh replaces that profile's previous total. Watch time stays separate from reading, reviews and streaks. If both accounts track the same shows, turn off **Include watch time in total** on one card.
 
 For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON with `anime_statistics.num_days_watched` or AniList JSON with `statistics.anime.minutesWatched`. List exports with episode counts alone lack runtimes. A MyAnimeList XML or XML.GZ export can fill in the username for a profile lookup. Click **Import** to request the watch time.
@@ -175,6 +182,7 @@ Ukijiten uses the desktop's `XDG_DATA_HOME` and `XDG_CONFIG_HOME` when set. The 
 | Location | Contents |
 | --- | --- |
 | `~/.local/share/yomitan-goldendict/` | Dictionary index, downloads and archives imported from Yomitan collections |
+| `~/.local/share/ukijiten/anki-profiles/<learner>/anki/` | Private Anki profile, account session, collection, media and backups |
 | `~/.config/yomitan-floating/` | Settings, presets, custom icons, audio indexes, reading statistics and search history |
 | `ocr-runtime/python/` | Optional OCR environment in the application directory |
 
@@ -186,9 +194,10 @@ Quit Ukijiten before copying its data directories for backup. Keep configuration
 . .venv/bin/activate
 export QT_QPA_PLATFORM=offscreen
 python -m unittest discover -s tests -p 'test_*.py'
+python tests/smoke_anki_sync.py
 python tests/smoke_floating.py
 python tests/smoke_disclosures.py
 python tests/smoke_design_preview.py
 ```
 
-The [performance review](docs/performance-review.md) covers renderer memory, lookup timings and the commands to repeat the measurements. The [OCR guide](docs/ocr.md) includes a separate native capture test.
+The sync test runs two temporary Anki profiles against Anki's local sync server on loopback. It uses disposable credentials and test decks. The [performance review](docs/performance-review.md) covers renderer memory, lookup timings and the commands to repeat the measurements. The [OCR guide](docs/ocr.md) includes a separate native capture test.

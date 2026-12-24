@@ -8,7 +8,7 @@ def json_fingerprint(config):
     return json.dumps(config, sort_keys=True)
 from PySide6.QtCore import QObject, QTimer
 from reading_stats import ReadingStats
-from anki_stats import import_review_time
+from anki_stats import collection_paths, import_review_time
 from anki_change_monitor import AnkiRefresh
 import copy
 
@@ -37,7 +37,7 @@ class AnkiStatsFeed(QObject):
             self.status = 'Anki disabled'
             return
         fingerprint=[]
-        for source in self.paths:
+        for source in (collection_paths(config) if config else self.paths):
             for suffix in ('','-wal'):
                 path=Path(str(source)+suffix).expanduser()
                 try:

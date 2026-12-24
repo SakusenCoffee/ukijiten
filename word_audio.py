@@ -1,4 +1,4 @@
-"""On-demand dictionary audio and AnkiConnect notes. No OCR or UI dependencies."""
+"""On-demand dictionary audio and Anki notes. No OCR or UI dependencies."""
 import base64
 import hashlib
 import html
@@ -62,7 +62,7 @@ def load_preferences(directory, anki_enabled):
         'sources': [{'type': 'folder', 'name': 'Local collection', 'path': str(collection),
                      'enabled': True}] if collection else [],
         'deck': '', 'model': '', 'fields': {}, 'tags': 'ukijiten', 'follow': True,
-        'format': '', 'inherit_server': True
+        'format': '', 'inherit_server': True, 'anki_target': 'private'
     }
 
 
@@ -72,6 +72,7 @@ def validate_preferences(data):
     server = str(data.get('server') or ADDON_URL).strip()
     validate_endpoint(server)
     values = {'addon': bool(data.get('addon')), 'server': server, 'sources': [],
+              'anki_target': 'connect' if data.get('anki_target') == 'connect' else 'private',
               'follow': bool(data.get('follow', True)), 'format': str(data.get('format', '')),
               'inherit_server': bool(data.get('inherit_server', True)),
               'check_duplicates': bool(data.get('check_duplicates', True)),
@@ -295,11 +296,17 @@ def suggest_fields(fields):
     return result
 
 
-def card_choices(anki, latest_note, saved):
-    decks = anki_request(anki, 'deckNames') or []
-    models = anki_request(anki, 'modelNames') or []
+def card_choices(anki, latest_note, saved, *, private=None):
     deck, model = saved.get('deck', ''), saved.get('model', '')
-    if latest_note and not (deck and model):
+    if private:
+        choices = private.request('choices', latest_note)
+        decks, models = choices['decks'], choices['models']
+        if not (deck and model) and choices['deck']:
+            deck, model = choices['deck'], choices['model']
+    else:
+        decks = anki_request(anki, 'deckNames') or []
+        models = anki_request(anki, 'modelNames') or []
+    if not private and latest_note and not (deck and model):
         try:
             info = anki_request(anki, 'notesInfo', notes=[int(latest_note)])[0]
             if info.get('modelName') in models and info.get('cards'):
@@ -309,6 +316,8 @@ def card_choices(anki, latest_note, saved):
             pass
     if deck not in decks:
         deck = next((name for name in decks if name.lower() == 'mining'), '')
+        if private and not deck and len(decks) == 1:
+            deck = decks[0]
     if model not in models:
         model = next((name for name in models if name.lower() == 'basic'), '')
     return {'decks': decks, 'models': models, 'deck': deck, 'model': model}
@@ -474,11 +483,11 @@ def make_note(settings, entry):
             'fields': fields, 'options': options, 'tags': settings['tags'].split()}
 
 
-def add_word(anki, settings, entry, recording):
+def add_word(anki, settings, entry, recording, *, private=None):
     note = make_note(settings, entry)
-    result = anki_request(anki, 'canAddNotes', notes=[note])
-    if result != [True]:
-        # AnkiConnect owns duplicate handling. Never silently replace another card.
+    if private:
+        private.request('check_note', note)
+    elif anki_request(anki, 'canAddNotes', notes=[note]) != [True]:
         raise ValueError('Anki rejected this note. Check for a duplicate or a missing field.')
     targets = [field for field, value in settings['fields'].items() if '{audio}' in value]
     if targets:
@@ -488,7 +497,7 @@ def add_word(anki, settings, entry, recording):
             name = hashlib.sha256(data).hexdigest()[:24]
             note['audio'] = [{'filename': 'ukijiten-' + name + extension, 'fields': targets,
                               'data': base64.b64encode(data).decode('ascii')}]
-    note_id = anki_request(anki, 'addNote', note=note)
+    note_id = private.request('add_note', note) if private else anki_request(anki, 'addNote', note=note)
     if not note_id:
         raise ValueError('No note was added.')
     return {'note': str(note_id), 'audio': bool(note.get('audio'))}

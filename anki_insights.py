@@ -11,7 +11,7 @@ import re
 import shlex
 import sqlite3
 import unicodedata
-from anki_stats import anki_request
+from anki_stats import anki_request, collection_paths
 from study_day import study_date,validate_cutoff
 
 
@@ -219,7 +219,7 @@ def load_insights(config, *, today=None, options=None, cutoff_hour=0):
     if config.get('backend')=='connect':cards,reviews=read_connect(config)
     else:
         cards={};reviews={};readable=False
-        for path in config.get('paths',[]):
+        for path in collection_paths(config):
             try:incoming,history=read_collection(path,targets)
             except (sqlite3.Error,OSError,ValueError):continue
             readable=True

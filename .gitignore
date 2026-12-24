@@ -41,3 +41,7 @@ yomitan-anki-import.json
 /manga-browser/
 /navbar-icons/
 /ukijiten-preview.html
+/anki-runtime/
+*.anki2*
+*.apkg
+*.colpkg

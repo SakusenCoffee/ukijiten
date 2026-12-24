@@ -1,61 +1,20 @@
-"""Review through Anki Desktop, which owns scheduling and the collection."""
-import base64
-from dataclasses import dataclass, replace
+"""Local pipe to the dedicated official Anki instance. No AnkiConnect or HTTP."""
+from dataclasses import dataclass
 import json
-from threading import Event
-import time
-from urllib import request
-from urllib.error import HTTPError
-from urllib.parse import urlsplit, urlunsplit
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import stat
+import subprocess
+import sys
+from threading import Event, Lock, Thread
 
-from anki_stats import anki_request
-from anki_card_content import fill_markers, PLAY, TYPE
-from stats_settings import validate_url
-
-
-class _NoRedirect(request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        # The AnkiConnect bearer key belongs to one endpoint.
-        return None
+from anki_card_content import fill_markers
 
 
-def rpc(config, method, **params):
-    address = urlsplit(validate_url(config['url'], ('http', 'https'), 'AnkiConnect'))
-    url = urlunsplit(address._replace(path=address.path.rstrip('/') + '/api/v1', fragment=''))
-    headers = {'Content-Type': 'application/json'}
-    if config.get('key'):
-        headers['Authorization'] = 'Bearer ' + config['key']
-    body = {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}
-    req = request.Request(url, json.dumps(body).encode(), headers)
-    try:
-        with request.build_opener(_NoRedirect).open(req, timeout=15) as reply:
-            data = json.load(reply)
-    except HTTPError as error:
-        if error.code in (401, 403):
-            raise ValueError('Check the AnkiConnect key in Anki settings.') from None
-        if error.code in (400, 404, 405) and method == 'collection.get':
-            return None  # Original AnkiConnect only understands the action protocol.
-        raise ValueError('AnkiConnect unavailable') from None
-    except (OSError, ValueError):
-        raise ValueError('AnkiConnect unavailable') from None
-    if not isinstance(data, dict) or data.get('jsonrpc') != '2.0':
-        if method == 'collection.get':
-            return None
-        raise ValueError('Invalid AnkiConnect response.')
-    if data.get('error'):
-        if method == 'collection.get' and data['error'].get('code') == -32601:
-            return None
-        raise ValueError(error_message(data['error']))
-    if data.get('id') != 1 or 'result' not in data:
-        raise ValueError('Invalid AnkiConnect response.')
-    return data['result']
-
-
-def error_message(error):
-    message = error.get('message') if isinstance(error, dict) else str(error)
-    if isinstance(error, dict) and (error.get('data') or {}).get('type') == 'authenticationRequired':
-        return 'Sign in to sync in Anki, then reconnect.'
-    return 'AnkiConnect: ' + str(message or 'Operation failed.')
+ROOT = Path(__file__).resolve().parent
+CLOSED = 'The Anki session closed. Refresh the deck list to reconnect.'
+UNAVAILABLE = 'Unable to start the private Anki app. Install the dependencies from requirements.txt.'
 
 
 @dataclass(frozen=True)
@@ -64,330 +23,180 @@ class Card:
     deck: str
     front: str
     back: str
-    css: str
     ordinal: int
+    serial: int = 0
     ratings: tuple = ()
-    token: str = ''
-    revealed: bool = False
-    eases: tuple = ()
-    repetitions: int | None = None
+    autoplay: bool = False
+    replay_question: bool = True
+    front_audio: tuple = ()
+    back_audio: tuple = ()
 
     @classmethod
-    def native(cls, state):
-        if not state.get('active') or state.get('side') not in ('question', 'answer'):
+    def from_anki(cls, content):
+        if not content:
             return None
-        card = state['card']
-        html = state['rendered']
-        if not state.get('stateToken') or html['cardId'] != card['id']:
-            raise ValueError('Anki changed cards. Refresh to continue.')
-        ratings = tuple((item['rating'], item['label']) for item in state['answers'])
-        return cls(card['id'], card['deck']['name'], html['questionHtml'], html['answerHtml'],
-                   html['css'], card['templateIndex'], ratings, state['stateToken'],
-                   state['side'] == 'answer')
+        card = cls(content['id'], content['deck'], content['front'], content['back'],
+                   content['ordinal'], content.get('serial', 0), tuple(content.get('ratings', ())),
+                   content['autoplay'], content['replay_question'],
+                   tuple(content['audio']['q']), tuple(content['audio']['a']))
+        return fill_markers(card, content['fields']) if content['fields'] else card
 
-    @classmethod
-    def classic(cls, data):
-        buttons = data.get('buttons', [])
-        labels = data.get('nextReviews') or []
-        names = {2: ('again', 'good'), 3: ('again', 'good', 'easy'),
-                 4: ('again', 'hard', 'good', 'easy')}.get(len(buttons), ())
-        ratings = tuple((name, labels[i] if i < len(labels) else '') for i, name in enumerate(names))
-        return cls(str(data['cardId']), data.get('deckName', ''), data['question'], data['answer'],
-                   data.get('css', ''), data.get('ord', 0), ratings, eases=tuple(buttons),
-                   repetitions=data.get('reps'))
+
+def client_command(base):
+    # Source installs use their own venv. A standalone distribution can put
+    # the official Anki application in an isolated Python alongside Ukijiten.
+    runtime = ROOT / 'anki-runtime' / 'bin' / 'python'
+    python = str(runtime) if runtime.is_file() else sys.executable
+    return [python, '-I', str(ROOT / 'anki_companion.py'), str(base)]
+
+
+def client_environment():
+    # Do not inject the dictionary's PySide/Chromium settings into Anki's PyQt.
+    stripped = {'QT_PLUGIN_PATH', 'QML2_IMPORT_PATH', 'QML_IMPORT_PATH', 'PYTHONPATH',
+                'PYTHONHOME', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'ANKIDEV'}
+    return {key: value for key, value in os.environ.items()
+            if key not in stripped and not key.startswith(('ANKI_', 'QTWEBENGINE_'))}
 
 
 class Reviewer:
-    """Serialize UI operations on a worker. Only read-only operations can be retried."""
-
-    def __init__(self, config, progress=lambda message: None):
-        self.config = config
+    def __init__(self, directory, progress=lambda _: None, media_progress=lambda _: None):
+        self.base = Path(directory).absolute() / 'anki'
         self.progress = progress
+        self.media_progress = media_progress
         self.closed = Event()
-        self.session = ''
-        self.profile = ''
-        self.decks = []
-        self.card = None
-        self.browse_ids = []
-        self.cursor = None
-        self.templates = {}
+        self.lock = Lock()
+        self.commands = Lock()
+        self.process = None
+        self.inbox = None
+        self.connected = False
         self.reviewed = 0
 
-    def classic(self, action, **params):
-        return anki_request(self.config, action, **params)
-
-    def call(self, method, **params):
-        """Wait for completion, including Anki's own full-sync choice when needed."""
-        result = rpc(self.config, method, session=self.session, **params)
-        if not isinstance(result, dict) or not result.get('operationId'):
-            return result
-        operation = result['operationId']
-        sync = method == 'collection.sync'
-        deadline = time.monotonic() + (900 if sync else 45)
-        last_state = None
-        while time.monotonic() < deadline and not self.closed.is_set():
-            status = rpc(self.config, 'operations.get', operationId=operation)
-            if status.get('method') != method or status.get('operationId') != operation:
-                raise ValueError('Unexpected AnkiConnect operation.')
-            state = status['state']
-            if state == 'succeeded':
-                return status['result']
-            if state in ('cancelled', 'failed'):
-                raise ValueError(error_message(status.get('error')))
-            if state != last_state and sync:
-                self.progress('Continue in Anki to finish syncing.' if state == 'waitingForUser' else 'Syncing…')
-            last_state = state
-            self.closed.wait(.35 if sync else .045)
-        raise ValueError('Check the result in Anki before trying again.')
-
-    def connect(self):
-        self.card = None
-        self.browse_ids.clear()
-        self.cursor = None
-        self.templates.clear()
-        self.profile = ''
-        meta = rpc(self.config, 'collection.get')
-        if meta is None:
-            self.session = ''
-            self.decks = self.classic('deckNames')
-            try:
-                self.profile = self.classic('getActiveProfile') or ''
-            except ValueError:
-                pass  # Older add-ons do not expose the profile name.
-        else:
-            self.session = meta['session']
-            records = self.call('decks.list')
-            self.decks = [deck['name'] for deck in records]
-            # The scheduler omits an unused default deck when others exist.
-            # Match by Anki's stable ID so localized names work as well.
-            default = next((d['name'] for d in records if str(d.get('id')) == '1'), None)
-            if (default and len(records) > 1 and
-                    not any(name.startswith(default + '::') for name in self.decks)):
-                try:
-                    unused = not self.call('cards.search', query='did:1', limit=1)['ids']
-                except ValueError:
-                    unused = False
-                if unused:
-                    self.decks.remove(default)
-        if not self.decks:
-            raise ValueError('Open a collection in Anki and refresh.')
-        return sorted(self.decks, key=str.casefold)
-
-    def counts(self, deck):
-        if self.session:
-            data = self.call('decks.getCounts', deck={'name': deck})
-            return data['new'], data['learning'], data['review']
-        if deck not in self.decks:
-            raise ValueError('Choose an Anki deck.')
+    def _listen(self, process, inbox):
         try:
-            stats = self.classic('getDeckStats', decks=[deck])
-            data = next(iter(stats.values()))
-            return data['new_count'], data['learn_count'], data['review_count']
-        except (StopIteration, KeyError, ValueError):
-            # The older interface does not always provide deck counts.
-            return None
+            with process.stdout as stream:
+                for line in stream:
+                    event = json.loads(line)
+                    if process is not self.process:
+                        continue
+                    if 'progress' in event:
+                        self.progress(event['progress'])
+                    elif 'media' in event:
+                        self.media_progress(event)
+                    else:
+                        inbox.put(event)
+        except (OSError, ValueError, RuntimeError):
+            pass
+        finally:
+            inbox.put(None)
+            process.stdin.close()
+            process.wait()
 
-    def _content(self, card, data):
-        if not card or not any(pattern.search(side) for pattern in (PLAY, TYPE)
-                               for side in (card.front, card.back)):
-            return card
-        if self.session:
-            note = self.call('notes.get', id=data['noteId'])
-            fields = note['fields']
-            model = note['noteType']['name']
-        else:
-            fields = {key: value.get('value', '') for key, value in data.get('fields', {}).items()}
-            model = data.get('modelName')
-        if model and model not in self.templates and (PLAY.search(card.front) or PLAY.search(card.back)):
-            if self.session:
-                types = self.call('noteTypes.get', noteType={'name': model})['templates']
-                self.templates[model] = [(t['questionHtml'], t['answerHtml']) for t in types]
-            else:
-                types = self.classic('modelTemplates', modelName=model)
-                self.templates[model] = [(t['Front'], t['Back']) for t in types.values()]
-        variants = self.templates.get(model) or [()]
-        return fill_markers(card, fields, variants[min(card.ordinal, len(variants)-1)])
-
-    def current(self, *, content=True):
-        if self.session:
-            state = self.call('reviewer.get')
-            card = Card.native(state)
-            return self._content(card, state.get('card')) if content else card
-        try:
-            data = self.classic('guiCurrentCard')
-        except ValueError as error:
-            if any(text in str(error).lower() for text in ('review is not currently active',
-                                                          'reviewer is not available', 'not reviewing')):
-                return None
-            raise
-        if not data:
-            return None
-        # guiCurrentCard often omits both the repetition count and the template
-        # ordinal. A single-card read lets us distinguish consecutive reviews
-        # of the same learning card, and render the correct cloze or reverse.
-        if 'reps' not in data:
-            info = self.classic('cardsInfo', cards=[data['cardId']])
-            if not info or not info[0] or str(info[0].get('cardId')) != str(data['cardId']):
-                raise ValueError('The card in Anki changed. Refresh to continue.')
-            data = {**info[0], **data}
-        card = Card.classic(data)
-        return self._content(card, data) if content else card
-
-    def _wait_for_card(self, previous=None):
-        self.card = None
-        # The GUI can still be moving to the next card after the scheduler committed.
-        # Operation-aware servers confirm completion after the scheduler has
-        # advanced. Legacy add-ons can acknowledge the request before that.
-        attempts = 3 if self.session else 12
-        for attempt in range(attempts):
+    def _start(self):
+        self.base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.base.is_symlink() or any((self.base / child).is_symlink() for child in (
+                'prefs21.db', 'Ukijiten', 'Ukijiten/collection.anki2', 'Ukijiten/collection.media')):
+            raise ValueError('The Anki profile must have its own directory.')
+        with self.lock:
             if self.closed.is_set():
-                return None
-            current = self.current()
-            if current and (not previous or current.id != previous.id or
-                            (self.session and not current.revealed) or
-                            (previous.repetitions is not None and current.repetitions == previous.repetitions + 1)):
-                self.card = current
-                return current
-            if attempt + 1 < attempts:
-                self.closed.wait(.075)
-        if current:
-            raise ValueError('Anki is still showing the previous card. Refresh to continue.')
-        return None
+                raise ValueError(CLOSED)
+            inbox = self.inbox = Queue()
+            try:
+                process = self.process = subprocess.Popen(
+                    client_command(self.base), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, env=client_environment(), cwd=self.base,
+                    bufsize=-1, start_new_session=True)
+            except OSError as exc:
+                raise ValueError(UNAVAILABLE) from exc
+            Thread(target=self._listen, args=(process, inbox), daemon=True, name='anki-pipe').start()
+        try:
+            message = inbox.get(timeout=45)
+        except Empty:
+            self.stop()
+            raise ValueError('Anki took too long to open. Refresh to try again.') from None
+        if not message or not message.get('ready'):
+            self.stop()
+            raise ValueError((message or {}).get('error') or UNAVAILABLE)
+
+    def request(self, method, *args):
+        # Serialize reviewer and dictionary requests over the same pipe.
+        # A dictionary click must not silently wait for a login or full sync.
+        mining = method in ('choices', 'fields', 'check_note', 'add_note')
+        if not self.commands.acquire(timeout=2 if mining else -1):
+            raise ValueError('Anki is busy. Try again when the current operation finishes.')
+        try:
+            return self._exchange(method, args, start=method == 'home' or mining)
+        finally:
+            self.commands.release()
+
+    def _exchange(self, method, args, start):
+        # Never reconnect to replay a rating. A new review session must
+        # fetch the deck list and present the card again.
+        if start and (not self.process or self.process.poll() is not None):
+            self._start()
+        with self.lock:
+            process, inbox = self.process, self.inbox
+            if not process or self.closed.is_set():
+                raise ValueError(CLOSED)
+            try:
+                line = json.dumps({'method': method, 'args': args}, ensure_ascii=False).encode()
+                process.stdin.write(line + b'\n')
+                process.stdin.flush()
+            except (ValueError, OSError):
+                raise ValueError(CLOSED) from None
+        message = inbox.get()
+        if message is None:
+            self.stop()
+            raise ValueError(CLOSED)
+        self.connected = message['connected']
+        if message.get('error'):
+            raise ValueError(message['error'])
+        return message['result']
+
+    def stop_if_idle(self):
+        if not self.commands.acquire(blocking=False):
+            return False
+        try:
+            self.stop()
+            return True
+        finally:
+            self.commands.release()
+
+    def stop(self):
+        with self.lock:
+            process = self.process
+            self.process = None
+            if self.inbox is not None:
+                self.inbox.put(None)
+            if process:
+                try:
+                    process.stdin.close()
+                except OSError:
+                    pass
+
+    def close(self):
+        self.closed.set()
+        self.stop()
 
     def start(self, deck):
-        if deck not in self.decks:
-            raise ValueError('Choose an Anki deck.')
         self.reviewed = 0
-        self.browse_ids.clear()
-        self.card = None
-        # Enter the requested queue explicitly. The caller offers a separate Resume
-        # action so a user can also continue the precise queue open on the desktop.
-        if self.session:
-            self.call('application.navigate', view='review', deck={'name': deck})
-        elif not self.classic('guiDeckReview', name=deck):
-            raise ValueError('Unable to open this deck in Anki.')
-        return self._wait_for_card()
+        return Card.from_anki(self.request('start', deck))
 
-    def resume(self):
-        self.reviewed = 0
-        self.browse_ids.clear()
-        self.card = self.current()
-        return self.card
-
-    def _check_classic(self, card):
-        if self.profile and self.classic('getActiveProfile') != self.profile:
-            raise ValueError('The Anki profile changed. Refresh to continue.')
-        current = self.current(content=False)
-        if (not current or current.id != card.id or current.eases != card.eases
-                or current.repetitions != card.repetitions):
-            raise ValueError('The card in Anki changed. Refresh to continue.')
-
-    def reveal(self):
-        card = self.card
-        if not card or card.revealed:
-            raise ValueError('Show a question first.')
-        self.card = None
-        if self.session:
-            self.call('reviewer.showAnswer', stateToken=card.token)
-            shown = self.current()
-            if not shown or not shown.revealed or shown.id != card.id:
-                raise ValueError('The card in Anki changed. Refresh to continue.')
-            self.card = shown
-        else:
-            self._check_classic(card)
-            if not self.classic('guiShowAnswer'):
-                raise ValueError('Unable to reveal the answer in Anki.')
-            self.card = replace(card, revealed=True)
-        return self.card
-
-    def rate(self, rating):
-        card = self.card
-        if not card or not card.revealed or rating not in dict(card.ratings):
-            raise ValueError('Show the answer and choose one of the available ratings.')
-        # Never retry an answer after a transport failure, even if the result is unknown.
-        self.card = None
-        if self.session:
-            result = self.call('reviewer.answer', stateToken=card.token, rating=rating)
-            if result.get('cardId') != card.id:
-                raise ValueError('Check the review in Anki before continuing.')
-        else:
-            self._check_classic(card)
-            ease = card.eases[list(dict(card.ratings)).index(rating)]
-            if not self.classic('guiAnswerCard', ease=ease):
-                raise ValueError('Anki did not accept that rating. Refresh to continue.')
+    def rate(self, serial, index):
+        result = self.request('rate', serial, index)
         self.reviewed += 1
-        return self._wait_for_card(card)
-
-    def replay(self):
-        if not self.card:
-            return
-        if self.session:
-            self.call('reviewer.playAudio', stateToken=self.card.token)
-        else:
-            self._check_classic(self.card)
-            self.classic('guiPlayAudio')
-
-    def sync(self):
-        self.card = None
-        self.browse_ids.clear()
-        if self.session:
-            result = self.call('collection.sync', includeMedia=True)
-            if not result.get('collectionComplete'):
-                raise ValueError('Check the sync status in Anki.')
-            return 'Synced'
-        if self.profile and self.classic('getActiveProfile') != self.profile:
-            raise ValueError('The Anki profile changed. Refresh to continue.')
-        if self.classic('sync') is False:
-            raise ValueError('Anki did not start syncing.')
-        # Legacy AnkiConnect acknowledges submission, not necessarily completion.
-        return 'Sync requested. Check Anki for completion.'
-
-    def search(self, deck, query):
-        self.card = None
-        if deck not in self.decks:
-            raise ValueError('Choose an Anki deck.')
-        name = deck.replace('\\', '\\\\').replace('"', '\\"')
-        query = query.strip()
-        self.query = f'deck:"{name}"' + (f' ({query})' if query else '')
-        if self.session:
-            self.browse_ids.clear()
-            self.cursor = None
-            self._more()
-        else:
-            self.browse_ids = self.classic('findCards', query=self.query)
-        return len(self.browse_ids)
-
-    def _more(self):
-        params = {'cursor': self.cursor} if self.cursor else {}
-        page = self.call('cards.search', query=self.query, limit=256, **params)
-        self.browse_ids.extend(page['ids'])
-        self.cursor = page['nextCursor']
-
-    def browse(self, index):
-        if index == len(self.browse_ids) and self.cursor:
-            self._more()
-        if not 0 <= index < len(self.browse_ids):
-            raise ValueError('Select a card.')
-        if self.session:
-            cid = self.browse_ids[index]
-            data = self.call('cards.get', id=cid)
-            html = self.call('cards.render', id=cid)
-            card = Card(cid, data['deck']['name'], html['questionHtml'], html['answerHtml'],
-                        html['css'], data['templateIndex'])
-            return self._content(card, data)
-        info = self.classic('cardsInfo', cards=[self.browse_ids[index]])
-        if not info or not info[0]:
-            raise ValueError('This card is unavailable. Refresh to continue.')
-        return self._content(Card.classic(info[0]), info[0])
+        return Card.from_anki(result)
 
     def media(self, filename):
         if (not filename or filename in ('.', '..') or len(filename) > 255
                 or any(char in filename for char in ('/', '\\', '\0', ':'))):
             raise ValueError('Invalid media filename.')
-        if self.session:
-            value = self.call('media.get', filename=filename)['data']
-        else:
-            value = self.classic('retrieveMediaFile', filename=filename)
-        if not isinstance(value, str) or len(value) > 32 * 1024 * 1024:
-            raise ValueError('Media unavailable or too large.')
-        return base64.b64decode(value, validate=True)
+        folder = self.base / 'Ukijiten' / 'collection.media'
+        if folder.is_symlink():
+            raise ValueError('Invalid media directory.')
+        # A card cannot follow a link out of its collection, or block on a FIFO.
+        fd = os.open(folder / filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            meta = os.fstat(stream.fileno())
+            if not stat.S_ISREG(meta.st_mode) or meta.st_size > 32 * 1024 * 1024:
+                raise ValueError('Media unavailable or too large.')
+            return stream.read(meta.st_size)

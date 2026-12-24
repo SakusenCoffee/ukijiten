@@ -71,25 +71,8 @@ function compareTypedAnswer(key) {
 """
 
 
-def field_audio(fields, template):
-    sounds = []
-    for marker in re.findall(r'{{([^{}]+)}}', template):
-        field = marker.strip().rsplit(':', 1)[-1]
-        if field in fields:
-            sounds.extend(SOUND.findall(fields[field]))
-    return sounds
-
-
-def fill_markers(card, fields, templates=()):
-    """Keep AV indices on their original side, including FrontSide on the back."""
-    tracks = {side: field_audio(fields, template) for side, template in zip('qa', templates)}
-    all_files = [name for value in fields.values() for name in SOUND.findall(value)]
-
-    def play(match):
-        side, index = match.groups()
-        files = tracks.get(side) or (all_files if len(all_files) == 1 else [])
-        return '[sound:' + files[int(index)] + ']' if int(index) < len(files) else ''
-
+def fill_markers(card, fields):
+    """Turn a typed field into an input and its matching correction."""
     key = 'ukiAnswer' + str(int(card.id))
 
     def typed(match, question):
@@ -111,5 +94,5 @@ def fill_markers(card, fields, templates=()):
                 f'<script>compareTypedAnswer("{key}")</script>')
 
     return replace(card,
-                   front=TYPE.sub(lambda m: typed(m, True), PLAY.sub(play, card.front)),
-                   back=TYPE.sub(lambda m: typed(m, False), PLAY.sub(play, card.back)))
+                   front=TYPE.sub(lambda m: typed(m, True), card.front),
+                   back=TYPE.sub(lambda m: typed(m, False), card.back))

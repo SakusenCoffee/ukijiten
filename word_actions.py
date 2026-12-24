@@ -39,6 +39,23 @@ class WordActions(QObject):
                 raise ValueError()
         except ValueError:
             return
+        if action == 'browse':
+            try:
+                note = int(payload.get('note'))
+                if not 0 < note < 2**53:
+                    raise ValueError()
+                self.owner.browse_anki_note(note)
+                result = {}
+            except (TypeError, ValueError) as exc:
+                result = {'error': str(exc) or 'Invalid note.'}
+            self.owner.bridge.word_reply.emit(token, json.dumps(result))
+            return
+        reviewer = None
+        if action in ('choices', 'fields', 'add'):
+            pane = self.owner.anki_pane()
+            reviewer = pane.reviewer
+            if not pane.token:
+                pane.idle.start()
         recent = None
         if action in ('choices', 'add'):
             row = self.owner.stats_store.db.execute(
@@ -53,7 +70,8 @@ class WordActions(QObject):
             else:
                 payload.pop('context', None)
         config = dict(self.owner.dictionary_sources.values['anki'])
-        future = self.pool.submit(self.execute, action, payload, config, recent, self.owner.detail_database_path)
+        future = self.pool.submit(self.execute, action, payload, config, recent,
+                                  self.owner.detail_database_path, reviewer)
         def done(task):
             if not self.closed and not task.cancelled():
                 try:
@@ -62,21 +80,26 @@ class WordActions(QObject):
                     pass  # Window closed while the request was finishing.
         future.add_done_callback(done)
 
-    def execute(self, action, payload, config, recent, database):
+    def execute(self, action, payload, config, recent, database, reviewer=None):
         if action == 'index':
             return {'message': audio.index_directory(self.cache, payload['path'])}
         profile = with_pending_import(self.directory, overlay_profile())
         values, formats, anki = audio.resolved_settings(self.directory, config, profile)
         if action == 'settings':
             return {'values': values, 'formats': formats}
+        private = reviewer if values['anki_target'] == 'private' else None
+        if action in ('choices', 'fields', 'add') and values['anki_target'] == 'private' and not private:
+            raise ValueError('The Ukijiten collection is unavailable.')
+
+        def model_fields(model):
+            if private:
+                return private.request('fields', model)
+            return audio.anki_request(anki, 'modelFieldNames', modelName=model)
+
         if action == 'choices':
-            return audio.card_choices(anki, recent, values)
+            return audio.card_choices(anki, recent, values, private=private)
         if action == 'fields':
-            names = audio.anki_request(anki, 'modelFieldNames', modelName=payload['model'])
-            return {'fields': audio.suggest_fields(names)}
-        if action == 'browse':
-            audio.anki_request(anki, 'guiBrowse', query='nid:' + str(int(payload['note'])))
-            return {}
+            return {'fields': audio.suggest_fields(model_fields(payload['model']))}
         term = payload['term'].strip()
         reading = payload.get('reading', '').strip()
         if not term:
@@ -126,13 +149,15 @@ class WordActions(QObject):
             return {'src': 'data:audio/' + mime + ';base64,' + base64.b64encode(raw).decode('ascii')}
         if action == 'add':
             if not (values['deck'] and values['model'] and values['fields']):
-                choices = audio.card_choices(anki, recent, values)
+                choices = audio.card_choices(anki, recent, values, private=private)
                 if not (choices['deck'] and choices['model']):
                     raise ValueError('Choose a deck and note type in Dictionaries → Audio & Anki.')
-                fields = audio.anki_request(anki, 'modelFieldNames', modelName=choices['model'])
+                fields = model_fields(choices['model'])
                 values.update(model=choices['model'], deck=choices['deck'], fields=audio.suggest_fields(fields))
             payload.update(audio.note_metadata(database, term, reading, values['fields']))
-            result = audio.add_word(anki, values, payload, recording)
+            result = audio.add_word(anki, values, payload, recording, private=private)
+            if private:
+                result['reviewer'] = private
             if payload.get('context'):
                 result['mined'] = {'context': payload['context'], 'term': term, 'reading': reading,
                                    'noteId': int(result['note'])}
@@ -145,6 +170,12 @@ class WordActions(QObject):
             return
         try:
             result = task.result()
+            reviewer = result.pop('reviewer', None)
+            if reviewer:
+                pane = self.owner.anki_reviewer
+                if not pane or pane.reviewer is not reviewer:
+                    raise ValueError('The learner changed. Check the previous collection.')
+                pane.note_added()
             if result.get('mined'):
                 self.owner.screen_ocr.record_mined_word(result.pop('mined'))
         except ValueError as exc:

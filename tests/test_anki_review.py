@@ -1,231 +1,250 @@
-"""Review and sync contract checks. No live Anki connection is used."""
-import base64
-from dataclasses import replace
-from io import BytesIO
-import json
+"""Use Anki's actual scheduler and private test files. Never open desktop data."""
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
+
+from anki.collection import Collection
+from anki.import_export_pb2 import ExportAnkiPackageOptions, ExportLimit
 
 from anki_card_content import fill_markers
-from anki_review import Card, Reviewer, rpc
+from anki_review import Card, Reviewer, client_command, client_environment
+from anki_session import ReviewSession
 
 
-def state(cid='11', side='question'):
-    return {'active': True, 'side': side, 'stateToken': f'{cid}-{side}',
-            'card': {'id': cid, 'deck': {'name': 'JP'}, 'templateIndex': 0, 'noteId': '10'},
-            'rendered': {'cardId': cid, 'questionHtml': '火', 'answerHtml': 'fire',
-                         'css': '.card {color: red}'},
-            'answers': [{'rating': rating, 'label': label}
-                        for rating, label in [('again', '1m'), ('hard', '6m'), ('good', '10m'), ('easy', '8d')]]}
-
-
-def operation(method, status, **values):
-    return {'method': method, 'operationId': 'operation-1', 'state': status, **values}
-
-
-class ReviewTests(unittest.TestCase):
+class CollectionTests(unittest.TestCase):
     def setUp(self):
-        self.progress = []
-        self.review = Reviewer({'url': 'http://127.0.0.1:8765'}, self.progress.append)
-        self.review.session = 'desktop'
-        self.review.decks = ['JP']
-        self.review.closed.wait = Mock()
-        self.remote = self.enterContext(patch('anki_review.rpc'))
-        self.legacy = self.enterContext(patch('anki_review.anki_request'))
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.path = self.root / 'collection.anki2'
+        self.col = Collection(str(self.path))
+        self.addCleanup(self.col.close)
+        self.session = ReviewSession(self.col)
 
-    def test_native_scheduling_uses_offered_intervals_and_the_current_answer_token(self):
-        self.remote.side_effect = [
-            {'changed': True}, state(), {'changed': True}, state(side='answer'),
-            operation('reviewer.answer', 'queued'),
-            operation('reviewer.answer', 'succeeded', result={'cardId': '11', 'reviewId': '31'}),
-            state('12')]
-        front = self.review.start('JP')
-        self.assertEqual(front.front, '火')
-        self.assertEqual(front.ratings[-1], ('easy', '8d'))
-        self.assertIn('red', front.css)
+    def add(self, front='浮く', back='float', deck='JP', model='Basic'):
+        note = self.col.new_note(self.col.models.by_name(model))
+        note.fields[0] = front
+        note.fields[1] = back
+        self.col.add_note(note, self.col.decks.id(deck))
+        return note.cards()[0]
+
+    def test_real_fsrs_states_and_exactly_one_review(self):
+        self.col.set_config('fsrs', True)
+        card = self.add()
+        active = self.session.start('JP')
+        self.assertEqual(str(card.id), active['id'])
+        self.assertEqual([r for r, t in active['ratings']], ['again', 'hard', 'good', 'easy'])
+        self.assertTrue(all(t for r, t in active['ratings']))
+        serial = active['serial']
         with self.assertRaises(ValueError):
-            self.review.rate('easy')
-        answer = self.review.reveal()
-        self.assertTrue(answer.revealed)
-        with self.assertRaises(ValueError):
-            self.review.rate('unavailable')
-        self.assertEqual(self.review.rate('easy').id, '12')
-        with self.assertRaises(ValueError):
-            self.review.rate('easy')
-        self.assertEqual(self.review.reviewed, 1)
-        ratings = [c for c in self.remote.call_args_list if c.args[1] == 'reviewer.answer']
-        self.assertEqual(len(ratings), 1)
-        self.assertEqual(ratings[0].kwargs, {'rating': 'easy', 'stateToken': '11-answer', 'session': 'desktop'})
-        self.legacy.assert_not_called()
-
-    def test_ambiguous_submission_is_never_automatically_retried(self):
-        self.review.card = Card.native(state(side='answer'))
-        self.remote.side_effect = ValueError('disconnected')
-        with self.assertRaisesRegex(ValueError, 'disconnected'):
-            self.review.rate('again')
-        with self.assertRaises(ValueError):
-            self.review.rate('again')
-        self.remote.assert_called_once()
-        self.assertEqual(self.review.reviewed, 0)
-
-    def test_switching_cards_in_anki_during_reveal_does_not_enable_a_rating(self):
-        self.review.card = Card.native(state())
-        self.remote.side_effect = [{'changed': True}, state('12', 'answer')]
-        with self.assertRaisesRegex(ValueError, 'changed'):
-            self.review.reveal()
-        self.assertIsNone(self.review.card)
-
-    def test_sync_waits_for_a_confirmed_collection_and_never_chooses_full_upload(self):
-        method = 'collection.sync'
-        self.remote.side_effect = [operation(method, 'queued'), operation(method, 'waitingForUser'),
-                                   operation(method, 'running'),
-                                   operation(method, 'succeeded', result={'collectionComplete': True})]
-        self.assertEqual(self.review.sync(), 'Synced')
-        self.assertIn('Continue in Anki', self.progress[0])
-        self.assertEqual([c.args[1] for c in self.remote.call_args_list],
-                         ['collection.sync', 'operations.get', 'operations.get', 'operations.get'])
-        self.assertTrue(self.remote.call_args_list[0].kwargs['includeMedia'])
-
-    def test_sync_failure_and_cancellation_are_reported(self):
-        method = 'collection.sync'
-        for result in (operation(method, 'failed', error={'message': 'Unable to sync'}),
-                       operation(method, 'cancelled', error={'message': 'Cancelled'}),
-                       operation(method, 'succeeded', result={'collectionComplete': False})):
-            self.remote.side_effect = [operation(method, 'queued'), result]
+            self.session.rate(serial, 2)
+        self.session.reveal(serial)
+        for invalid in (-1, 4, True, '3'):
             with self.assertRaises(ValueError):
-                self.review.sync()
-
-    def test_browsing_fetches_only_one_page_and_rendered_card_at_a_time(self):
-        self.remote.side_effect = [{'ids': ['11'], 'nextCursor': 'more'}, state()['card'], state()['rendered'],
-                                   {'ids': ['12'], 'nextCursor': None}, state('12')['card'], state('12')['rendered']]
-        self.assertEqual(self.review.search('JP', 'fire or ash'), 1)
-        self.assertEqual(self.review.browse(0).back, 'fire')
-        self.assertEqual(self.review.browse(1).id, '12')
-        self.assertEqual(self.remote.call_args_list[0].kwargs['query'], 'deck:"JP" (fire or ash)')
-        self.assertEqual(self.remote.call_args_list[3].kwargs['cursor'], 'more')
-        self.assertIsNone(self.review.card)
-        self.assertFalse(self.review.cursor)
-        self.assertFalse(any('reviewer' in c.args[1] for c in self.remote.call_args_list))
-
-    def test_classic_uses_the_actual_offered_button_numbers_and_checks_card(self):
-        self.review.session = ''
-        old = {'cardId': 10, 'ord': 1, 'reps': 0, 'question': 'a', 'answer': 'A',
-               'buttons': [1, 3, 4], 'nextReviews': ['1m', '10m', '5d']}
-        self.legacy.side_effect = [old, old, True, old, True, dict(old, cardId=11)]
-        self.assertEqual(self.review.resume().ratings[1], ('good', '10m'))
-        self.review.reveal()
-        self.assertEqual(self.review.rate('good').id, '11')
-        self.assertEqual(self.legacy.call_args_list[4].kwargs, {'ease': 3})
-        self.review.card = replace(self.review.card, revealed=True)
-        self.legacy.side_effect = [old]
-        with self.assertRaisesRegex(ValueError, 'changed'):
-            self.review.rate('again')
-        self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
-
-    def test_classic_again_can_return_the_same_card_after_the_review_is_committed(self):
-        self.review.session = ''
-        gui = {'cardId': 10, 'question': 'a', 'answer': 'A', 'buttons': [1, 2, 3, 4]}
-        before = [{'cardId': 10, 'ord': 1, 'reps': 0}]
-        after = [{'cardId': 10, 'ord': 1, 'reps': 1}]
-        self.legacy.side_effect = [
-            gui, before, gui, before, True, gui, before, True,
-            gui, before, gui, after,
-        ]
-        first = self.review.resume()
-        self.assertEqual(first.ordinal, 1)
-        self.review.reveal()
-        repeated = self.review.rate('again')
-        self.assertEqual(repeated.id, first.id)
-        self.assertFalse(repeated.revealed)
-        self.assertEqual(repeated.repetitions, 1)
-        self.assertEqual(self.review.reviewed, 1)
+                self.session.rate(serial, invalid)
+        self.assertIsNone(self.session.rate(serial, 3))
         with self.assertRaises(ValueError):
-            self.review.rate('again')
-        # Another reviewer advanced this exact same card before our reveal.
-        self.legacy.side_effect = [gui, [{'cardId': 10, 'ord': 1, 'reps': 2}]]
-        with self.assertRaisesRegex(ValueError, 'changed'):
-            self.review.reveal()
-        self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
+            self.session.rate(serial, 3)
+        self.assertEqual(self.col.db.list('SELECT ease FROM revlog'), [4])
+        self.assertGreater(self.col.get_card(card.id).memory_state.stability, 0)
+        self.assertTrue(self.session.home()['pending'])
+        self.assertEqual(self.session.home()['decks']['JP'], (0, 0, 0))
 
-    def test_classic_sync_acknowledgement_does_not_claim_completion(self):
-        self.remote.return_value = None
-        self.legacy.side_effect = [['JP'], 'test', 'test', None]
-        self.assertEqual(self.review.connect(), ['JP'])
-        self.assertIn('requested', self.review.sync())
-        self.assertEqual(self.legacy.call_args.args[1], 'sync')
+    def test_mine_to_collection_without_ankiconnect_and_honor_duplicate_scope(self):
+        from word_audio import add_word, card_choices
+        private = SimpleNamespace(request=lambda action, *args: getattr(self.session, action)(*args))
+        entry = dict(term='浮く', reading='うく', dictionary='Test', glossary='float')
+        prefs = dict(deck='Default', model='Basic', tags='test',
+                     fields={'Front': '{expression}', 'Back': '{glossary}{audio}'})
+        with patch('word_audio.anki_request', side_effect=AssertionError('Unexpected AnkiConnect')):
+            self.assertEqual(card_choices({}, None, {}, private=private)['deck'], 'Default')
+            self.assertEqual(self.session.fields('Basic'), ['Front', 'Back'])
+            added = add_word({}, prefs, entry, lambda: (b'clip', '.ogg'), private=private)
+            self.assertEqual(self.session.choices(added['note'])['model'], 'Basic')
+            self.assertTrue(added['audio'])
+            self.col.decks.id('Other')
+            prefs['deck'] = 'Other'
+            with self.assertRaisesRegex(ValueError, 'already'):
+                add_word({}, prefs, entry, self.fail, private=private)
+            prefs['duplicate_scope'] = 'deck'
+            add_word({}, prefs, entry, lambda: None, private=private)
+            with self.assertRaisesRegex(ValueError, 'already'):
+                add_word({}, prefs, entry, self.fail, private=private)
+            self.assertEqual(len(self.col.find_notes('tag:test')), 2)
+            self.assertTrue(self.session.home()['pending'])
 
-    def test_deck_list_matches_ankis_hidden_unused_default(self):
-        meta = {'session': 'desktop', 'scheduler': 'fsrs', 'profile': 'Test'}
-        default = {'id': '1', 'name': 'デフォルト'}
-        other = {'id': '22', 'name': 'JP'}
-        for records, ids, expected in (
-            ([other, default], [], ['JP']),
-            ([other, default], ['54'], ['JP', 'デフォルト']),
-            ([default], [], ['デフォルト']),
-            ([default, {'id': '23', 'name': 'デフォルト::Words'}], [], ['デフォルト', 'デフォルト::Words']),
-        ):
-            with self.subTest(decks=records, ids=ids):
-                self.remote.side_effect = [meta, records, {'ids': ids}]
-                self.assertEqual(self.review.connect(), expected)
+    def test_stats_read_the_current_learners_database_only(self):
+        from anki_stats import available_decks, collection_reviews, collection_paths
+        from stats_settings import StatsSettings
 
-    def test_counts_keep_learning_and_due_distinct_in_both_protocols(self):
-        self.remote.return_value = {'new': 0, 'learning': 3, 'review': 12, 'total': 500}
-        self.assertEqual(self.review.counts('JP'), (0, 3, 12))
-        self.assertEqual(self.remote.call_args.kwargs['deck'], {'name': 'JP'})
-        self.review.session = ''
-        self.legacy.return_value = {'1': {'new_count': 1, 'learn_count': 2, 'review_count': 13}}
-        self.assertEqual(self.review.counts('JP'), (1, 2, 13))
-        self.legacy.return_value = {}
-        self.assertIsNone(self.review.counts('JP'))
+        self.add()
+        active = self.session.start('JP')
+        self.session.reveal(active['serial'])
+        self.session.rate(active['serial'], 2)
+        settings = StatsSettings(self.root, auto_connect=False, private_collection=self.path)
+        self.assertFalse(settings.values['anki']['enabled'])
+        self.assertEqual(settings.public()['anki']['backend'], 'private')
+        settings.save({'anki': {'enabled': True, 'decks': ['JP'], 'private_path': '/wrong/path'}})
+        config = settings.values['anki']
+        self.assertEqual(collection_paths(config), [str(self.path)])
+        self.assertIn('JP', available_decks(config))
+        self.assertEqual(len(collection_reviews(self.path, config['decks'])), 1)
+        self.assertNotIn('private_path', settings.public()['anki'])
+        self.assertNotIn('private_path', settings.path.read_text())
+        other = self.root / 'other.anki2'
+        settings = StatsSettings(self.root, auto_connect=False, private_collection=other)
+        config = settings.anki_connection({'private_path': str(self.path)})
+        self.assertEqual(collection_paths(config), [str(other)])
+        with self.assertRaisesRegex(ValueError, 'sync or import'):
+            available_decks(config)
+        self.assertFalse(other.exists())
 
-    def test_classic_unadvanced_card_cannot_be_rated_twice(self):
-        self.review.session = ''
-        gui = {'cardId': 11, 'question': 'a', 'answer': 'A', 'buttons': [1, 2, 3, 4], 'reps': 0}
-        self.legacy.side_effect = lambda config, action, **params: gui if action == 'guiCurrentCard' else True
-        self.review.resume()
-        self.review.reveal()
-        with self.assertRaisesRegex(ValueError, 'previous card'):
-            self.review.rate('good')
+    def test_learning_card_can_be_shown_again_without_accepting_stale_grades(self):
+        self.add()
+        first = self.session.start('JP')
+        self.session.reveal(first['serial'])
+        second = self.session.rate(first['serial'], 0)
+        self.assertEqual(first['id'], second['id'])
+        self.assertNotEqual(first['serial'], second['serial'])
+        self.session.reveal(second['serial'])
         with self.assertRaises(ValueError):
-            self.review.rate('good')
-        self.assertEqual([c.args[1] for c in self.legacy.call_args_list].count('guiAnswerCard'), 1)
+            self.session.rate(first['serial'], 3)
+        time.sleep(1.1)  # Anki's elapsed learning time has changed.
+        self.assertIsNone(self.session.rate(second['serial'], 3))
+        self.assertEqual(self.col.db.list('SELECT ease FROM revlog ORDER BY id'), [1, 4])
 
-    def test_media_rejects_non_collection_paths(self):
-        for name in ('', '..', '/tmp/a', '../a', r'..\a', 'http://example.com', 'a\x00b'):
+    def test_changed_or_abandoned_queue_is_never_rated(self):
+        card = self.add()
+        for abandon in (self.session.home, lambda: self.session.search('JP', ''), self.session.clear,
+                        lambda: self.col.sched.suspend_cards([card.id])):
+            current = self.session.start('JP')
+            self.session.reveal(current['serial'])
+            abandon()
             with self.assertRaises(ValueError):
-                self.review.media(name)
-        self.remote.assert_not_called()
-        self.remote.return_value = {'data': base64.b64encode(b'font').decode()}
-        self.assertEqual(self.review.media('字 体.otf'), b'font')
+                self.session.rate(current['serial'], 1)
+        self.assertEqual(self.col.db.scalar('SELECT count(*) FROM revlog'), 0)
 
-    def test_markers_follow_template_order_and_cloze_number(self):
-        card = Card('12', 'JP', '[anki:play:q:0][[type:cloze:Text]]',
-                    '[anki:play:a:0][anki:play:q:0][[type:cloze:Text]]', '', 1)
-        fields = {'Audio': '[sound:back.ogg]', 'Word': '[sound:front.mp3]',
-                  'Text': '{{c1::hello}} {{c2::world::hint}}'}
-        ready = fill_markers(card, fields, ['{{Word}}', '{{FrontSide}}{{Audio}}'])
-        self.assertTrue(ready.front.startswith('[sound:front.mp3]'))
-        self.assertIn('input id="typeans"', ready.front)
-        self.assertIn('[sound:back.ogg][sound:front.mp3]', ready.back)
+    def test_search_scopes_anki_syntax_to_deck_and_never_grades(self):
+        self.add('猫', 'cat')
+        self.add('子猫', 'kitten', 'JP::Words')
+        self.add('猫', 'cat', 'CH')
+        first = self.session.search('JP', '猫')
+        self.assertEqual((first['index'], first['total']), (0, 2))
+        self.assertNotEqual(first['card']['id'], self.session.browse(1)['card']['id'])
+        with self.assertRaises(ValueError):
+            self.session.browse(-1)
+        self.assertEqual(self.session.search('CH', '猫')['total'], 1)
+        self.assertIsNone(self.session.search('JP', 'absent'))
+        self.assertEqual(self.col.db.scalar('SELECT count(*) FROM revlog'), 0)
+        with self.assertRaises(ValueError):
+            self.session.start('Missing')
+        self.assertIsNone(self.col.decks.by_name('Missing'))
+
+    def test_deck_hierarchy_and_hidden_empty_default(self):
+        self.assertEqual(self.session.home()['decks'], {})
+        self.add(deck='JP::Words')
+        self.add(deck='JP::Sentences')
+        counts = self.session.home()['decks']
+        self.assertEqual(counts, {'JP': (2, 0, 0), 'JP::Words': (1, 0, 0), 'JP::Sentences': (1, 0, 0)})
+        first = self.session.start('JP::Words')
+        self.session.reveal(first['serial'])
+        self.session.rate(first['serial'], 0)
+        self.assertEqual(self.session.home()['decks']['JP::Words'], (0, 1, 0))
+        self.add(deck='Default')
+        self.assertIn('Default', self.session.home()['decks'])
+
+    def test_template_scripts_css_and_media_use_ankis_render_order(self):
+        model = self.col.models.by_name('Basic')
+        model['css'] = '.word {font-weight:bold}'
+        model['tmpls'][0]['qfmt'] = '<b class="word">{{Front}}</b><script>showSentence()</script>'
+        self.col.models.update_dict(model)
+        original = self.add('表[sound:front.mp3]', '裏[sound:back.ogg]')
+        card = Card.from_anki(self.session.render(original))
+        self.assertIn(model['css'], card.front)
+        self.assertIn('showSentence()', card.front)
+        self.assertIn('[sound:front.mp3]', card.front)
+        self.assertIn('[sound:back.ogg]', card.back)
+        self.assertNotIn('[anki:play:', card.front + card.back)
+        self.assertEqual(card.front_audio, ('front.mp3',))
+        self.assertEqual(card.back_audio, ('back.ogg',))
+
+    def test_anki_typed_answer_and_cloze(self):
+        typed = self.add('猫', 'cat', model='Basic (type in the answer)')
+        rendered = Card.from_anki(self.session.render(typed))
+        self.assertIn('input id="typeans"', rendered.front)
+        self.assertIn('id="typedCorrection">cat', rendered.back)
+        cloze = Card('12', 'JP', '[[type:cloze:Text]]', '[[type:cloze:Text]]', 1)
+        ready = fill_markers(cloze, {'Text': '{{c1::hello}} {{c2::world::hint}}'})
         self.assertIn('world', ready.back)
         self.assertNotIn('hello', ready.back)
 
-
-class TransportTests(unittest.TestCase):
-    @patch('anki_review.request.build_opener')
-    def test_rpc_credentials_and_body(self, client):
-        client.return_value.open.return_value = BytesIO(b'{"jsonrpc":"2.0","id":1,"result":{"scheduler":"fsrs"}}')
-        result = rpc({'url': 'http://localhost:8765/', 'key': 'test-only'}, 'collection.get')
-        self.assertEqual(result['scheduler'], 'fsrs')
-        req = client.return_value.open.call_args.args[0]
-        self.assertEqual(req.full_url, 'http://localhost:8765/api/v1')
-        self.assertEqual(req.get_header('Authorization'), 'Bearer test-only')
-        self.assertNotIn('test-only', json.dumps(json.loads(req.data)))
-
-    @patch('anki_review.request.build_opener')
-    def test_only_initial_probe_can_fall_back_to_classic(self, client):
-        client.return_value.open.side_effect = [BytesIO(b'{"error":"unsupported"}'), BytesIO(b'{}')]
-        config = {'url': 'http://localhost:8765'}
-        self.assertIsNone(rpc(config, 'collection.get'))
+    def test_deck_package_import_and_invalid_files(self):
+        self.add()
+        package = self.root / 'example.apkg'
+        self.col.export_anki_package(out_path=str(package), options=ExportAnkiPackageOptions(with_media=True),
+                                     limit=ExportLimit(whole_collection={}))
+        target = Collection(str(self.root / 'target.anki2'))
+        self.addCleanup(target.close)
+        session = ReviewSession(target)
+        self.assertEqual(session.import_deck(str(package))['decks']['JP'], (1, 0, 0))
         with self.assertRaises(ValueError):
-            rpc(config, 'reviewer.answer')
+            session.import_deck(str(self.path))
+        package.write_bytes(b'invalid')
+        with self.assertRaises(ValueError):
+            session.import_deck(str(package))
+        self.assertIn('浮く', session.start('JP')['front'])
+
+
+class PrivateClientTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.review = Reviewer(self.root)
+        self.addCleanup(self.review.close)
+
+    def test_only_a_new_deck_list_can_start_the_app(self):
+        with patch('anki_review.subprocess.Popen') as launch:
+            for method in ('rate', 'sync', 'start', 'reveal'):
+                with self.assertRaises(ValueError):
+                    self.review.request(method)
+            launch.assert_not_called()
+            self.review.close()
+            with self.assertRaises(ValueError):
+                self.review.request('home')
+            launch.assert_not_called()
+
+    def test_does_not_inherit_another_clients_profile_or_socket(self):
+        with patch.dict(os.environ, ANKI_BASE='/other', ANKI_SINGLE_INSTANCE_KEY='anki',
+                        QT_PLUGIN_PATH='/bad', PYTHONPATH='/other', QTWEBENGINE_CHROMIUM_FLAGS='old'):
+            env = client_environment()
+            for name in ('ANKI_BASE', 'ANKI_SINGLE_INSTANCE_KEY', 'QT_PLUGIN_PATH',
+                         'PYTHONPATH', 'QTWEBENGINE_CHROMIUM_FLAGS'):
+                self.assertNotIn(name, env)
+        cmd = client_command(self.review.base)
+        self.assertEqual(cmd[1], '-I')
+        self.assertTrue(cmd[-2].endswith('anki_companion.py'))
+        self.assertEqual(cmd[-1], str(self.root / 'anki'))
+
+    def test_refuses_linked_profile_and_collection(self):
+        base = self.review.base
+        base.mkdir()
+        (base / 'Ukijiten').symlink_to(self.root)
+        with patch('anki_review.subprocess.Popen') as launch, self.assertRaises(ValueError):
+            self.review.request('home')
+        launch.assert_not_called()
+
+    def test_media_only_reads_regular_files_in_this_private_collection(self):
+        media = self.review.base / 'Ukijiten' / 'collection.media'
+        media.mkdir(parents=True)
+        for name in ('', '..', '/tmp/a', '../a', r'..\a', 'http://example.com', 'a\x00b'):
+            with self.assertRaises(ValueError):
+                self.review.media(name)
+        (media / '字 体.otf').write_bytes(b'font')
+        self.assertEqual(self.review.media('字 体.otf'), b'font')
+        (media / 'link.png').symlink_to(self.root / 'secret')
+        with self.assertRaises(OSError):
+            self.review.media('link.png')
+        os.mkfifo(media / 'pipe.mp3')
+        with self.assertRaises(ValueError):
+            self.review.media('pipe.mp3')

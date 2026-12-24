@@ -259,7 +259,10 @@ function statsSourceSubtitle(source) {
     return item.label+' · '+statsDuration(item.seconds)+(conf.include_time?'':' · Excluded from total');
   }
   if (!conf.enabled) return 'Disabled';
-  if (source==='anki') return conf.decks.length?conf.decks.length+(conf.decks.length===1?' deck':' decks')+' · '+(conf.backend==='connect'?'AnkiConnect':'Collections'):'Choose decks';
+  if (source==='anki') {
+    const sourceName = {connect:'AnkiConnect', private:'Ukijiten', collection:'Collections'}[conf.backend];
+    return conf.decks.length ? conf.decks.length+(conf.decks.length===1?' deck':' decks')+' · '+sourceName : 'Choose decks';
+  }
   if (source==='gsm') return readingStats.texthooker_status || 'Live text';
   if (source==='mokuro_browser') return readingStats.browser_status || 'Browser history';
   const files=readingStats.imported_files?.filter(item=>item.kind===source) || [];
@@ -582,13 +585,22 @@ function renderStatsSourceSettings() {
     if(source==='anki') {
       const row=document.createElement('label');row.className='stats-source-field';const caption=document.createElement('span');caption.textContent='Connection';
       const backend=document.createElement('select');backend.id='stats-anki-backend';
-      for(const [value,label] of [['connect','AnkiConnect'],['collection','Collection files (desktop or sync server)']]){const option=document.createElement('option');option.value=value;option.textContent=label;backend.append(option);}
-      backend.value=conf.backend;backend.onchange=()=>{conf.backend=backend.value;saveStatsAnki();renderStatsSourceSettings();};row.append(caption,backend);setup.append(row);
+      for(const [value,label] of [['private','Ukijiten (this profile)'],['connect','AnkiConnect'],['collection','Collection files (desktop or sync server)']]){const option=document.createElement('option');option.value=value;option.textContent=label;backend.append(option);}
+      backend.value=conf.backend;
+      backend.onchange=()=>{
+        conf.backend=backend.value;
+        // Retain deliberately selected decks, discard suggestions from the old source.
+        statsDeckNames=[];
+        statsDeckRequest='';
+        saveStatsAnki();
+        renderStatsSourceSettings();
+      };
+      row.append(caption,backend);setup.append(row);
       if(conf.backend==='connect') {
         field(setup,'AnkiConnect URL',conf.url,value=>conf.url=value,'url','Open Anki with the AnkiConnect add-on. Default port: 8765.').onchange=saveStatsAnki;
         field(setup,'API key',conf.key||'',value=>{if(value)conf.key=value;else delete conf.key;},'password',conf.key_saved?'Saved. Leave blank to keep.':'Optional.').onchange=saveStatsAnki;
         if(conf.key_saved){const clear=document.createElement('button');clear.type='button';clear.textContent='Clear saved API key';clear.onclick=()=>{conf.key='';conf.key_saved=false;saveStatsAnki();renderStatsSourceSettings();};setup.append(clear);}
-      } else paths(setup,'anki');
+      } else if (conf.backend==='collection') paths(setup,'anki');
       const load=document.createElement('button');load.type='button';load.id='stats-load-decks';load.textContent='Load decks';
       load.onclick=()=>{load.disabled=true;load.textContent='Loading…';statsDeckRequest=JSON.stringify(conf);app.stats_load_decks(statsDeckRequest);};setup.append(load);
       const notice=document.createElement('p');notice.id='stats-decks-notice';notice.className='stats-setting-note';notice.textContent='Includes subdecks. Select the decks whose review time you want to count.';setup.append(notice);

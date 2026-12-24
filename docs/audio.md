@@ -65,15 +65,20 @@ An **Audio file** URL should return audio bytes directly. The selected endpoint 
 
 ## Add a note in one click
 
-Start Anki with AnkiConnect installed and open the intended profile. In **Dictionaries → Audio & Anki → Anki**, check the deck, note type and fields before using **+**. Clicking **+** checks whether Anki accepts the note, then sends it immediately. Clicking the resulting book icon opens that note in Browse.
+In **Dictionaries → Audio & Anki → Anki**, check **Add to**, deck, note type and fields. Clicking **+** checks whether Anki accepts the note, then adds it immediately. The resulting book icon opens the note in Ukijiten's **Browse** view.
+
+- **Ukijiten** is the default destination, including after an upgrade. To use your existing decks, [sign in and sync](../README.md#review-cards-in-anki) first. Notes and their audio are saved locally in the current learner's collection. Click **Sync** on the Anki page to send them to AnkiWeb.
+- **AnkiConnect** sends new notes to a separate running Anki application with the add-on installed. To review those notes in Ukijiten, sync that collection to AnkiWeb and then sync here. The book icon always opens the local reviewer.
+
+### Note settings
 
 - **Use Yomitan settings** follows the active compatible overlay profile. If it has multiple term formats, select the one to use. Ukijiten can read the local overlay settings without opening a browser.
 - **Load settings file…** uses the active profile in a browser Yomitan settings export. With the compatible OCR helper, the overlay imports term formats, tags, supported Anki options and sentence rules when it is running or next starts. Imported term formats replace formats of the same name. Other formats and kanji cards are preserved. Your local server address, API key and custom templates stay unchanged. With the built-in overlay, the imported fields are saved locally.
-- **Load decks and note types** asks the connected Anki instance for current choices. Selecting a new note type suggests mappings based on the field names. Check **Fields** before adding a word.
+- **Load decks and note types** lists choices from the selected destination. Selecting a new note type suggests mappings based on the field names. Check **Fields** before adding a word.
 - Changes to deck, note type, tags or fields become local overrides. Re-enable **Use Yomitan settings** to follow the overlay again. Audio source changes are independent.
 - With no configured format, Ukijiten can suggest the most recently mined note's deck and note type, or a deck named `Mining` and the `Basic` note type when available. If no usable target exists, set one explicitly.
 
-The live Yomitan format uses its configured AnkiConnect address, key and duplicate policy. For a standalone setup, configure AnkiConnect in the original Main profile under **Profile settings → Anki**. This connection stays available for card creation when you switch learning profiles. The default address is `http://127.0.0.1:8765`. Automatic profile detection supports the overlay's local extension store. Compressed stores may require the system Snappy library.
+The live Yomitan format supplies its duplicate policy. If you choose **AnkiConnect**, the overlay's configured address and key are used when available. You can also configure the connection in the original Main profile under **Profile settings → Anki**. Its default address is `http://127.0.0.1:8765`. Automatic profile detection supports the overlay's local extension store. Compressed stores may require the system Snappy library.
 
 ### Field markers
 

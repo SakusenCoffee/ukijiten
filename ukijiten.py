@@ -557,8 +557,6 @@ class Bridge(QObject):
                 self.owner.require_profile(request['learner'])
             if request['action'] in ('library', 'profile_catalog', 'delete_library', 'stats_games'):
                 request['gsm_path'] = self.owner.profile_gsm_path()
-            elif request['action'] == 'browse_mined_word':
-                request['anki_config'] = dict(self.owner.dictionary_sources.values['anki'])
             elif request['action'] == 'metadata_link':
                 url = QUrl(request.get('url', ''))
                 if url.scheme() == 'https' and url.host() in ('vndb.org', 'jiten.moe', 'store.steampowered.com') and not url.userInfo():
@@ -1798,6 +1796,10 @@ class FloatingDictionary(QWidget):
         QTimer.singleShot(0, self, self.sync_focus)
 
     def has_owned_popup(self):
+        reviewer = getattr(self, 'anki_reviewer', None)
+        if reviewer and reviewer.token and reviewer.syncing:
+            # The private Anki process owns the login and conflict dialogs.
+            return True
         for widget in QApplication.topLevelWidgets():
             if not widget.isVisible() or not (
                 isinstance(widget, QDialog) or widget.windowType() == Qt.WindowType.Popup
@@ -2175,7 +2177,9 @@ class FloatingDictionary(QWidget):
         # The original profile owns the existing ledger. Additional profiles
         # start with no subscriptions, even on a machine running GSM or Mokuro.
         initial_cutoff = self.source_settings.values['day']['cutoff_hour'] if hasattr(self, 'source_settings') else 0
-        settings = StatsSettings(directory, auto_connect=identifier == 'main', cutoff_hour=initial_cutoff)
+        collection = self.anki_directory(identifier) / 'anki' / 'Ukijiten' / 'collection.anki2'
+        settings = StatsSettings(directory, auto_connect=identifier == 'main', cutoff_hour=initial_cutoff,
+                                 private_collection=collection)
         reset_interrupted_connections(directory)
         store = ReadingStats(directory / 'reading-stats.sqlite3')
         values = settings.values
@@ -2199,6 +2203,7 @@ class FloatingDictionary(QWidget):
         self.screen_ocr.daily_seconds = self.stats_store.ocr_reading_seconds
         self.screen_ocr.set_study_cutoff(values['day']['cutoff_hour'])
         self.capture_games = CaptureGames(self.stats_dir, self.stats_store, self.screen_ocr, self)
+        self.capture_games.note_requested.connect(self.browse_anki_note)
         self.capture_games.changed.connect(self.update_capture_games)
         self.capture_games.stats_deleted.connect(self.refresh_reading_stats)
         self.capture_games.reply.connect(self.capture_game_reply)
@@ -2363,13 +2368,25 @@ class FloatingDictionary(QWidget):
             self.close_dictionary_manager()
         self.web.page().runJavaScript('openAnkiPage()')
 
-    def anki_action(self, token, action, data):
-        if action == 'attach' and self.anki_reviewer is None:
+    def anki_directory(self, identifier=None):
+        return data_path('ukijiten/anki-profiles') / (identifier or self.learning_profiles.active)
+
+    def anki_pane(self):
+        if self.anki_reviewer is None:
             from anki_pane import AnkiPane
-            config = self.source_settings.values['anki']
-            if not (config['enabled'] and config['backend'] == 'connect'):
-                config = self.dictionary_sources.values['anki']
-            self.anki_reviewer = AnkiPane(self, CONFIG_DIR, copy.deepcopy(config))
+            self.anki_reviewer = AnkiPane(self, self.anki_directory())
+        return self.anki_reviewer
+
+    def browse_anki_note(self, note):
+        pane = self.anki_pane()
+        pane.pending_note = note
+        self.open_anki_reviewer()
+        if pane.token and not pane.busy:
+            pane.refresh()
+
+    def anki_action(self, token, action, data):
+        if action == 'attach':
+            self.anki_pane()
         if self.anki_reviewer:
             self.anki_reviewer.action(token, action, data)
 
@@ -2668,7 +2685,6 @@ class FloatingDictionary(QWidget):
         if self.page_loaded and any(previous.get(key) != values[key] for key in ('day','anki')):
             self.web.page().runJavaScript('updateLookupViews("resetAnkiInsights")')
         if previous.get('anki') != values['anki']:
-            self.reset_anki_connection()
             self.stats_store.set_preference('anki_config_version', config_version(values['anki']))
             self.anki_stats_feed.config = copy.deepcopy(values['anki'])
             self.anki_stats_feed.paths = values['anki']['paths']

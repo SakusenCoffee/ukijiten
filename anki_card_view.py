@@ -1,4 +1,4 @@
-"""Isolated Anki card renderer. Collection media is read through AnkiConnect."""
+"""Isolated Anki card renderer. Only the private collection supplies media."""
 from concurrent.futures import ThreadPoolExecutor
 import html
 import json
@@ -89,8 +89,6 @@ def theme_script(appearance):
 
 def card_document(card, back, appearance):
     markup = card.back if back else card.front
-    # card.question() usually includes the note type's stylesheet already.
-    css = '' if card.css in markup else card.css
     mode = 'nightMode night_mode' if appearance.get('night') else ''
     platform = {'darwin': 'mac', 'win32': 'win'}.get(sys.platform, 'linux')
 
@@ -121,7 +119,7 @@ img, video {{height:auto}} #qa {{min-height:1em}}
 input#typeans {{width:100%}} code#typeans {{white-space:pre-wrap;font-variant-ligatures:none}}
 .typeGood {{background:#afa;color:#000}} .typeBad {{background:#faa;color:#000}}
 .typeMissed {{background:#ccc;color:#000}}
-{css}</style>
+</style>
 <script>{theme_script(appearance)}
 var onUpdateHook=[],onShownHook=[];{compare}</script></head>
 <body class="card card{int(card.ordinal)+1} {mode}"><div id="qa">{markup}</div>
@@ -257,6 +255,7 @@ class CardView(PaneSurface):
         # Templates can keep display options while this window is open. The
         # profile is off the record and is never shared with the dictionary.
         page.settings().setAttribute(attributes.LocalStorageEnabled, True)
+        page.settings().setAttribute(attributes.PlaybackRequiresUserGesture, False)
         for name in ('JavascriptCanOpenWindows', 'JavascriptCanAccessClipboard',
                      'LocalContentCanAccessRemoteUrls', 'LocalContentCanAccessFileUrls', 'AutoLoadIconsForPage',
                      'FocusOnNavigationEnabled', 'NavigateOnDropEnabled', 'DnsPrefetchEnabled',
@@ -297,6 +296,22 @@ class CardView(PaneSurface):
 
     def show_card(self, card, back, appearance):
         self.navigate(card_document(card, back, appearance))
+
+    def play_audio(self, filenames):
+        sources = json.dumps([quote(name, safe='') for name in filenames])
+        self.page().runJavaScript("""
+        (sources => {
+            const previous = window.ukiPlayback;
+            if (previous) previous.pause();
+            const audio = window.ukiPlayback = new Audio();
+            const playNext = () => {
+                if (audio !== window.ukiPlayback || !sources.length) return;
+                audio.src = sources.shift();
+                audio.play().catch(playNext);
+            };
+            audio.onended = playNext;
+            playNext();
+        })(""" + sources + ")")
 
     def set_appearance(self, appearance):
         # Reloading loses the typed response, playback position and scroll.

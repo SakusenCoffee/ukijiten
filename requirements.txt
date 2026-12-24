@@ -2,3 +2,5 @@ PySide6>=6.7,<7
 Pillow>=10
 regex
 evdev; sys_platform == 'linux'
+# Separate Anki application with its supported Qt release.
+aqt[qt]==26.11

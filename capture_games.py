@@ -283,6 +283,7 @@ class CaptureGames(QObject):
     reply = Signal(str)
     completed = Signal(object)
     stats_deleted = Signal()
+    note_requested = Signal(object)
 
     def __init__(self, directory, store, ocr, parent=None):
         super().__init__(parent)
@@ -854,15 +855,12 @@ class CaptureGames(QObject):
             offset = max(0, int(request.get('offset', 0)))
             self.respond(token, **self.game_words(identifier, offset))
         elif action == 'browse_mined_word':
-            from anki_stats import anki_request
             note = request.get('note')
             if type(note) is not int or not 0 < note < 2**53 or not self.store.db.execute(
                     'SELECT 1 FROM ocr_mined_words WHERE note_id=?', (note,)).fetchone():
                 raise ValueError('The mined note could not be found.')
-            config = request['anki_config']
-            self.background(lambda: anki_request(config, 'guiBrowse', query=f'nid:{note}'),
-                            lambda cards, error: self.respond(token, error=error or (
-                                '' if cards else 'This note was not found in the open Anki profile.')))
+            self.note_requested.emit(note)
+            self.respond(token)
         elif action == 'search':
             query = request['query'].strip()[:200]
             if not query:
