@@ -114,11 +114,13 @@ See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add
 
 ### Review cards in ukiAnki
 
-Open Anki Desktop with AnkiConnect enabled, then select the **Anki stars** in the Ukijiten navbar. **ukiAnki** opens inside the dictionary. To keep search beside your cards, split the page or select **ukiAnki** from a pane's view menu. Switching pages or moving the review into a split keeps your place.
+Open Anki Desktop with AnkiConnect enabled, then select the **Anki stars** in the Ukijiten navbar. **ukiAnki** opens inside the dictionary. To keep search beside your cards, split the page or select **ukiAnki** from the view menu at the top right of a split pane. Switching pages or moving the review into a split keeps your place.
+
+![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/ukianki.png)
 
 Anki Desktop chooses the next card, calculates intervals and records each rating in the active collection. This uses [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) when enabled in Anki.
 
-- Choose a deck and click **Study now**, or **Resume** the review already open in Anki. **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
+- Choose a deck and click **Study now**, or **Resume** the review already open in Anki. With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
 - **Sync** uses the sync account and server configured in Anki Desktop. After the deck is finished, **Sync now** does the same thing. Wait for **Synced**, then [sync your phone](https://docs.ankiweb.net/syncing.html) with the same account. If an older AnkiConnect version reports **Sync requested**, check desktop Anki for completion. Make any full upload or download choice in Anki.
 
