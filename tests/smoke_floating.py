@@ -448,15 +448,27 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.querySelector('[data-cloud-disconnect=google_drive]').click()")
         wait_until(lambda:js("document.querySelector('[data-cloud-status=google_drive]').textContent==='Not connected'"))
         assert 'access_token' not in cloudconf.read_text()
-        js("window.savedCloudFixture=structuredClone(readingStats.cloud_connections);window.savedMokuroFixture=structuredClone(statsSettingsDraft.mokuro);statsSettingsDraft.mokuro.enabled=true;statsSettingsDraft.mokuro.onedrive.enabled=false;readingStats.cloud_connections.onedrive={state:'needs_auth',configured:true};renderStatsSourceSettings()")
+        # Simulate a saved account in the test profile. Autosave refreshes the
+        # status from that profile, including between WebEngine callbacks.
+        cloudconf.write_text('[mokuro_onedrive]\ntype=onedrive\ntoken={"refresh_token":"fixture"}\n')
+        connection_update(root,'onedrive',state='needs_auth')
+        window.refresh_reading_stats()
+        wait_until(lambda:js("readingStats.cloud_connections.onedrive.state==='needs_auth'"))
         assert js("document.querySelector('[data-cloud-status=onedrive]').hidden")
         js("document.querySelector('[data-provider=onedrive] > summary input').click()")
+        wait_until(lambda:window.source_settings.values['mokuro']['onedrive']['enabled'])
+        wait_until(lambda:js("readingStats.source_settings.mokuro.onedrive.enabled"))
         assert js("!document.querySelector('[data-cloud-status=onedrive]').hidden && document.querySelector('[data-cloud-status=onedrive]').textContent==='Sign-in required'")
-        js("readingStats.cloud_connections.onedrive.state='error';updateCloudConnections()")
-        assert js("document.querySelector('[data-cloud-status=onedrive]').textContent")=='Could not refresh'
+        connection_update(root,'onedrive',state='error')
+        window.refresh_reading_stats()
+        wait_until(lambda:js("document.querySelector('[data-cloud-status=onedrive]').textContent==='Could not refresh'"))
         js("document.querySelector('[data-provider=onedrive] > summary input').click()")
+        wait_until(lambda:not window.source_settings.values['mokuro']['onedrive']['enabled'])
         assert js("document.querySelector('[data-cloud-status=onedrive]').hidden && !document.querySelector('[data-cloud-status=onedrive]').textContent")
-        js("readingStats.cloud_connections=savedCloudFixture;statsSettingsDraft.mokuro=savedMokuroFixture;renderStatsSourceSettings()")
+        js("document.querySelector('[data-cloud-disconnect=onedrive]').click()")
+        wait_until(lambda:js("document.querySelector('[data-cloud-status=onedrive]').textContent==='Not connected'"))
+        js("document.querySelector('[data-source=mokuro] > summary input').click()")
+        wait_until(lambda:not window.source_settings.values['mokuro']['enabled'])
         original_decks=floating.available_decks
         floating.available_decks=lambda config:['Book','Book::Subdeck']
         js("document.querySelector('[data-add-source=anki]').click();document.querySelector('[data-source=anki] input[role=switch]').click();document.getElementById('stats-load-decks').click()")
