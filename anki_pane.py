@@ -604,6 +604,11 @@ class AnkiPane(QObject):
                        and (self.card or self.mode == 'options' or isinstance(self.view, (InlinePrompt, PackagePicker))))
         if isinstance(self.view, DeckOptionsView):
             visible = visible and self.view.ready and not self.view.suspended and not self.discard_prompt
+        # Qt moves focus to the first toolbar button when a focused card
+        # fades out. Remember the card only if it owned keyboard input.
+        if (animate and not visible and self.card and self.view.present and self.active
+                and self.window.focusWidget() in (self.view, self.view.focusProxy())):
+            self.want_focus = True
         duration = self.window.settings['fade_in_ms' if visible else 'fade_out_ms'] if animate else 0
         self.view.set_present(visible, duration)
         if visible:
@@ -800,13 +805,14 @@ class AnkiPane(QObject):
         return self.card is not None and not self.back and 'id="typeans"' in self.card.front
 
     def focus_field(self):
-        if not self.want_focus or not self.card_ready or not self.view.isVisible():
+        if not self.want_focus or not self.card_ready or not self.view.present or not self.view.isVisible():
             return
         self.want_focus = False
         if not self.active:
             return
         self.view.setFocus(Qt.FocusReason.OtherFocusReason)
-        self.view.page().runJavaScript("document.querySelector('input#typeans')?.focus()")
+        if self.typing_answer():
+            self.view.page().runJavaScript("document.querySelector('input#typeans')?.focus()")
 
     def card_rendered(self, success):
         if not self.card or self.sender() is not self.view:

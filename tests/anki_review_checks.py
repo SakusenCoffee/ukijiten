@@ -96,6 +96,15 @@ def check_anki_review(window, js, wait_until):
         assert review.token == token and review.view.geometry() == geometry
         assert review.back and card_js('document.querySelector("#qa").textContent') == 'water'
 
+    def fade_review():
+        view = review.view
+        js("setPanelVisible(false,true)")
+        wait_until(lambda: not window.panel_visible and not view.isVisible())
+        review.release_hidden()
+        js("showPanel()")
+        wait_until(ready)
+        assert review.view is view
+
     with (TemporaryDirectory() as root, patch.object(window, 'anki_directory', return_value=Path(root)),
           patch.object(Reviewer, 'request', request)):
         media = Path(root) / 'anki' / 'Ukijiten' / 'collection.media'
@@ -217,16 +226,24 @@ def check_anki_review(window, js, wait_until):
         wait_until(lambda: review.mode == 'empty' and enabled('anki-home'))
         click('anki-home')
         wait_until(lambda: enabled('anki-study'))
+        with patch.dict(markup, front='水 [[type:Meaning]]', back='[[type:Meaning]]'):
+            click('anki-study')
+            wait_until(lambda: ready() and review.typing_answer())
+            field = review.view.focusProxy() or review.view
+            wait_until(lambda: window.focusWidget() is field and card_js('document.activeElement.id') == 'typeans')
+            QTest.keyClicks(field, 'wat')
+            wait_until(lambda: card_js('document.querySelector("#typeans").value') == 'wat')
+            fade_review()
+            wait_until(lambda: window.focusWidget() is field)
+            QTest.keyClicks(window.focusWidget(), 'er')
+            wait_until(lambda: card_js('document.querySelector("#typeans").value') == 'water')
+            click('anki-home')
+            wait_until(lambda: enabled('anki-study'))
         click('anki-study')
         wait_until(lambda: ready() and review.mode == 'study' and enabled('anki-flip'))
         assert card_js('(document.getElementById("click").click(),document.body.innerText.trim())') == '水を飲む。'
-        view = review.view
-        js("setPanelVisible(false,true)")
-        wait_until(lambda: not window.panel_visible and not view.isVisible())
-        review.release_hidden()
-        js("showPanel()")
-        wait_until(ready)
-        assert review.view is view and card_js('document.body.innerText.trim()') == '水を飲む。'
+        fade_review()
+        assert card_js('document.body.innerText.trim()') == '水を飲む。'
         # Anki can still be revealing the answer when the user switches back
         # to the dictionary. Keep the result without showing a stray card.
         try:
