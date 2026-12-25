@@ -51,7 +51,9 @@ Open **Dictionaries → UkiYomi → Appearance**. The popup follows the dictiona
 
 ## Entry color presets
 
-Tavern, Book, Midnight, Parchment and Evergreen include colors for headwords, readings, definitions, examples, frequencies and pitch. Select **Theme colors** to switch between these and your personal overrides. Editing a color or loading a preset activates personal overrides.
+Tavern, Book, Midnight, Parchment, Evergreen and Windows XP include colors for headwords, readings, definitions, examples, frequencies and pitch. Choosing a new dictionary theme shows its six colors beside the preview. The swatches follow the preview's light or dark contrast. Switching the UkiYomi theme alone leaves these swatches unchanged.
+
+Select **Theme colors** to switch between the theme and your saved personal overrides. Editing a color or loading a preset activates personal overrides. Canceling a color edit restores the original palette. Saving a preset while theme colors are active captures the six colors on display.
 
 In **Settings → Dictionary entry**, select **Save color preset** beside **Vertical**. Each swatch shows a gradient of the six entry colors. Ukijiten also remembers which color switches were on. Loading a swatch leaves fonts, sizes, writing direction, images and layout alone.
 

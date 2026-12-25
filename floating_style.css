@@ -633,6 +633,7 @@ input::placeholder { color: var(--muted); }
 #inline-settings .entry-color-override { display:inline-flex;align-items:center;gap:6px;font-size:12px; }
 #inline-settings .settings-font-grid .entry-color-override input { width:34px;min-width:34px; }
 #inline-settings .settings-font-grid input[type=color] { width:40px;height:28px;padding:3px; }
+#inline-settings .settings-font-grid input[data-entry-color]:disabled { opacity:1; }
 #inline-settings .settings-color-controls { display:inline-flex;align-items:center;gap:0!important;border:1px solid color-mix(in srgb,var(--text) 16%,transparent);border-radius:6px;overflow:hidden;height:36px; }
 #inline-settings .settings-color-controls .settings-clear-color { height:34px;min-height:34px;border:0;border-right:1px solid color-mix(in srgb,var(--text) 16%,transparent);border-radius:0; }
 #inline-settings .settings-color-controls input[type=color] { height:34px;border:0;border-radius:0;margin:0; }

@@ -47,9 +47,12 @@ function applyTextContrast(color) {
   }:{
     text:mode==='custom'?motion.custom_text_color:'#ffffff',muted:mode==='custom'?motion.custom_text_color:'#ffffff',accent:mode==='custom'?motion.custom_text_color:'#ffffff',line:'rgba(210,215,240,.16)',scheme:'dark'
   };
+  const colorsChanged=root.dataset.contrastScheme!==palette.scheme ||
+    ['text','muted'].some(key=>root.style.getPropertyValue('--'+key)!==palette[key]);
   for(const key of ['text','muted','accent','line'])root.style.setProperty('--'+key,palette[key]);
   updateTextModeIcon();
   root.dataset.contrastScheme=palette.scheme;
   root.dataset.automaticContrast=String(automatic);
+  if(colorsChanged && typeof syncEntrySwatches==='function')syncEntrySwatches();
 }
 if(typeof module!=='undefined'&&module.exports)module.exports={contrastLuminance,contrastRatio,textContrastPalette};

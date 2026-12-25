@@ -1,4 +1,32 @@
 // Entry palettes have no layout, font or image preferences.
+const entryColorSamples = {
+  headword:'h3', reading:'.reading', definition:'.definition', example:'.example-sentence',
+  frequency:'.frequency-value', pitch:'.pitch-word'
+};
+
+// Read the rendered sample so scoped themes and light-dark() resolve just
+// as they do for entries. Never copy a displayed color into personal settings.
+function syncEntrySwatches(values = motion) {
+  const preview = document.querySelector('.settings-font-example');
+  if (!preview) return;
+  const themed = (currentThemeStyles.dictionary ?? currentThemeStyles.base).includes('--ui-entry-headword');
+  for (const input of document.querySelectorAll('[data-entry-color]')) {
+    const part = input.dataset.entryColor;
+    const check = input.parentElement.querySelector('.entry-color-toggle');
+    check.checked = !!values['entry_override_'+part];
+    input.disabled = !check.checked;
+    // Default inherits the app text and muted colors when overrides are
+    // off. Its presets must still keep those switches off when saved.
+    const sample = preview.querySelector(entryColorSamples[part]);
+    const color = sample && getComputedStyle(sample).color;
+    const rgb = color && color.match(/^rgba?\((\d+), (\d+), (\d+)/);
+    input.toggleAttribute('data-theme-swatch',themed && !values.entry_override_theme);
+    input.value = rgb ? '#' + rgb.slice(1).map(c=>Number(c).toString(16).padStart(2,'0')).join('') :
+      values['entry_color_'+part] || '#ffffff';
+    input.title = input.value;
+  }
+}
+
 function syncThemeColorControl() {
   const button = document.querySelector('.entry-theme-colors');
   if (!button) return;
@@ -6,6 +34,7 @@ function syncThemeColorControl() {
   button.hidden = ![styles.dictionary ?? styles.base,styles.popupBase ?? styles.base]
     .some(css => css.includes('--ui-entry-headword'));
   button.setAttribute('aria-pressed',String(!motion.entry_override_theme));
+  syncEntrySwatches();
 }
 function setPersonalColors(enabled) {
   motion.entry_override_theme = enabled;
@@ -21,13 +50,6 @@ function updateColorPresets(data) {
     Object.assign(motion, data.values);
     applyEntryFonts(motion);
     syncThemeColorControl();
-    for (const input of document.querySelectorAll('[data-entry-color]')) {
-      const part = input.dataset.entryColor;
-      const check = input.parentElement.querySelector('.entry-color-toggle');
-      check.checked = !!data.values['entry_override_' + part];
-      input.disabled = !check.checked;
-      input.value = data.values['entry_color_' + part];
-    }
   }
   if (data.items) document.querySelector('.entry-palettes')?.renderItems(data.items);
 }
@@ -54,7 +76,13 @@ function createColorPresetControls() {
     if (menu.matches(':popover-open')) menu.hidePopover();
     status.textContent = '';
     const focusIndex = [...strip.children].indexOf(trigger);
-    app.entry_color_preset(action, id, before, raw => {
+    const colors = {};
+    if (action === 'save' && !motion.entry_override_theme) {
+      for (const input of document.querySelectorAll('[data-entry-color][data-theme-swatch]')) {
+        colors[input.dataset.entryColor] = input.value;
+      }
+    }
+    app.entry_color_preset(action, id, before, JSON.stringify(colors), raw => {
       busy = false;
       const result = JSON.parse(raw);
       if (result.error) { status.textContent = result.error; return; }

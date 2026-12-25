@@ -372,11 +372,19 @@ class Bridge(QObject):
                 return json.dumps(library.styles())
             if action not in ('frame', 'load', 'select', 'remove', 'reset'):
                 raise ValueError('Unknown theme action.')
+            previous = library.frame('dictionary')['key'] if action in ('select', 'load') else None
             result = library.change(action, json.loads(raw), choices_only=True)
             if action == 'frame':
                 self.frame_changed.emit(json.dumps(result))
             else:
-                self.theme_changed.emit(json.dumps(library.styles()))
+                styles = library.styles()
+                if (previous and previous != library.frame('dictionary')['key']
+                        and self.owner.settings['entry_override_theme']
+                        and '--ui-entry-headword' in styles.get('dictionary', styles['base'])):
+                    # Choosing a new dictionary palette activates it. Keep all
+                    # saved swatches and switches for the Theme colors toggle.
+                    self.owner.update_preference('entry_override_theme', False)
+                self.theme_changed.emit(json.dumps(styles))
             return json.dumps(result)
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             return json.dumps({'error': str(error)})
@@ -492,9 +500,9 @@ class Bridge(QObject):
         except ValueError as error:
             return json.dumps({'error': str(error)})
 
-    @Slot(str)
-    def choose_color(self, scope):
-        self.owner.choose_color(scope)
+    @Slot(str, str)
+    def choose_color(self, scope, displayed=''):
+        self.owner.choose_color(scope, displayed)
 
     @Slot()
     def reading_stats(self):
@@ -884,10 +892,23 @@ class Bridge(QObject):
     def stats_pick_folder(self):
         return QFileDialog.getExistingDirectory(self.owner,'Choose Mokuro folder')
 
-    @Slot(str, str, str, result=str)
-    def entry_color_preset(self, action, identifier, before):
+    @Slot(str, str, str, str, result=str)
+    def entry_color_preset(self, action, identifier, before, displayed='{}'):
         try:
-            result = color_preset(CONFIG_DIR, self.owner.settings, action, identifier, before)
+            settings = self.owner.settings
+            if action == 'save':
+                # A theme may resolve different colors for light and dark
+                # panes. Snapshot the swatches without changing preferences.
+                colors = json.loads(displayed)
+                if not isinstance(colors, dict):
+                    raise ValueError('Invalid entry colors.')
+                settings = settings.copy()
+                for part in ENTRY_COLOR_PARTS:
+                    color = colors.get(part)
+                    if isinstance(color, str) and re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+                        settings['entry_color_'+part] = color
+                        settings['entry_override_'+part] = True
+            result = color_preset(CONFIG_DIR, settings, action, identifier, before)
             if 'values' in result:
                 if self.owner.themes.has_entry_palette():
                     result['values']['entry_override_theme'] = True
@@ -2955,9 +2976,11 @@ class FloatingDictionary(QWidget):
         else:
             self.update_popup_content()
 
-    def update_popup_appearance(self):
+    def update_popup_appearance(self, preview=None):
         if not self.hover_popup or not getattr(self,'popup_ready',False):return
         values={key:value for key,value in self.settings.items() if key.startswith(('font_','entry_color_','entry_override_'))}
+        if preview:
+            values.update(preview)
         values.update({key:self.popup_config.values[key] for key in CONTENT_KEYS})
         values['highlight_color']=self.settings['navbar_layout']['palette'].get('highlight_color')
         values['background_color']=self.popup_config.values['background_color']
@@ -3128,8 +3151,7 @@ class FloatingDictionary(QWidget):
     def preview_color(self, scope, value, opacity=None):
         if scope.startswith('entry:') and scope[6:] in ENTRY_COLOR_PARTS:
             if not re.fullmatch(r'#[0-9a-fA-F]{6}',value):return
-            self.settings['entry_color_'+scope[6:]]=value
-            self.update_popup_appearance()
+            self.update_popup_appearance({'entry_color_'+scope[6:]:value, 'entry_override_theme':True})
         elif scope=='avatar':
             self.settings['avatar_background_color']=value
             opacity = (self.settings['avatar_background_opacity'] or 50) if opacity is None else opacity
@@ -3150,21 +3172,21 @@ class FloatingDictionary(QWidget):
             self.update_popup_appearance()
         self.web.page().runJavaScript('updateLookupViews("applyColorPreview",'+json.dumps(scope)+','+json.dumps(value)+','+json.dumps(opacity)+')')
 
-    def choose_color(self, scope):
+    def choose_color(self, scope, displayed=''):
         if scope not in ('dictionary', 'popup','avatar','text') and scope not in {'entry:'+part for part in ENTRY_COLOR_PARTS}:return
         if self.color_dialog:
             if self.color_dialog_scope == scope:
                 self.color_dialog.raise_();self.color_dialog.activateWindow();return
             self.color_dialog.reject()
         original_mode=self.settings['text_color_mode']
-        original_palette=self.settings['entry_override_theme']
         original = self.settings['entry_color_'+scope[6:]] if scope.startswith('entry:') else self.settings['custom_text_color'] if scope=='text' else self.settings['avatar_background_color'] if scope=='avatar' else self.settings['panel_color'] if scope == 'dictionary' else self.popup_config.values['background_color']
         frame = self.themes.frame()
         if scope == 'dictionary':
             original = frame['tint'] or original
         opacity_key = {'avatar': 'avatar_background_opacity', 'dictionary': 'panel_darkness'}.get(scope)
         original_opacity = self.settings.get(opacity_key)
-        dialog = QColorDialog(QColor(original or '#000000'), self)
+        initial = displayed if scope.startswith('entry:') and re.fullmatch(r'#[0-9a-fA-F]{6}', displayed) else original
+        dialog = QColorDialog(QColor(initial or '#000000'), self)
         dialog.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)
         dialog.setWindowModality(Qt.WindowModality.NonModal)
         dialog.setWindowTitle(scope[6:].capitalize()+' color' if scope.startswith('entry:') else 'Text color' if scope=='text' else 'Avatar background color' if scope=='avatar' else 'Dictionary background color' if scope == 'dictionary' else 'Popup background color')
@@ -3176,11 +3198,16 @@ class FloatingDictionary(QWidget):
         def finished(result):
             preview.stop()
             value = dialog.currentColor().name() if result == QDialog.DialogCode.Accepted else original
-            self.preview_color(scope, value, original_opacity if result != QDialog.DialogCode.Accepted else None)
+            if not scope.startswith('entry:'):
+                self.preview_color(scope, value, original_opacity if result != QDialog.DialogCode.Accepted else None)
             if scope.startswith('entry:'):
-                self.settings['entry_override_theme'] = original_palette or (
-                    result == QDialog.DialogCode.Accepted and value != original and self.themes.has_entry_palette())
-                self.update_preference('entry_color_'+scope[6:],value)
+                if result == QDialog.DialogCode.Accepted and value != initial:
+                    if self.themes.has_entry_palette():
+                        self.settings['entry_override_theme'] = True
+                    self.update_preference('entry_color_'+scope[6:],value)
+                else:
+                    self.web.page().runJavaScript('applyPreferences(' + json.dumps(self.settings) + ')')
+                    self.update_popup_appearance()
             elif scope=='text':
                 self.settings['text_color_mode']=original_mode if result!=QDialog.DialogCode.Accepted else 'custom'
                 self.update_preference('custom_text_color',value)

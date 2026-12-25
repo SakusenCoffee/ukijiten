@@ -605,6 +605,12 @@ with tempfile.TemporaryDirectory() as directory:
         js("document.querySelector('.avatar-position-menu').hidePopover()")
         assert js("document.querySelectorAll('.entry-color-toggle:checked').length")==0
         assert js("document.querySelectorAll('[data-entry-color]:disabled').length")==6
+        assert js("""[...document.querySelectorAll('[data-entry-color]')].every(input=>{
+            const part = input.dataset.entryColor;
+            const sample = document.querySelector('.settings-font-example '+entryColorSamples[part]);
+            const rgb = input.value.slice(1).match(/../g).map(pair=>parseInt(pair,16));
+            return getComputedStyle(input).opacity==='1' && getComputedStyle(sample).color==='rgb('+rgb.join(', ')+')';
+        })""")
         assert js("""(()=>{const sample=document.querySelector('.settings-font-example .entry'),copy=sample.cloneNode(true);copy.style.position='fixed';copy.style.left='-10000px';panel.append(copy);
           const properties=['fontFamily','fontSize','fontWeight','lineHeight','color','marginTop','marginBottom'];
           const same=['h3','.reading','.definition','.frequency-row','.pitch-row'].every(selector=>{const a=getComputedStyle(sample.querySelector(selector)),b=getComputedStyle(copy.querySelector(selector));return properties.every(key=>a[key]===b[key]);});copy.remove();return same;})()""")
@@ -2589,6 +2595,37 @@ with tempfile.TemporaryDirectory() as directory:
         entry_colors = """JSON.stringify(['h3','.reading','.definition','.example-sentence','.frequency-value','.pitch-row'].map(s=>getComputedStyle(document.querySelector('.settings-font-example '+s)).color))"""
         tavern_palette = json.loads(js(entry_colors))
         assert len(set(tavern_palette)) == 6, tavern_palette
+        def check_theme_swatches():
+            samples = json.loads(js(entry_colors))
+            expected = [QColor(*map(int, color[4:-1].split(','))).name() for color in samples]
+            actual = json.loads(js("""JSON.stringify(['headword','reading','definition','example','frequency','pitch'].map(part=>{
+                const s=document.querySelector('[data-entry-color='+part+']');
+                return getComputedStyle(s).opacity==='1' && s.value;
+            }))"""))
+            assert expected == actual, (expected, actual)
+            return actual
+        swatches = check_theme_swatches()
+        # Open and cancel a themed color. This must not replace a stored
+        # personal color, even while the dialog is previewing an edit.
+        personal = window.settings['entry_color_headword']
+        original_switch = window.settings['entry_override_headword']
+        window.update_preference('entry_override_headword', True)
+        wait_until(lambda: js("!document.querySelector('[data-entry-color=headword]').disabled"))
+        js("document.querySelector('[data-entry-color=headword]').click()")
+        wait_until(lambda: window.color_dialog is not None)
+        assert window.color_dialog.currentColor().name() == swatches[0]
+        window.color_dialog.setCurrentColor(QColor('#542371'))
+        wait_until(lambda: js("document.querySelector('[data-entry-color=headword]').value==='#542371'"))
+        window.color_dialog.reject()
+        wait_until(lambda: js("document.querySelector('[data-entry-color=headword]').value") == swatches[0])
+        assert window.settings['entry_color_headword'] == personal
+        window.update_preference('entry_override_headword', original_switch)
+        saved = js("document.querySelectorAll('[data-font-preset]').length")
+        js("document.querySelector('.palette-save').click()")
+        wait_until(lambda: js("document.querySelectorAll('[data-font-preset]').length") == saved+1)
+        snapshot = json.loads((root/'entry-colors.json').read_text())[-1]['values']
+        assert snapshot['entry_color_headword'] == swatches[0] and snapshot['entry_override_headword']
+        assert window.settings['entry_color_headword'] == personal
         js("navbarEditToggle.click();paletteToggle.click()")
         assert js("""(() => {
             const colors = [...colorSamples.children].map(b=>b.title);
@@ -2608,11 +2645,16 @@ with tempfile.TemporaryDirectory() as directory:
                 select.value='%s';select.dispatchEvent(new Event('change'));
             })()""" % (scope, key))
             wait_until(lambda:js("!document.querySelector('.theme-quick').inert && document.querySelector('select[data-scope=%s]').value==='%s'" % (scope,key)))
+        js("setPersonalColors(true)")
+        wait_until(lambda:window.settings['entry_override_theme'])
         select_view('dictionary','parchment')
         wait_until(lambda:js("paneTheme('dictionary').theme==='parchment'"))
+        assert not window.settings['entry_override_theme']
+        parchment = check_theme_swatches()
         assert all(a!=b for a,b in zip(tavern_palette, json.loads(js(entry_colors))))
         select_view('popup','midnight')
         wait_until(lambda:js("paneTheme('popup').theme==='midnight'"))
+        assert check_theme_swatches() == parchment
         assert js("getComputedStyle(document.querySelector('.searchbar')).getPropertyValue('--ui-panel').trim()==='#f0e1c2'")
         assert js("getComputedStyle(document.getElementById('settings')).backgroundImage.includes('115, 66, 101')")
         window.show_hover_results('',[('先生','せんせい','[\"Teacher\"]',1,'Word fixture')],'')
