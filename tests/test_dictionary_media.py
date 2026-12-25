@@ -63,6 +63,49 @@ class DictionaryMediaTests(unittest.TestCase):
         self.assertIn('word&quot; name.png', markup)
         self.assertNotIn('onload', markup)
 
+    def test_exported_labels_use_display_dimensions_and_inline_spacing(self):
+        for chars in (1, 2):
+            with self.subTest(chars=chars):
+                image = {'tag': 'img', 'path': 'label.svg', 'appearance': 'monochrome',
+                         'sizeUnits': 'em', 'width': 128 * chars, 'height': 128,
+                         'preferredWidth': chars, 'preferredHeight': 1}
+                markup = render_definition(json.dumps([{'type': 'structured-content', 'content': [
+                    'オウ', {'tag': 'span', 'style': {'verticalAlign': 'text-bottom', 'marginLeft': .25},
+                           'content': image}]}]))
+                self.assertIn(f'style="width:{chars}em;height:1em"', markup)
+                self.assertIn('--dict-image-start:0.25em', markup)
+                self.assertIn('--dict-image-align:text-bottom', markup)
+                self.assertNotIn('data-illustration', markup)
+                self.assertNotIn('data-collapsible', markup)
+
+    def test_single_preferred_side_keeps_the_other_side_automatic(self):
+        for sizing, expected in [
+            ({'preferredHeight': 1, 'sizeUnits': 'em'}, 'height:1em'),
+            ({'preferredWidth': 2, 'sizeUnits': 'em'}, 'width:2em'),
+            ({'preferredWidth': 56}, 'width:56px'),
+            ({}, 'width:256px;height:128px'),
+        ]:
+            with self.subTest(sizing=sizing):
+                image = {'type': 'image', 'path': 'figure.svg', 'width': 256, 'height': 128, **sizing}
+                markup = render_definition(json.dumps([image]))
+                self.assertIn(f'style="{expected}"', markup)
+                if 'sizeUnits' not in sizing:
+                    self.assertIn('data-illustration', markup)
+
+    def test_malformed_label_sizes_never_turn_pixels_into_ems(self):
+        label = {'tag': 'img', 'path': 'label.svg', 'appearance': 'monochrome',
+                 'width': 128, 'height': 128, 'sizeUnits': 'em'}
+        for width, height in [(None, None), (True, '1;position:fixed'), (0, -1)]:
+            with self.subTest(width=width, height=height):
+                label.update(preferredWidth=width, preferredHeight=height)
+                markup = render_definition(json.dumps({
+                    'tag': 'span', 'content': label,
+                    'style': {'marginRight': -1, 'marginLeft': '2;position:fixed', 'verticalAlign': 'bad'}
+                }))
+                self.assertIn('style="height:1em"', markup)
+                self.assertNotIn('--dict-image-', markup)
+                self.assertNotIn('position', markup)
+
     def test_link_targets_and_preferences(self):
         def link(url):
             return render_definition(json.dumps({'tag':'a', 'content':'Visible', 'href':url}))

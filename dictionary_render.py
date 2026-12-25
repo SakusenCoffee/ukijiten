@@ -7,6 +7,7 @@ from lookup_cache import ByteCache
 from urllib.parse import parse_qs, urlsplit
 
 _definitions = ByteCache(max_bytes=8 * 1024 * 1024, max_entries=512)
+_VERTICAL_ALIGN = ('baseline', 'sub', 'super', 'text-top', 'text-bottom', 'middle', 'top', 'bottom')
 
 
 def render_definition(glossary):
@@ -23,6 +24,24 @@ def render_definition(glossary):
     _definitions.put(glossary, output, sys.getsizeof(glossary) + sys.getsizeof(output))
     return output
 
+
+def _image_size(node, unit):
+    # ZIP entries give display dimensions directly. Yomitan collection exports
+    # keep the original pixel dimensions there and move the display size to
+    # preferredWidth/Height. Never mix the two pairs, even for a single side.
+    if 'preferredWidth' in node or 'preferredHeight' in node:
+        width, height = node.get('preferredWidth'), node.get('preferredHeight')
+    else:
+        width, height = node.get('width'), node.get('height')
+    styles = [
+        f'{side}:{value}{unit}' for side, value in (('width', width), ('height', height))
+        if type(value) in (float, int) and 0 < value <= 8192
+    ]
+    if not styles and unit == 'em' and node.get('appearance') == 'monochrome':
+        styles.append('height:1em')
+    return styles
+
+
 def image_markup(node):
     path = node.get('path')
     if not isinstance(path, str) or not path or len(path) > 1024:
@@ -31,13 +50,9 @@ def image_markup(node):
     if title == path:
         title = ''
     unit = 'em' if node.get('sizeUnits') == 'em' else 'px'
-    styles = []
-    for side in ('width', 'height'):
-        value = node.get(side)
-        if type(value) in (float, int) and 0 < value <= 8192:
-            styles.append(f'{side}:{value}{unit}')
+    styles = _image_size(node, unit)
     align = node.get('verticalAlign')
-    if align in ('baseline', 'sub', 'super', 'text-top', 'text-bottom', 'middle', 'top', 'bottom'):
+    if align in _VERTICAL_ALIGN:
         styles.append(f'vertical-align:{align}')
     rendering = node.get('imageRendering')
     if rendering in ('pixelated', 'crisp-edges'):
@@ -97,6 +112,17 @@ def render(node):
     styles = node.get('style', {})
     safe = []
     if isinstance(styles, dict):
+        # A label's spacing may be on a surrounding span. Apply it to the
+        # media itself so hiding images also removes the gaps between them.
+        child = node.get('content')
+        if tag == 'span' and isinstance(child, dict) and child.get('tag') == 'img':
+            align = styles.get('verticalAlign')
+            if align in _VERTICAL_ALIGN:
+                safe.append(f'--dict-image-align:{align}')
+            for key, edge in (('marginLeft', 'start'), ('marginRight', 'end')):
+                value = styles.get(key)
+                if type(value) in (int, float) and 0 <= value <= 8:
+                    safe.append(f'--dict-image-{edge}:{value}em')
         for key, val in styles.items():
             if key in {'fontWeight','fontStyle','textDecoration','color','backgroundColor','fontSize','textAlign'} and re.fullmatch(r'[\w#().,%\s-]{1,60}', str(val)):
                 css_key = re.sub(r'([A-Z])', lambda m: '-' + m[1].lower(), key)

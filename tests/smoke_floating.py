@@ -2623,9 +2623,14 @@ with tempfile.TemporaryDirectory() as directory:
         js("closeSettings()")
         from PySide6.QtCore import QMimeData, QUrl
         from PySide6.QtGui import QDragEnterEvent, QDropEvent
-        # A wide illustration and inline glyph share a dictionary with entry and web links.
+        # Raw ZIP glyphs, exported labels and a full illustration share one definition.
+        label = {'tag':'img','path':'gaiji/label.svg','appearance':'monochrome','sizeUnits':'em',
+                 'width':128,'height':128,'preferredWidth':1,'preferredHeight':1}
         raw=json.dumps([{'type':'structured-content','content':[
             {'tag':'img','path':'gaiji/example.gif','appearance':'monochrome','height':1,'sizeUnits':'em'},
+            'オウ',{'tag':'span','style':{'verticalAlign':'text-bottom','marginLeft':.25},'content':label},
+            {'tag':'img','path':'gaiji/wide.svg','appearance':'monochrome','sizeUnits':'em',
+             'width':256,'height':128,'preferredHeight':1},
             {'tag':'a','href':'?query=%E7%8E%89%E3%81%AD%E3%81%8E&wildcards=off','content':'See onion'},
             {'tag':'a','href':'https://example.org/gloss','content':'Source'},
             {'tag':'img','path':'絵/例.svg','collapsed':True,'collapsible':True},
@@ -2634,6 +2639,8 @@ with tempfile.TemporaryDirectory() as directory:
         with zipfile.ZipFile(archive_path,'w') as archive:
             archive.writestr('index.json',json.dumps({'title':'Food','format':3}))
             archive.writestr('絵/例.svg','<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="240"><rect width="1600" height="240" fill="green"/></svg>')
+            for name, width in [('label',128), ('wide',256)]:
+                archive.writestr(f'gaiji/{name}.svg', f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="128"><rect width="100%" height="100%"/></svg>')
             archive.write(gif,'gaiji/example.gif')
             archive.writestr('term_bank_1.json',json.dumps([['玉ねぎ','たまねぎ','','',0,['onion (Allium cepa)']],
                                                             ['絵','え','','',0,json.loads(raw)]]))
@@ -2659,13 +2666,21 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("results.querySelector('h3')?.textContent.includes('玉ねぎ')"))
         assert floating.load_settings()['definition_search_used']
         js("setQuery('絵');app.search(query.value)")
-        wait_until(lambda:js("!!results.querySelector('img.dict-glyph.loaded')"))
+        labels_fit = """['label','wide'].every((name,i)=>{
+            const image=document.querySelector('.definition img.loaded[data-member="gaiji/'+name+'.svg"]');
+            if(!image || image.naturalHeight!==128) return false;
+            const em=parseFloat(getComputedStyle(image).fontSize), rect=image.getBoundingClientRect();
+            return Math.abs(rect.width-em*(i+1))<.6 && Math.abs(rect.height-em)<.6;
+        })"""
+        wait_until(lambda:js(labels_fit))
+        wait_until(lambda:js("!!results.querySelector('img.dict-glyph.loaded[data-member=\"gaiji/example.gif\"]')"))
         assert js("!results.querySelector('[data-folded] img').src")
         js("results.querySelector('.dict-image-fold').click()")
         wait_until(lambda:js("results.querySelector('[data-illustration] img')?.naturalWidth===1600"))
         js("motion.vertical_entries=true;applyEntryFonts(motion)")
         wait_until(lambda:js("!!results.querySelector('.dict-gallery img.loaded')"))
         QTest.qWait(100)
+        assert js(labels_fit)
         assert js("results.querySelector('.definition').offsetHeight<1200 && results.scrollWidth<=results.clientWidth+2")
         js("results.querySelector('.dict-gallery img').click()")
         assert js("!!document.querySelector('.dict-zoom[open]')")
@@ -2700,7 +2715,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:media_popup_js("document.querySelector('.dict-media')?.hidden"))
         for key in ('entry_images','entry_links','web_links'):
             window.bridge.popup_preference(key,'true')
-        wait_until(lambda:media_popup_js("!!document.querySelector('.dict-glyph.loaded')"))
+        wait_until(lambda:media_popup_js(labels_fit))
         media_popup_js("document.querySelector('[data-entry-query]').click()")
         wait_until(lambda:js("query.value==='玉ねぎ' && results.textContent.includes('onion')"))
         js("document.getElementById('clear-query').click();document.getElementById('lookup-split').click()")

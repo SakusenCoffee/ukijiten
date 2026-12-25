@@ -106,7 +106,10 @@
 :is(.definition,.entry-examples) a:is([data-entry-query],[data-entry-url]):not([role]) {
   color:inherit!important;text-decoration:none!important;cursor:text;
 }
-.dict-media { display:inline; }
+.dict-media {
+  display:inline;vertical-align:var(--dict-image-align,baseline);
+  margin-inline:var(--dict-image-start,0) var(--dict-image-end,0);
+}
 .dict-media[hidden],.dict-media[data-folded] > :not(button) { display:none!important; }
 .dict-media img.dict-image {
   writing-mode:horizontal-tb;vertical-align:middle;object-fit:contain;max-width:100%;max-height:min(55vh,440px);
@@ -120,7 +123,10 @@
   vertical-align:middle;display:inline-flex;align-items:center;min-height:1.4em;min-width:1.4em;
   margin:.08em .22em;padding:0 .24em;cursor:pointer;font:inherit;font-size:.84em;color:inherit;
 }
-.dict-media img.dict-image:not(.loaded,.unavailable) { opacity:0;min-width:1em;min-height:1em; }
+.dict-media img.dict-image:not(.loaded,.unavailable) { opacity:0; }
+.dict-media[data-illustration] img.dict-image:not(.loaded,.unavailable) { min-width:1em;min-height:1em; }
+/* Use the center baseline of vertical text for inline labels. */
+.vertical-entries .dict-media, .vertical-entries .dict-media img.dict-image { vertical-align:baseline; }
 .vertical-entries .entry:has(> .dict-gallery) { flex-wrap:wrap; }
 .dict-gallery {
   display:flex;flex:0 0 100%;min-width:0;flex-wrap:wrap;align-items:center;justify-content:flex-end;
