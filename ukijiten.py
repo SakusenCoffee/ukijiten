@@ -1798,7 +1798,7 @@ class FloatingDictionary(QWidget):
     def has_owned_popup(self):
         reviewer = getattr(self, 'anki_reviewer', None)
         if reviewer and reviewer.token and reviewer.syncing:
-            # The private Anki process owns the login and conflict dialogs.
+            # Keep the in-pane login and sync choices visible while Anki waits.
             return True
         for widget in QApplication.topLevelWidgets():
             if not widget.isVisible() or not (

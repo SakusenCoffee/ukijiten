@@ -4,40 +4,53 @@ import json
 
 from PySide6.QtCore import QObject, QEvent, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QRegion
-from PySide6.QtWidgets import QFileDialog
-
 from anki_card_view import CardView
-from anki_review import Card, Reviewer
+from anki_inline import InlinePrompt, PackagePicker
+from anki_options_view import DeckOptionsView
+from anki_review import Card, Reviewer, Timebox
 
 
 class AnkiPane(QObject):
     completed = Signal(object)
     message = Signal(str)
     media_changed = Signal(dict)
+    question = Signal(object)
 
     def __init__(self, window, directory):
         super().__init__(window)
         self.window = window
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='anki-review')
-        self.reviewer = Reviewer(directory, self.message.emit, self.media_changed.emit)
+        self.reviewer = Reviewer(directory, self.message.emit, self.media_changed.emit, self.question.emit)
+        self.question.connect(self.show_prompt)
         self.completed.connect(self.finish)
         self.message.connect(self.show_status)
         self.media_changed.connect(self.media_progress)
-        self.idle = QTimer(self, singleShot=True, interval=60000)
+        self.idle = QTimer(self, singleShot=True, interval=8000)
         self.idle.timeout.connect(self.release_hidden)
+        self.auto_advance = False
+        self.advance_timer = QTimer(self, singleShot=True)
+        self.advance_timer.timeout.connect(self.advance)
         self.token = ''
-        self.revision = self.deck_version = 0
+        self.revision = self.deck_version = self.surface_version = 0
         self.mode = 'home'
         self.busy = self.syncing = self.finished = self.pending_sync = False
         self.status = self.media = self.deck = self.query = ''
         self.decks = []
         self.counts = {}
+        self.preferences = {}
+        self.overview = self.options = None
+        self.timebox = None
+        self.after_options = None
+        self.return_to = 'home'
+        self.suspended = self.obscured = self.saving_input = False
+        self.typed_answer = ''
         self.pending_note = None
         self.appearance = {}
         self.index = self.total = 0
         self.back = self.card_ready = self.composing = False
         self.card = self.view = None
         self.positioned = self.on_page = self.active = self.want_focus = False
+        window.installEventFilter(self)
 
     def emit_state(self):
         if not self.token or self.reviewer.closed.is_set():
@@ -50,9 +63,15 @@ class AnkiPane(QObject):
             query=self.query, index=self.index, total=self.total, audio=bool(self.audio_files()),
             back=self.back, reviewed=self.reviewer.reviewed, ready=self.card_ready,
             cardDeck=self.card.deck if self.card else '', typing=self.typing_answer(),
+            preferences=self.preferences, overview=self.overview, options=self.options,
+            timebox=self.timebox,
+            prompt=isinstance(self.view, (InlinePrompt, PackagePicker)), surfaceVersion=self.surface_version,
+            remaining=self.card.remaining if self.card and self.mode == 'study' else [],
+            timing=self.card.timing if self.card and self.mode == 'study' else {},
+            serial=self.card.serial if self.card else 0, autoAdvance=self.auto_advance,
             ratings=self.card.ratings if self.card and self.back and self.mode == 'study' else [],
         )
-        if self.mode == 'home':
+        if self.mode in ('home', 'options', 'overview'):
             state.update(decks=self.decks, deckCounts=self.counts, deckVersion=self.deck_version)
         self.window.bridge.anki_state.emit(json.dumps(state, ensure_ascii=False))
 
@@ -60,12 +79,47 @@ class AnkiPane(QObject):
         self.status = message
         self.emit_state()
 
+    def show_prompt(self, spec):
+        if not self.syncing or self.reviewer.closed.is_set():
+            return
+        self.release_view()
+        if spec:
+            self.view = InlinePrompt(self.window.web, spec, self.appearance)
+            self.view.answered.connect(self.answer_prompt)
+            self.view.installEventFilter(self)
+        self.show_status('' if spec else 'Syncing…')
+
+    def answer_prompt(self, answer):
+        if self.syncing:
+            try:
+                self.reviewer.respond(answer)
+            except ValueError as error:
+                self.show_status(str(error))
+
+    def choose_package(self):
+        self.release_view()
+        self.view = PackagePicker(self.window.web, self.appearance)
+        self.view.chosen.connect(self.import_package)
+        self.view.installEventFilter(self)
+        self.emit_state()
+
+    def import_package(self, path):
+        self.release_view()
+        if not path:
+            self.emit_state()
+            return
+        self.finished = False
+        self.run(lambda: self.reviewer.request('import', path),
+                 lambda result: self.loaded(result, 'Deck imported.'), 'Importing…')
+
     def media_progress(self, event):
         # Large collections can continue transferring media during study.
         # A progress update must never invalidate an in-flight rating.
         self.media = event['media']
         if 'notice' in event:
             self.status = event['notice']
+        if not self.media and self.away():
+            self.idle.start()
         if self.token:
             self.window.bridge.anki_state.emit(json.dumps(dict(
                 token=self.token, mediaUpdate=self.media, notice=event.get('notice'))))
@@ -75,10 +129,15 @@ class AnkiPane(QObject):
             self.detach()
         self.idle.stop()
         self.token = token
+        self.obscured = False
         self.want_focus = self.typing_answer()
         if self.syncing:
             self.window.sync_focus()
-        if (self.pending_note or self.mode in ('home', 'offline')) and not self.busy:
+        if self.suspended and not self.busy:
+            self.resume()
+        elif isinstance(self.view, PackagePicker):
+            self.emit_state()
+        elif (self.pending_note or self.mode in ('home', 'offline')) and not self.busy:
             self.refresh(self.status, finished=self.finished)
         elif self.card and self.view is None:
             self.render()
@@ -87,6 +146,7 @@ class AnkiPane(QObject):
 
     def detach(self):
         self.token = ''
+        self.stop_advancing()
         if self.syncing:
             self.window.sync_focus()
         self.positioned = self.on_page = self.active = False
@@ -95,17 +155,120 @@ class AnkiPane(QObject):
         self.idle.start()
 
     def release_hidden(self):
-        if self.busy or self.media:
+        if not self.away():
+            if isinstance(self.view, CardView) and not self.card:
+                self.release_view()
+            return
+        if self.syncing and isinstance(self.view, InlinePrompt) and not self.token:
+            self.view.answer(self.view.spec['cancel'])
+        if self.busy or self.media or (isinstance(self.view, DeckOptionsView)
+                                       and (self.view.saving or self.view.handler.pending)):
             self.idle.start()
             return
-        if not self.token and not self.card and not self.reviewer.stop_if_idle():
+        if self.saving_input:
+            return
+        if self.card and 'id="typeans"' in self.card.front and self.view and self.card_ready:
+            # Keep only the typed text while the learner is away. Restore it
+            # after the scheduler has checked the question is still current.
+            self.saving_input = True
+            view = self.view
+
+            def saved(value):
+                self.saving_input = False
+                if view is self.view and self.away() and not self.busy and not self.reviewer.closed.is_set():
+                    self.typed_answer = value or ''
+                    self.card_ready = False
+                    self.release_hidden()
+
+            view.page().runJavaScript("document.querySelector('input#typeans')?.value ?? "
+                                      "document.querySelector('#typedResponse')?.textContent", saved)
+            return
+        if not self.reviewer.stop_if_idle():
             self.idle.start()
-        if not self.card or (not self.token and not self.typing_answer()):
+            return
+        self.suspended = True
+        if isinstance(self.view, DeckOptionsView):
+            # Leave a modified form intact. A clean editor can be discarded.
+            self.view.suspend()
+        else:
             self.release_view()
+
+    def away(self):
+        return (not self.token or self.obscured or not self.window.panel_visible
+                or self.window.isMinimized() or not self.window.isVisible())
+
+    def visibility_changed(self):
+        if self.reviewer.closed.is_set():
+            return
+        if self.away():
+            if not self.suspended and not self.idle.isActive():
+                self.idle.start()
+        elif self.suspended and not self.busy:
+            self.resume()
+
+    def resume(self):
+        self.suspended = False
+        self.idle.stop()
+        if self.pending_note or self.mode in ('home', 'offline'):
+            self.refresh(self.status, finished=self.finished)
+            return
+        mode, deck, old, back = self.mode, self.deck, self.card, self.back
+        query, index = self.query, self.index
+
+        def reopen():
+            request = self.reviewer.request
+            home = request('home')
+            if mode == 'study':
+                card = Card.from_anki(request('start', deck))
+                if back and card and (card.id, card.front, card.back) == (old.id, old.front, old.back):
+                    request('reveal', card.serial)
+                return home, card
+            if mode == 'browse':
+                result = request('search', '' if query.startswith('nid:') else deck, query)
+                if result and index:
+                    result = request('browse', min(index, result['total']-1))
+                return home, result
+            if mode == 'overview':
+                return home, request('overview', deck)
+            if mode == 'options':
+                return home, request('options', deck)
+            return home, None
+
+        def resumed(result):
+            home, data = result
+            self.update_home(home)
+            if mode == 'study' and data:
+                same = (data.id, data.front, data.back) == (old.id, old.front, old.back)
+                if not same:
+                    self.typed_answer = ''
+                self.show_card(data, mode, same and back)
+            elif mode == 'browse' and data:
+                self.index, self.total = data['index'], data['total']
+                card = Card.from_anki(data['card'])
+                same = (card.id, card.front, card.back) == (old.id, old.front, old.back)
+                if not same:
+                    self.typed_answer = ''
+                self.show_card(card, mode, same and back)
+            elif mode == 'overview':
+                self.show_overview(data)
+            elif mode == 'timebox':
+                self.emit_state()
+            elif mode == 'options' and data['id'] == self.options['id']:
+                if isinstance(self.view, DeckOptionsView):
+                    self.view.resume()
+                    self.update_visibility()
+                    self.emit_state()
+                else:
+                    self.show_options(data)
+            else:
+                self.refresh()
+
+        self.run(reopen, resumed, 'Opening Anki…')
 
     def release_view(self):
         self.card_ready = self.positioned = self.on_page = self.want_focus = False
         if self.view:
+            self.surface_version += 1
             self.view.hide()
             self.view.shutdown()
             self.view.deleteLater()
@@ -120,6 +283,7 @@ class AnkiPane(QObject):
             self.syncing = False
             self.window.sync_focus()
         self.idle.stop()
+        self.stop_advancing()
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.release_view()
 
@@ -127,7 +291,7 @@ class AnkiPane(QObject):
         if not isinstance(data, dict) or data == self.appearance:
             return
         self.appearance = data
-        if self.card and isinstance(self.view, CardView):
+        if self.view:
             self.view.set_appearance(data)
 
     def action(self, token, action, data):
@@ -148,22 +312,37 @@ class AnkiPane(QObject):
         if action == 'appearance':
             self.set_appearance(data)
             return
-        if self.busy:
+        if self.busy or self.suspended or isinstance(self.view, PackagePicker):
+            return
+        if self.mode == 'options':
+            if action == 'saveFiltered' and self.options.get('filtered'):
+                self.run(lambda: self.reviewer.request('filtered', data), self.filtered_saved, 'Rebuilding…')
+                return
+            if action not in ('home', 'options', 'select', 'overview', 'study', 'browse'):
+                return
+            self.after_options = (action, data)
+            if isinstance(self.view, DeckOptionsView):
+                self.view.request_close()
+            else:
+                self.options_closed(False)
             return
         if action == 'home':
             self.refresh()
+        elif action == 'continue' and self.mode == 'timebox':
+            self.timebox = None
+            self.run(lambda: Card.from_anki(self.reviewer.request('start', self.deck)), self.study_card)
+        elif action == 'preference' and self.mode == 'home':
+            name, value = data.get('name'), data.get('value')
+            self.run(lambda: self.reviewer.request('preference', name, value),
+                     lambda home: self.loaded(home, ''))
         elif action == 'sync' and not self.media and self.mode != 'offline':
             self.sync()
         elif action == 'logout' and self.mode == 'home' and not self.media and self.reviewer.connected:
             self.run(lambda: self.reviewer.request('logout'),
                      lambda _: self.refresh('Signed out. Your decks are still on this device.'))
         elif action == 'import' and self.mode == 'home' and not self.media:
-            path, _ = QFileDialog.getOpenFileName(self.window, 'Import deck', '', 'Anki decks (*.apkg)')
-            if path:
-                self.finished = False
-                self.run(lambda: self.reviewer.request('import', path),
-                         lambda result: self.loaded(result, 'Deck imported.'), 'Importing…')
-        elif action in ('select', 'study', 'browse') and self.mode == 'home':
+            self.choose_package()
+        elif action in ('select', 'study', 'browse', 'overview', 'options') and self.mode in ('home', 'overview'):
             deck = data.get('deck')
             if deck not in self.decks:
                 return
@@ -173,8 +352,16 @@ class AnkiPane(QObject):
                 self.run(lambda: self.reviewer.start(deck), self.study_card, 'Opening deck…')
             elif action == 'browse':
                 self.browse('')
+            elif action == 'overview':
+                self.run(lambda: self.reviewer.request('overview', deck), self.show_overview)
+            elif action == 'options':
+                self.return_to = self.mode
+                self.run(lambda: self.reviewer.request('options', deck), self.show_options)
             else:
                 self.show_status('')
+        elif action in ('unbury', 'rebuild', 'empty') and self.mode == 'overview':
+            deck = self.deck
+            self.run(lambda: self.reviewer.request('overview', deck, action), self.show_overview)
         elif action == 'search' and self.mode in ('browse', 'empty'):
             query = data.get('query')
             if isinstance(query, str):
@@ -187,16 +374,70 @@ class AnkiPane(QObject):
                 self.show_answer()
             elif action == 'play':
                 self.play()
+            elif action == 'autoAdvance':
+                self.toggle_advance()
             elif action in ('previous', 'next'):
                 self.move(-1 if action == 'previous' else 1)
 
+    def show_overview(self, info):
+        self.mode = 'overview'
+        self.overview = info
+        self.emit_state()
+
+    def show_options(self, info):
+        self.release_view()
+        self.mode = 'options'
+        self.options = info
+        self.after_options = None
+        if not info.get('filtered'):
+            if not self.reviewer.deck_assets or not (self.reviewer.deck_assets / 'index.html').is_file():
+                self.refresh('Deck options are missing from the installed Anki runtime.')
+                return
+            self.view = DeckOptionsView(self.reviewer, info['id'], self.appearance, self.window.web)
+            self.view.hide()
+            self.view.installEventFilter(self)
+            self.view.handler.closed.connect(self.options_closed)
+            self.view.handler.failed.connect(self.show_status)
+            self.view.handler.ready.connect(self.update_visibility)
+            self.view.handler.busy.connect(self.editor_busy)
+        self.emit_state()
+
+    def editor_busy(self, busy):
+        self.show_status('Saving deck options…' if busy else '')
+
+    def filtered_saved(self, deck):
+        self.deck = deck
+        self.options_closed(True)
+
+    def options_closed(self, saved):
+        if self.mode != 'options':
+            return
+        self.release_view()
+        if self.suspended:
+            return
+        self.options = None
+        self.mode = 'home'
+        action, data = self.after_options or ('home', {})
+        self.after_options = None
+        if saved or action == 'home':
+            if self.return_to == 'overview':
+                self.action(self.token, 'overview', {'deck': self.deck})
+            else:
+                self.refresh('Deck options saved.' if saved else '')
+        else:
+            self.action(self.token, action, data)
+
     def place(self, data):
-        """Fit the card surface to the visible pane without covering menus."""
-        if not self.view or not self.card:
+        """Fit each private surface to the visible pane without covering menus."""
+        self.obscured = not data.get('paneVisible', True)
+        self.visibility_changed()
+        if not self.view:
             return
         area = data.get('rect')
         self.on_page = bool(area)
         self.active = bool(data.get('active'))
+        if self.auto_advance and not self.active:
+            self.stop_advancing()
         self.positioned = False
         if area:
             scale = self.window.web.zoomFactor()
@@ -220,9 +461,15 @@ class AnkiPane(QObject):
         self.update_visibility()
 
     def update_visibility(self, *, animate=False):
+        self.visibility_changed()
+        if self.auto_advance and self.away():
+            self.stop_advancing()
         if not self.view:
             return
-        visible = bool(self.positioned and self.token and self.card and self.window.panel_visible)
+        visible = bool(self.positioned and not self.away() and not self.suspended
+                       and (self.card or self.mode == 'options' or isinstance(self.view, (InlinePrompt, PackagePicker))))
+        if isinstance(self.view, DeckOptionsView):
+            visible = visible and self.view.ready and not self.view.suspended
         duration = self.window.settings['fade_in_ms' if visible else 'fade_out_ms'] if animate else 0
         self.view.set_present(visible, duration)
         if visible:
@@ -232,6 +479,7 @@ class AnkiPane(QObject):
     def run(self, work, callback, message=''):
         if self.busy or self.reviewer.closed.is_set():
             return
+        self.advance_timer.stop()
         self.busy = True
         self.show_status(message)
 
@@ -250,6 +498,7 @@ class AnkiPane(QObject):
         self.busy = False
         if self.syncing:
             self.syncing = False
+            self.release_view()
             self.window.sync_focus()
         task, callback = result
         self.status = ''
@@ -257,7 +506,9 @@ class AnkiPane(QObject):
             value = task.result()
         except Exception as error:
             message = str(error) if isinstance(error, ValueError) else 'Unable to open this Anki collection.'
-            if callback == self.loaded or not self.reviewer.process:
+            if callback == self.filtered_saved and self.reviewer.process:
+                self.show_status(message)
+            elif callback == self.loaded or not self.reviewer.process:
                 self.mode = 'offline'
                 self.media = ''
                 self.clear_card()
@@ -275,14 +526,21 @@ class AnkiPane(QObject):
             callback(value)
 
     def clear_card(self):
+        self.stop_advancing()
         self.card = None
+        self.typed_answer = ''
         self.card_ready = self.back = self.positioned = self.on_page = self.want_focus = False
-        if self.view:
+        if isinstance(self.view, CardView):
             self.view.set_present(False)
             self.view.reset()
             self.idle.start()
+        elif self.view:
+            self.release_view()
 
     def refresh(self, message='', finished=False):
+        self.suspended = False
+        self.overview = self.options = None
+        self.timebox = None
         self.mode = 'home'
         self.clear_card()
         self.finished = finished
@@ -295,13 +553,17 @@ class AnkiPane(QObject):
         if self.token and self.mode == 'home' and not self.busy:
             self.refresh()
 
-    def loaded(self, result, message=None):
+    def update_home(self, result):
         self.counts = result['decks']
+        self.preferences = result.get('preferences', {})
         self.decks = list(self.counts)
         if self.deck not in self.decks:
             self.deck = result['selected'] if result['selected'] in self.decks else next(iter(self.decks), '')
         self.pending_sync = result['pending']
         self.deck_version += 1
+
+    def loaded(self, result, message=None):
+        self.update_home(result)
         if self.pending_note:
             note, self.pending_note = self.pending_note, None
             self.browse(f'nid:{note}', across_decks=True)
@@ -314,11 +576,16 @@ class AnkiPane(QObject):
         self.mode = 'home'
         self.finished = False
         self.clear_card()
-        message = 'Syncing…' if self.reviewer.connected else 'Sign in to AnkiWeb in the Anki dialog.'
-        pinned = self.window.keep_above_enabled
-        self.run(lambda: self.reviewer.request('sync', pinned), self.refresh, message)
+        message = 'Syncing…' if self.reviewer.connected else 'Connecting to AnkiWeb…'
+        self.run(lambda: self.reviewer.request('sync'), self.refresh, message)
 
     def study_card(self, card):
+        if isinstance(card, Timebox):
+            self.mode = 'timebox'
+            self.timebox = dict(cards=card.cards, minutes=card.minutes)
+            self.clear_card()
+            self.emit_state()
+            return
         if not card:
             count = self.reviewer.reviewed
             self.refresh(f'{count} reviewed' if count else '', finished=True)
@@ -326,6 +593,7 @@ class AnkiPane(QObject):
         self.show_card(card, 'study')
 
     def show_card(self, card, mode, back=False):
+        self.advance_timer.stop()
         self.mode = mode
         self.card, self.back = card, back
         self.render()
@@ -343,7 +611,8 @@ class AnkiPane(QObject):
             self.view.installEventFilter(self)
             self.view.rendered.connect(self.card_rendered)
         self.emit_state()
-        self.view.show_card(self.card, self.back, self.appearance)
+        self.view.show_card(self.card, self.back, self.appearance, self.typed_answer,
+                            play_buttons=self.preferences.get('playButtons', True))
 
     def typing_answer(self):
         return self.card is not None and not self.back and 'id="typeans"' in self.card.front
@@ -365,13 +634,21 @@ class AnkiPane(QObject):
             self.status = 'Unable to display this card. Reopen the deck to continue.'
         else:
             self.composing = False
+            self.typed_answer = ''
             (self.view.focusProxy() or self.view).installEventFilter(self)
             self.focus_field()
             if self.mode == 'study' and self.card.autoplay and self.view.present:
                 self.play(automatic=True)
+            self.schedule_advance()
         self.emit_state()
 
     def eventFilter(self, target, event):
+        if target is self.window:
+            if self.auto_advance and event.type() == QEvent.Type.WindowDeactivate:
+                self.stop_advancing()
+            if event.type() in (QEvent.Type.Hide, QEvent.Type.Show, QEvent.Type.WindowStateChange):
+                QTimer.singleShot(0, self, self.update_visibility)
+            return False
         if target is self.view:
             if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.Hide):
                 inside = 'true' if event.type() == QEvent.Type.Enter else 'false'
@@ -381,10 +658,16 @@ class AnkiPane(QObject):
             return False
         if not self.active and event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn):
             self.window.web.page().runJavaScript('activateAnkiPane()')
-        if not self.card_ready:
+        if not self.card_ready or not self.card:
             return False
         if event.type() == QEvent.Type.InputMethod:
             self.composing = bool(event.preeditString())
+        if (event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_A
+                and event.modifiers() == Qt.KeyboardModifier.ShiftModifier
+                and not self.typing_answer() and not self.busy and not self.composing):
+            if not event.isAutoRepeat():
+                self.toggle_advance()
+            return True
         if (event.type() != QEvent.Type.KeyPress or self.busy or self.composing or
                 event.modifiers() not in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)):
             return False
@@ -394,7 +677,10 @@ class AnkiPane(QObject):
                 return False
             action = self.show_answer
         elif self.mode == 'study' and self.back and Qt.Key.Key_1 <= key <= Qt.Key.Key_4:
-            action = lambda: self.rate(key - Qt.Key.Key_1)
+            index = key - Qt.Key.Key_1
+            if not self.preferences.get('fourButtons') and index == 1:
+                index = 2
+            action = lambda: self.rate(index)
         elif self.mode == 'browse' and key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             action = lambda: self.move(-1 if key == Qt.Key.Key_Left else 1)
         elif key == Qt.Key.Key_Space:
@@ -416,8 +702,63 @@ class AnkiPane(QObject):
             self.run(lambda: self.reviewer.request('reveal', card.serial),
                      lambda _: self.show_card(card, 'study', True))
 
-    def rate(self, index):
+    def toggle_advance(self):
+        if not self.card or self.mode != 'study' or not self.active or self.away():
+            return
+        if self.auto_advance:
+            self.stop_advancing()
+        elif self.card.timing.get('secondsToShowQuestion') or self.card.timing.get('secondsToShowAnswer'):
+            self.auto_advance = True
+            self.status = ''
+            self.schedule_advance()
+            self.emit_state()
+
+    def stop_advancing(self):
+        self.advance_timer.stop()
+        if self.auto_advance:
+            self.auto_advance = False
+            self.emit_state()
+
+    def schedule_advance(self):
+        if not self.auto_advance or not self.card or self.mode != 'study':
+            return
+        if not (self.card.timing.get('secondsToShowQuestion') or self.card.timing.get('secondsToShowAnswer')):
+            self.stop_advancing()
+            return
+        key = 'secondsToShowAnswer' if self.back else 'secondsToShowQuestion'
+        if seconds := self.card.timing.get(key):
+            self.advance_timer.start(min(2**31-1, max(1, int(seconds * 1000))))
+
+    def advance(self):
+        # Only an explicitly enabled, visible, focused review can auto-grade.
+        if (not self.auto_advance or self.mode != 'study' or self.busy or self.composing or
+                not self.card_ready or not self.positioned or not self.active or self.away() or
+                not self.window.isActiveWindow() or self.window.has_owned_popup()):
+            self.stop_advancing()
+            return
+        conf = self.card.timing
+        if conf.get('waitForAudio') and self.view.audio_active():
+            self.advance_timer.start(250)
+            return
+        if not self.back:
+            if conf.get('questionAction') == 0:
+                self.show_answer()
+            else:
+                self.show_status('Question time elapsed.')
+            return
+        # Anki's AnswerAction order differs from the scheduler's ratings.
+        action = conf.get('answerAction')
+        if action == 0:
+            serial = self.card.serial
+            self.run(lambda: Card.from_anki(self.reviewer.request('bury', serial)), self.study_card)
+        elif action in (1, 2, 3):
+            self.rate({1: 0, 2: 2, 3: 1}[action], automatic=True)
+        else:
+            self.show_status('Answer time elapsed.')
+
+    def rate(self, index, automatic=False):
         if (self.mode != 'study' or not self.back or type(index) is not int or
+                (not automatic and not self.preferences.get('fourButtons') and index not in (0, 2)) or
                 not 0 <= index < len(self.card.ratings)):
             return
         serial = self.card.serial
@@ -440,7 +781,7 @@ class AnkiPane(QObject):
     def play(self, automatic=False):
         files = self.audio_files(automatic)
         if self.view and files:
-            self.view.play_audio(files)
+            self.view.play_audio(files, interrupt=self.preferences.get('interrupt', True))
 
     def browse(self, query, across_decks=False):
         deck = '' if across_decks else self.deck

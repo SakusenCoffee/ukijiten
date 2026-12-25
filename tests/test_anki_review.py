@@ -1,4 +1,5 @@
 """Use Anki's actual scheduler and private test files. Never open desktop data."""
+import base64
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,8 +9,10 @@ import unittest
 from unittest.mock import patch
 
 from anki.collection import Collection
+from anki import deck_config_pb2, decks_pb2
 from anki.import_export_pb2 import ExportAnkiPackageOptions, ExportLimit
 
+from anki_deck_options import DeckOptions
 from anki_card_content import fill_markers
 from anki_review import Card, Reviewer, client_command, client_environment
 from anki_session import ReviewSession
@@ -51,6 +54,28 @@ class CollectionTests(unittest.TestCase):
         self.assertGreater(self.col.get_card(card.id).memory_state.stability, 0)
         self.assertTrue(self.session.home()['pending'])
         self.assertEqual(self.session.home()['decks']['JP'], (0, 0, 0))
+
+    def test_card_timer_and_bury_use_current_preset_without_grading(self):
+        first = self.add()
+        second = self.add('水')
+        conf = self.col.decks.get_config(1)
+        conf.update(timer=1, stopTimerOnAnswer=True, maxTaken=12, secondsToShowQuestion=3.5,
+                    secondsToShowAnswer=4, questionAction=0, answerAction=0, waitForAudio=True)
+        self.col.decks.update_config(conf)
+        card = self.session.start('JP')
+        self.assertEqual(card['id'], str(first.id))
+        self.assertEqual(card['timing'], {key: conf[key] for key in (
+            'maxTaken', 'timer', 'stopTimerOnAnswer', 'secondsToShowQuestion',
+            'secondsToShowAnswer', 'waitForAudio', 'questionAction', 'answerAction')})
+        with self.assertRaises(ValueError):
+            self.session.bury(card['serial'])
+        self.session.reveal(card['serial'])
+        self.assertEqual(self.session.bury(card['serial'])['id'], str(second.id))
+        with self.assertRaises(ValueError):
+            self.session.bury(card['serial'])
+        self.assertFalse(self.col.db.list('SELECT ease FROM revlog'))
+        self.assertTrue(self.session.overview('JP')['buried'])
+        self.assertEqual(self.session.overview('JP', 'unbury')['counts'], [2, 0, 0])
 
     def test_mine_to_collection_without_ankiconnect_and_honor_duplicate_scope(self):
         from word_audio import add_word, card_choices
@@ -179,6 +204,150 @@ class CollectionTests(unittest.TestCase):
         ready = fill_markers(cloze, {'Text': '{{c1::hello}} {{c2::world::hint}}'})
         self.assertIn('world', ready.back)
         self.assertNotIn('hello', ready.back)
+
+    def test_summary_matches_native_queue_without_grading(self):
+        self.add(deck='JP::Words')
+        self.add('水', 'water', deck='JP::Words')
+        info = self.session.overview('JP')
+        self.assertEqual(info['counts'], [2, 0, 0])
+        self.assertTrue(info['available'])
+        self.assertFalse(info['filtered'])
+        self.assertEqual(info['counts'], list(self.col.sched.counts()))
+        self.assertEqual(self.col.db.scalar('select count(*) from revlog'), 0)
+        with self.assertRaises(ValueError):
+            self.session.overview('Missing')
+
+    def test_settings_change_only_the_requested_preference(self):
+        from unittest.mock import Mock
+        pm = Mock(profile={})
+        session = ReviewSession(self.col, pm)
+        before = session.preferences()
+        self.assertFalse(before['fourButtons'])
+        native = self.col.get_preferences()
+        self.assertEqual(session.set_preference('fourButtons', True)['preferences'],
+                         {**before, 'fourButtons': True})
+        pm.save.assert_called_once()
+        self.assertEqual(self.col.get_preferences(), native)
+        session.set_preference('rollover', 2)
+        session.set_preference('intervals', False)
+        session.set_preference('learnAhead', 15)
+        session.set_preference('remaining', False)
+        session.set_preference('timeLimit', 20)
+        session.set_preference('playButtons', False)
+        session.set_preference('interrupt', False)
+        prefs = self.col.get_preferences()
+        self.assertEqual(prefs.scheduling.rollover, 2)
+        self.assertEqual(prefs.scheduling.learn_ahead_secs, 900)
+        self.assertFalse(prefs.reviewing.show_intervals_on_buttons)
+        self.assertFalse(prefs.reviewing.show_remaining_due_counts)
+        self.assertEqual(prefs.reviewing.time_limit_secs, 1200)
+        self.assertTrue(prefs.reviewing.hide_audio_play_buttons)
+        self.assertFalse(prefs.reviewing.interrupt_audio_when_answering)
+        self.assertEqual(prefs.backups, native.backups)
+        for name, value in [('rollover', True), ('rollover', -1), ('rollover', 24),
+                            ('timeLimit', 10000), ('interrupt', 0), ('playButtons', None),
+                            ('learnAhead', 1000), ('fourButtons', 'yes'), ('unknown', 1)]:
+            with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                session.set_preference(name, value)
+        self.assertEqual(self.col.get_preferences(), prefs)
+
+    def test_timebox_pauses_after_recording_the_grade(self):
+        self.add()
+        self.add('本')
+        self.session.set_preference('timeLimit', 5)
+        question = self.session.start('JP')
+        self.session.reveal(question['serial'])
+        self.col._startTime -= 301
+        result = self.session.rate(question['serial'], 3)
+        self.assertEqual(result, {'timebox': {'minutes': 5, 'cards': 1}})
+        self.assertEqual(self.col.db.list('SELECT ease FROM revlog'), [4])
+        self.assertNotEqual(self.session.start('JP')['id'], question['id'])
+
+    def test_editor_round_trip_and_deck_isolation(self):
+        self.add()
+        other = self.col.decks.id('Separate')
+        editor = DeckOptions(self.col)
+        did = editor.open('JP')['id']
+
+        def rpc(method, request):
+            return editor.request(did, method, base64.b64encode(request.SerializeToString()))
+
+        read = decks_pb2.DeckId(did=int(did))
+        reply = rpc('getDeckConfigsForUpdate', read)
+        content = deck_config_pb2.DeckConfigsForUpdate.FromString(base64.b64decode(reply['body']))
+        self.assertEqual(content.current_deck.name, 'JP')
+        config = content.all_config[0].config
+        config.id = 0
+        config.name = 'Languages'
+        config.config.new_per_day = 47
+        config.config.reviews_per_day = 310
+        config.config.desired_retention = .93
+        config.config.learn_steps[:] = [2, 15]
+        config.config.bury_new = True
+        config.config.disable_autoplay = True
+        config.config.show_timer = True
+        config.config.stop_timer_on_answer = True
+        config.config.cap_answer_time_to_secs = 25
+        content.current_deck.limits.new = 9
+        update = deck_config_pb2.UpdateDeckConfigsRequest(
+            target_deck_id=int(did), configs=[config], fsrs=True,
+            limits=content.current_deck.limits, card_state_customizer='// custom')
+        result = rpc('updateDeckConfigs', update)
+        self.assertTrue(result['saved'] and result['close'])
+        deck = self.col.decks.get_deck_configs_for_update(int(did))
+        self.assertEqual(deck.current_deck.limits.new, 9)
+        self.assertEqual(deck.card_state_customizer, '// custom')
+        self.assertTrue(deck.fsrs)
+        current = self.col.decks.config_dict_for_deck_id(int(did))
+        self.assertEqual(current['name'], 'Languages')
+        self.assertEqual(current['new']['perDay'], 47)
+        self.assertEqual(current['rev']['perDay'], 310)
+        self.assertEqual(current['new']['delays'], [2, 15])
+        self.assertAlmostEqual(current['desiredRetention'], .93, places=5)
+        self.assertEqual(self.col.decks.config_dict_for_deck_id(other)['name'], 'Default')
+        self.assertFalse(self.session.search('JP', '')['card']['autoplay'])
+        with self.assertRaises(ValueError):
+            rpc('getDeckConfigsForUpdate', decks_pb2.DeckId(did=other))
+        update.target_deck_id = other
+        with self.assertRaises(ValueError):
+            rpc('updateDeckConfigs', update)
+        for name in ('sync', 'getProfileConfigJson', 'setConfigJson', 'addNote'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                editor.request(did, name, '')
+        editor.open('Separate')
+        with self.assertRaises(ValueError):
+            rpc('getDeckConfigsForUpdate', read)
+
+    def test_filtered_deck_options_use_anki_rebuild(self):
+        self.add()
+        self.add('本', 'book')
+        self.add('水', 'water', deck='Other')
+        deck = self.col.sched.get_or_create_filtered_deck(0)
+        deck.name = 'Practice'
+        deck.config.search_terms[0].search = 'deck:JP is:new'
+        del deck.config.search_terms[1:]
+        self.col.sched.add_or_update_filtered_deck(deck)
+        editor = DeckOptions(self.col)
+        data = editor.open('Practice')
+        self.assertTrue(data['filtered'])
+        self.assertTrue(self.session.overview('Practice')['filtered'])
+        self.assertNotIn(8, dict(data['orders']))
+        self.col.set_config('fsrs', True)
+        self.assertIn(8, dict(editor.orders()))
+        data.update(name='Drill', reschedule=False, preview=[90, 720, 120])
+        data['terms'][0]['limit'] = 1
+        data['terms'].append(dict(search='deck:Other is:new', limit=5, order=1))
+        self.assertEqual(editor.update_filtered(data), 'Drill')
+        updated = editor.open('Drill')
+        self.assertEqual(updated['terms'], data['terms'])
+        self.assertEqual(updated['preview'], data['preview'])
+        self.assertFalse(updated['reschedule'])
+        self.assertTrue(self.session.overview('Drill')['available'])
+        self.assertFalse(self.session.overview('Drill', 'empty')['available'])
+        self.assertTrue(self.session.overview('Drill', 'rebuild')['available'])
+        for name, value in [('id', '1'), ('preview', [-1, 0, 0]), ('terms', []), ('name', 'Other')]:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                editor.update_filtered({**data, name: value})
 
     def test_deck_package_import_and_invalid_files(self):
         self.add()

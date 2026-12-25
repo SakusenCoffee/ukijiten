@@ -42,6 +42,7 @@ function ankiCardAppearance() {
     '<div class="definition"><span class="example-sentence"></span></div><div class="pitch-row"></div></div>'+
     '<span class="anki-panel-color" style="color:var(--ui-panel,light-dark(#fff,#202124))"></span>'+
     '<span class="anki-muted-color" style="color:var(--muted)"></span>'+
+    '<span class="anki-on-color" style="color:var(--ui-on,#201822)"></span>'+
     '<span class="anki-accent-color" style="color:var(--ui-active,var(--accent))"></span>';
   doc.getElementById('lookup-area').append(sample);
   const style = selector => window.top.getComputedStyle(sample.querySelector(selector));
@@ -53,7 +54,8 @@ function ankiCardAppearance() {
       headword:style('h3').color, reading:style('.reading').color, pitch:style('.pitch-row').color,
       definition:style('.definition').color, example:style('.example-sentence').color,
       panel:night === darkControls ? style('.anki-panel-color').color : night ? '#202124' : '#fff',
-      muted:style('.anki-muted-color').color, accent:style('.anki-accent-color').color
+      muted:style('.anki-muted-color').color, accent:style('.anki-accent-color').color,
+      on:style('.anki-on-color').color
     };
   } finally {
     sample.remove();
@@ -68,6 +70,9 @@ const ankiGlyphs = {
   login:'M10 4h9a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-9 M3 12h12m-5-5 5 5-5 5',
   logout:'M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9 M9 12h12m-5-5 5 5-5 5',
   import:'M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6',
+  settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+  gear:'M9.4 3.8 10 2h4l.6 1.8 2 .9 1.8-.8 2.8 2.9-.8 1.7.8 2 1.8.6v3.8l-1.8.6-.8 2 .8 1.7-2.8 2.9-1.8-.8-2 .9L14 24h-4l-.6-1.8-2-.9-1.8.8-2.8-2.9.8-1.7-.8-2-1.8-.6v-3.8l1.8-.6.8-2-.8-1.7 2.8-2.9 1.8.8z M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  close:'M5 5l14 14M19 5 5 19',
   audio:'M3 9v6h4l5 4V5L7 9H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
 };
 function ankiGlyph(name) {
@@ -90,18 +95,30 @@ function showAnkiPane() {
         '<button id="anki-login" class="anki-primary">'+ankiGlyph('login')+'<span>Log in to AnkiWeb</span></button>',
       '</div>',
       '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks" hidden>'+ankiGlyph('refresh')+'</button>',
+      '<button id="anki-settings" title="Anki settings" aria-label="Anki settings" aria-expanded="false" aria-controls="anki-preferences" hidden>'+ankiGlyph('settings')+'</button>',
       '<button id="anki-sync" hidden>'+ankiGlyph('sync')+'<span>Sync</span></button>',
       '<button id="anki-logout" title="Sign out of AnkiWeb" aria-label="Sign out of AnkiWeb" aria-expanded="false" aria-controls="anki-signout" hidden>'+ankiGlyph('logout')+'</button>',
+    '</div>',
+    '<div id="anki-preferences" role="group" aria-label="Anki settings" hidden>',
+      '<label><input type="checkbox" role="switch" data-pref="fourButtons">Four answer buttons</label>',
+      '<label>Next day starts at <select data-pref="rollover"></select></label>',
+      '<label>Learn ahead <input type="number" min="0" max="999" data-pref="learnAhead">min</label>',
+      '<label title="Pause for a study summary after this many minutes. Zero turns it off.">Timebox <input type="number" min="0" max="9999" data-pref="timeLimit">min</label>',
+      '<label><input type="checkbox" role="switch" data-pref="intervals">Show intervals</label>',
+      '<label><input type="checkbox" role="switch" data-pref="remaining">Show remaining counts</label>',
+      '<label><input type="checkbox" role="switch" data-pref="playButtons">Show play buttons on cards</label>',
+      '<label><input type="checkbox" role="switch" data-pref="interrupt">Interrupt audio when answering</label>',
     '</div>',
     '<div id="anki-signout" role="group" aria-label="Sign out of AnkiWeb" hidden>',
       '<span></span><button id="anki-confirm-logout">Sign out</button><button id="anki-cancel-logout">Cancel</button>',
     '</div>',
     '<div class="anki-status" role="status" hidden></div>',
     '<div class="anki-media" role="status" hidden></div>',
-    '<div class="anki-home" hidden>',
+    '<div class="anki-workspace" hidden>',
+    '<div class="anki-home">',
       '<div class="anki-list">',
         '<div class="anki-columns" aria-hidden="true"><span>Deck</span><span>New</span><span>Learn</span><span>Due</span></div>',
-        '<div id="anki-decks" role="listbox" aria-label="Decks"></div>',
+        '<div id="anki-decks" role="grid" aria-label="Decks"></div>',
       '</div>',
       '<div class="anki-result" role="status" hidden></div>',
       '<div class="anki-deck-actions">',
@@ -110,6 +127,30 @@ function showAnkiPane() {
         '<button id="anki-finish-sync" class="anki-primary" hidden>Sync now</button>',
       '</div>',
     '</div>',
+    '<section class="anki-options-pane" aria-label="Deck options" inert>',
+      '<div class="anki-options-heading"><h3></h3>',
+        '<button id="anki-options-close" title="Close deck options" aria-label="Close deck options">'+ankiGlyph('close')+'</button>',
+      '</div>',
+      '<div id="anki-options-surface"></div>',
+      '<form id="anki-filtered" hidden></form>',
+    '</section>',
+    '</div>',
+    '<section class="anki-overview" hidden>',
+      '<header><h3></h3><button id="anki-overview-options" title="Deck options" aria-label="Deck options">'+ankiGlyph('gear')+'</button></header>',
+      '<p class="anki-description"></p>',
+      '<dl><dt>New</dt><dd class="anki-new"></dd><dt>Learning</dt><dd class="anki-learn"></dd><dt>To review</dt><dd class="anki-due"></dd></dl>',
+      '<p class="anki-availability"></p>',
+      '<div class="anki-deck-actions">',
+        '<button id="anki-unbury">Unbury</button><button id="anki-rebuild">Rebuild</button>',
+        '<button id="anki-empty">Empty</button><button id="anki-overview-browse">Browse</button>',
+        '<button id="anki-overview-study" class="anki-primary">Study now</button>',
+      '</div>',
+    '</section>',
+    '<div id="anki-prompt" hidden></div>',
+    '<section class="anki-timebox" hidden>',
+      '<p></p>',
+      '<button id="anki-finish">Finish</button> <button id="anki-continue" class="anki-primary">Continue</button>',
+    '</section>',
     '<div class="anki-welcome" hidden>',
       '<p></p>',
     '</div>',
@@ -119,6 +160,9 @@ function showAnkiPane() {
     '</div>',
     '<div class="anki-session" hidden>',
       '<div class="anki-summary"><span class="anki-deck"></span>',
+        '<button id="anki-auto" aria-pressed="false" title="Auto Advance (Shift+A)" hidden>Auto Advance</button>',
+        '<span class="anki-clock" role="timer" hidden></span>',
+        '<span class="anki-remaining" hidden><span class="anki-new"></span> + <span class="anki-learn"></span> + <span class="anki-due"></span></span>',
         '<form class="anki-search"><input type="search" id="anki-query" autocomplete="off" placeholder="Search cards" aria-label="Search cards"><button>Search</button></form>',
         '<span class="anki-position"></span>',
       '</div>',
@@ -137,6 +181,9 @@ function showAnkiPane() {
   const decks = $('#anki-decks'), queryField = $('#anki-query');
   const rows = new Map();
   const card = $('#anki-card'), ratings = $('.anki-ratings');
+  const options = $('.anki-options-pane'), editor = $('#anki-options-surface');
+  const prompt = $('#anki-prompt'), prefs = $('#anki-preferences'), filtered = $('#anki-filtered');
+  const overview = $('.anki-overview');
   const abort = new AbortController(), {signal} = abort;
   let state = {}, version = -1, selected = '', lastLayout = '', pendingLayout = 0;
   const send = (action, data={}) => app.anki_review(pane.token, action, JSON.stringify(data));
@@ -146,6 +193,135 @@ function showAnkiPane() {
   const text = (node, value) => {
     if (node.textContent !== value) node.textContent = value;
   };
+  const auto = $('#anki-auto'), clock = $('.anki-clock');
+  auto.onclick = () => act('autoAdvance');
+  let started = 0, stopped = 0, clockTick = 0;
+  function updateClock() {
+    clearTimeout(clockTick);
+    const elapsed = (stopped || performance.now()) - started;
+    const limit = state.timing.maxTaken ?? 60;
+    const seconds = Math.min(limit, Math.floor(elapsed / 1000));
+    text(clock, Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));
+    if (!stopped && seconds < limit) clockTick = setTimeout(updateClock, 1000 - elapsed % 1000);
+  }
+  function showTiming(newCard) {
+    const {mode,timing,ready,busy,autoAdvance,back} = state;
+    auto.hidden = mode !== 'study' || !(timing.secondsToShowQuestion || timing.secondsToShowAnswer);
+    auto.setAttribute('aria-pressed',String(autoAdvance));
+    auto.disabled = busy || !ready;
+    clock.hidden = mode !== 'study' || !timing.timer;
+    if (clock.hidden) {
+      clearTimeout(clockTick);
+      return;
+    }
+    if (newCard) {
+      started = performance.now();
+      stopped = 0;
+    }
+    if (!stopped && back && timing.stopTimerOnAnswer) stopped = performance.now();
+    updateClock();
+  }
+  for (let h=0; h<24; h++) {
+    $('[data-pref=rollover]').add(new Option(String(h).padStart(2,'0')+':00',h));
+  }
+  function togglePreferences(open) {
+    prefs.hidden = !open;
+    $('#anki-settings').setAttribute('aria-expanded',String(open));
+    if (open) showSignout(false);
+  }
+  $('#anki-settings').onclick = () => togglePreferences(prefs.hidden);
+  $('#anki-continue').onclick = () => act('continue');
+  $('#anki-finish').onclick = () => act('home');
+  prefs.onchange = event => {
+    const field = event.target;
+    if (!field.dataset.pref || !field.checkValidity() || field.value === '') return;
+    const value = field.type === 'checkbox' ? field.checked : Number(field.value);
+    if (value !== state.preferences[field.dataset.pref]) {
+      act('preference',{name:field.dataset.pref, value});
+    }
+  };
+  function showPreferences(values) {
+    for (const field of prefs.querySelectorAll('[data-pref]')) {
+      const value = values[field.dataset.pref];
+      if (field.type === 'checkbox') field.checked = !!value;
+      else if (field !== document.activeElement && field.value !== String(value)) field.value = value;
+    }
+  }
+  function showOverview() {
+    const data = state.overview;
+    text($('.anki-overview h3'),state.deck);
+    text($('.anki-description'),data.description || '');
+    $('.anki-description').hidden = !data.description;
+    overview.querySelectorAll('dd').forEach((dd,i) => text(dd,String(data.counts[i])));
+    let message = '';
+    if (!data.available) {
+      if (data.nextLearn != null) message = 'Next learning card in '+Math.max(1,Math.ceil(data.nextLearn/60))+' min';
+      else message = data.limit ? 'Daily limit reached' : 'No cards due';
+    }
+    text($('.anki-availability'),message);
+    $('.anki-availability').hidden = !message;
+    $('#anki-overview-study').disabled = state.busy || !data.available;
+    $('#anki-unbury').hidden = !data.buried;
+    $('#anki-empty').hidden = $('#anki-rebuild').hidden = !data.filtered;
+  }
+  for (const action of ['study','browse','options']) {
+    $('#anki-overview-'+action).onclick = () => act(action,{deck:state.deck});
+  }
+  for (const action of ['unbury','empty','rebuild']) {
+    $('#anki-'+action).onclick = () => act(action);
+  }
+  $('#anki-options-close').onclick = () => act('home');
+  function buildFiltered(data) {
+    // Filtered decks use a different form in Anki. Keep both searches and
+    // the original enum values, including FSRS-only retrievability orders.
+    filtered.dataset.did = data.id;
+    filtered.innerHTML = [
+      '<label>Name <input name="deckName" required></label>',
+      '<fieldset></fieldset>',
+      '<label><input type="checkbox" name="second" role="switch">Second filter</label>',
+      '<fieldset></fieldset>',
+      '<label><input type="checkbox" name="reschedule" role="switch">Reschedule cards based on my answers</label>',
+      '<fieldset class="anki-delays"><legend>Preview delays (seconds)</legend></fieldset>',
+      '<button class="anki-primary" type="submit">Rebuild</button>',
+    ].join('');
+    const fields = filtered.elements, groups = filtered.querySelectorAll('fieldset');
+    fields.deckName.value = data.name;
+    fields.second.checked = data.terms.length > 1;
+    fields.reschedule.checked = data.reschedule;
+    for (let i=0;i<2;i++) {
+      const term = data.terms[i] || {search:'',limit:20,order:1};
+      groups[i].innerHTML = '<label>Search <input type="text"></label>'+
+        '<label>Limit <input type="number" min="1" max="99999" required></label>'+
+        '<label>Order <select></select></label>';
+      const [search,limit,order] = groups[i].elements;
+      search.value = term.search;
+      limit.value = term.limit;
+      for (const [value,label] of data.orders) order.add(new Option(label,value));
+      order.value = term.order;
+      if (order.selectedIndex<0) order.value = 1;
+    }
+    for (const [i,name] of ['Again','Hard','Good'].entries()) {
+      const field = document.createElement('label');
+      field.innerHTML = name+' <input type="number" min="0" max="99999" required>';
+      field.lastElementChild.value = data.preview[i];
+      groups[2].append(field);
+    }
+    const configure = () => {
+      groups[1].hidden = groups[1].disabled = !fields.second.checked;
+      groups[2].hidden = groups[2].disabled = fields.reschedule.checked;
+    };
+    filtered.onchange = configure;
+    configure();
+    filtered.onsubmit = event => {
+      event.preventDefault();
+      const terms = Array.from(groups).slice(0,fields.second.checked?2:1).map(group=>{
+        const [search,limit,order] = group.elements;
+        return {search:search.value,limit:limit.valueAsNumber,order:Number(order.value)};
+      });
+      act('saveFiltered',{id:data.id,name:fields.deckName.value,terms,
+        reschedule:fields.reschedule.checked,preview:Array.from(groups[2].elements,f=>f.valueAsNumber)});
+    };
+  }
   function choose(option, notify = false) {
     const old = rows.get(selected);
     if (notify && old === option) return;
@@ -185,12 +361,19 @@ function showAnkiPane() {
     for (const name of names) {
       const option = document.createElement('div');
       option.className = 'anki-option';
-      option.role = 'option';
+      option.role = 'row';
       option.setAttribute('aria-selected','false');
       option.title = name;
       option.tabIndex = -1;
       option.innerHTML = '<span class="anki-name"></span><span class="anki-new"></span><span class="anki-learn"></span><span class="anki-due"></span>';
       option.firstChild.textContent = name;
+      for (const cell of option.children) cell.role = 'gridcell';
+      const gear = document.createElement('button');
+      gear.className = 'anki-gear';
+      gear.title = 'Deck options for '+name;
+      gear.setAttribute('aria-label',gear.title);
+      gear.innerHTML = ankiGlyph('gear');
+      option.append(gear);
       rows.set(name,option);
       updateCounts(name,state.deckCounts[name]);
       fragment.append(option);
@@ -202,18 +385,22 @@ function showAnkiPane() {
   }
   decks.onclick = event => {
     const node = event.target.closest('.anki-option');
-    if (node && !state.busy) choose(node, true);
-  };
-  decks.ondblclick = event => {
-    const node = event.target.closest('.anki-option');
-    if (node) act('study',{deck:node.title});
+    if (!node || state.busy) return;
+    if (event.target.closest('.anki-gear')) {
+      if (state.mode === 'options' && selected === node.title) act('home');
+      else act('options',{deck:node.title});
+    } else if (node.title === selected) {
+      act('overview',{deck:selected});
+    } else if (state.mode === 'options') {
+      act('select',{deck:node.title});
+    } else choose(node,true);
   };
   let prefix = '', lastTyped = 0;
   decks.onkeydown = event => {
-    if (state.busy || event.isComposing) return;
+    if (state.busy || event.isComposing || event.target.closest('button') || state.mode==='options') return;
     if (event.key === 'Enter' && selected) {
       event.preventDefault();
-      if (!event.repeat) act('study',{deck:selected});
+      if (!event.repeat) act('overview',{deck:selected});
       return;
     }
     if (!['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
@@ -244,6 +431,7 @@ function showAnkiPane() {
     $('#anki-signout').hidden = !open;
     $('#anki-logout').setAttribute('aria-expanded', String(open));
     if (open) {
+      togglePreferences(false);
       text($('#anki-signout span'), state.pendingSync ?
         'Changes are waiting to sync. Sign out and keep them on this device?' :
         'Sign out of AnkiWeb? Decks stay on this device.');
@@ -260,10 +448,16 @@ function showAnkiPane() {
     act('logout');
   };
   pane.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !$('#anki-signout').hidden) {
+    if (event.key !== 'Escape') return;
+    if (!$('#anki-signout').hidden) {
       event.preventDefault();
       event.stopPropagation();
       $('#anki-cancel-logout').click();
+    } else if (!prefs.hidden || ['options','overview'].includes(state.mode)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!prefs.hidden) togglePreferences(false);
+      else act('home');
     }
   });
   for (const name of ['import','flip','next','previous','play']) {
@@ -276,13 +470,20 @@ function showAnkiPane() {
   };
   document.addEventListener('keydown', event => {
     if (!card.isConnected || card.hidden || !state.ready || state.busy ||
-        event.isComposing || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
         event.target.closest?.('input,textarea,select,dialog,[popover],[contenteditable=true]') ||
         (lookupPaneFrame && !lookupPaneFrame.checkVisibility()) ||
         document.querySelector('dialog[open],:popover-open')) return;
     if (!pane.contains(event.target) && event.target !== document.body) return;
     let action;
     const key = event.key.toLowerCase();
+    if (event.shiftKey) {
+      if (key === 'a' && !auto.hidden && !state.typing) {
+        event.preventDefault();
+        if (!event.repeat) act('autoAdvance');
+      }
+      return;
+    }
     if (key === ' ' && !state.typing && (state.mode === 'browse' || !state.back)) action = 'flip';
     if (key === 'r' && !state.typing && state.mode === 'study') action = 'play';
     if (state.mode === 'browse' && !state.typing) {
@@ -292,7 +493,10 @@ function showAnkiPane() {
     if (state.mode === 'study' && state.back && /^[1-4]$/.test(key)) action = 'rate';
     if (!action) return;
     event.preventDefault();
-    if (!event.repeat) act(action,action==='rate'?{index:Number(key)-1}:{});
+    if (event.repeat) return;
+    if (action !== 'rate') act(action);
+    else if (state.preferences.fourButtons) act(action,{index:Number(key)-1});
+    else if (key!=='4') act(action,{index:key==='1' ? 0 : 2});
   },{signal});
 
   // Keep the isolated card surface inside the visible pane, clear of menus.
@@ -302,12 +506,14 @@ function showAnkiPane() {
     if (!card.isConnected) return;
     const frame = lookupPaneFrame?.getBoundingClientRect();
     const outer = window.top, holes = [];
-    let data = {rect:null};
-    if (!card.hidden && card.checkVisibility() &&
-        (!frame || (lookupPaneFrame.checkVisibility({visibilityProperty:true}) &&
-          !outer.document.querySelector('#inline-settings, .lookup-drag-active')))) {
+    const surface = state.prompt ? prompt : state.mode === 'options' ? editor : card;
+    const paneVisible = pane.checkVisibility({visibilityProperty:true}) &&
+      (!frame || (lookupPaneFrame.checkVisibility({visibilityProperty:true}) &&
+        !outer.document.querySelector('#inline-settings, .lookup-drag-active')));
+    let data = {rect:null,paneVisible};
+    if (paneVisible && !surface.hidden && surface.checkVisibility()) {
       const x = frame?.left || 0, y = frame?.top || 0;
-      const rect = card.getBoundingClientRect(), clip = area.getBoundingClientRect();
+      const rect = surface.getBoundingClientRect(), clip = area.getBoundingClientRect();
       const bounds = [rect.left+x,rect.top+y,rect.right+x,rect.bottom+y];
       const limits = [clip.left+x,clip.top+y,clip.right+x,clip.bottom+y];
       if (frame) {
@@ -333,7 +539,7 @@ function showAnkiPane() {
           holes.push([b.left,b.top,b.right,b.bottom]);
         }
       }
-      data = {rect:bounds,clip:limits,holes,
+      data = {rect:bounds,clip:limits,holes,paneVisible,
         active:!frame || lookupPaneFrame.parentNode.classList.contains('lookup-active-pane')};
     }
     const signature = JSON.stringify(data);
@@ -346,7 +552,7 @@ function showAnkiPane() {
     if (!pendingLayout) pendingLayout = requestAnimationFrame(layout);
   }
   const geometry = new ResizeObserver(queueLayout);
-  for (const node of [area, pane, card, lookupPaneFrame]) if (node) geometry.observe(node);
+  for (const node of [area, pane, card, editor, prompt, lookupPaneFrame]) if (node) geometry.observe(node);
   const outerPanel = window.top.document.querySelector('.panel');
   let lastAppearance = '', nextAppearance = 0;
   const appearanceChanges = new MutationObserver(() => {
@@ -378,6 +584,7 @@ function showAnkiPane() {
     button?.setAttribute('aria-pressed', String(active));
   };
   pane.release = () => {
+    clearTimeout(clockTick);
     abort.abort();
     geometry.disconnect();
     menus.clear();
@@ -406,7 +613,7 @@ function showAnkiPane() {
     text(status, state.status);
     status.hidden = offline || !state.status || (home && finished && !busy);
     const pending = pendingSync && connected;
-    $('#anki-sync').title = pending ? 'Sync your latest reviews with AnkiWeb' : 'Sync with AnkiWeb';
+    $('#anki-sync').title = pending ? 'Sync your changes with AnkiWeb' : 'Sync with AnkiWeb';
     $('#anki-sync').classList.toggle('anki-pending', pending);
     const finish = home && finished && pending && !media;
     $('#anki-finish-sync').hidden = !finish;
@@ -424,38 +631,63 @@ function showAnkiPane() {
       return;
     }
     const before = state.mode;
+    const newSurface = state.surfaceVersion !== next.surfaceVersion || state.prompt !== next.prompt;
+    const newCard = newSurface || next.serial !== state.serial || before !== next.mode;
+    if (newSurface) lastLayout = '';
     state = next;
     const {mode,busy,ready,back,connected} = state;
     const study = mode === 'study', browsing = mode === 'browse';
     const hasCard = study || browsing;
-    const home = mode === 'home', offline = mode === 'offline';
+    const home = mode === 'home', offline = mode === 'offline', editing = mode === 'options';
+    const listing = (home || editing) && !state.prompt;
+    const hasFilter = editing && state.options?.filtered;
     const welcome = home && !state.decks.length && state.deckVersion > 0;
     pane.dataset.mode = mode;
     pane.setAttribute('aria-busy',String(busy));
-    $('.anki-home').hidden = !home || !state.decks.length;
+    $('.anki-workspace').hidden = !listing || !state.decks.length;
+    options.inert = !editing;
+    prompt.hidden = !state.prompt;
+    overview.hidden = mode!=='overview';
+    $('.anki-timebox').hidden = mode !== 'timebox';
+    if (state.timebox) {
+      const {cards,minutes} = state.timebox;
+      text($('.anki-timebox p'),cards+' '+(cards===1?'card':'cards')+' studied in '+
+           minutes+' '+(minutes===1?'minute':'minutes'));
+    }
+    filtered.hidden = !hasFilter;
+    editor.hidden = !editing || hasFilter;
+    if (editing) text($('.anki-options-heading h3'),state.deck);
+    if (hasFilter && filtered.dataset.did !== state.options.id) buildFiltered(state.options);
+    if (!editing) filtered.dataset.did = '';
     $('.anki-offline').hidden = !offline;
-    $('.anki-session').hidden = home || offline;
-    $('.anki-welcome').hidden = !welcome;
+    $('.anki-session').hidden = !hasCard && mode !== 'empty';
+    $('.anki-welcome').hidden = !welcome || !!state.prompt;
     if (offline) text($('.anki-error'),state.status);
-    $('#anki-home').hidden = home || offline;
-    $('#anki-refresh').hidden = !home || !state.decks.length;
-    $('#anki-sync').hidden = !connected || offline;
-    $('#anki-logout').hidden = !home || !connected;
+    $('#anki-home').hidden = home || offline || editing;
+    $('#anki-settings').hidden = !home || !state.deckVersion || !!state.prompt;
+    if ($('#anki-settings').hidden) togglePreferences(false);
+    $('#anki-refresh').hidden = !home || !state.decks.length || !!state.prompt;
+    $('#anki-sync').hidden = !connected || offline || editing || !!state.prompt;
+    $('#anki-logout').hidden = !home || !connected || !!state.prompt;
     if (busy || !home || !connected) showSignout(false);
     $('#anki-login').hidden = connected;
     const controls = $('.anki-actions');
-    controls.hidden = !home || !state.deckVersion;
+    controls.hidden = !home || !state.deckVersion || !!state.prompt;
     if (welcome) {
       text($('.anki-welcome p'), connected ? 'No decks in this collection.' :
         'To get your existing decks, choose Download from AnkiWeb when prompted.');
       if (controls.parentNode !== $('.anki-welcome')) $('.anki-welcome').append(controls);
     } else if (controls.parentNode !== $('.anki-head')) $('#anki-refresh').before(controls);
-    for (const node of pane.querySelectorAll('input,button')) node.disabled = busy;
-    if (home) {
+    for (const node of pane.querySelectorAll('select,input,button')) node.disabled = busy;
+    showTiming(newCard);
+    if (home) showPreferences(state.preferences);
+    if (mode === 'overview') showOverview();
+    if (listing) {
       if (version !== state.deckVersion) {
         version = state.deckVersion;
         populate(state.decks);
-      }
+      } else if (selected !== state.deck) choose(rows.get(state.deck));
+      $('.anki-deck-actions').hidden = editing;
       $('#anki-study').disabled = $('#anki-browse').disabled = busy || !selected;
     }
     syncStatus();
@@ -469,6 +701,10 @@ function showAnkiPane() {
     $('.anki-deck').title = $('.anki-deck').textContent;
     text($('.anki-position'),study ? state.reviewed+' reviewed' : mode === 'empty' ? '0 cards' :
       (state.index+1)+' / '+state.total);
+    $('.anki-remaining').hidden = !study || !state.preferences.remaining || !state.remaining.length;
+    if (!$('.anki-remaining').hidden) {
+      $('.anki-remaining').querySelectorAll('span').forEach((node,i)=>text(node,String(state.remaining[i])));
+    }
     card.hidden = !hasCard;
     $('.anki-controls').hidden = !hasCard;
     $('#anki-previous').hidden = $('#anki-next').hidden = !browsing;
@@ -479,13 +715,19 @@ function showAnkiPane() {
     text($('#anki-flip'),back?'Show question':'Show answer');
     for (const node of [$('#anki-play'),$('#anki-flip')]) node.disabled = busy || !ready;
     ratings.hidden = !state.ratings.length;
-    ratings.replaceChildren(...state.ratings.map(([name,time],index)=>{
+    const four = state.preferences.fourButtons;
+    ratings.classList.toggle('anki-binary',!four);
+    ratings.replaceChildren(...state.ratings.flatMap(([name,time],index)=>{
+      if (!four && index!==0 && index!==2) return [];
       const button = document.createElement('button');
       const interval = document.createElement('small');
       interval.textContent = time;
-      const label = name[0].toUpperCase()+name.slice(1);
-      button.append(label,interval);
-      button.title = label+' ('+(index+1)+')';
+      const grade = name[0].toUpperCase()+name.slice(1);
+      const label = four ? grade : index===0 ? 'Fail' : 'Pass';
+      button.append(label);
+      if (state.preferences.intervals !== false) button.append(interval);
+      button.title = grade+' ('+(four ? index+1 : index===0 ? 1 : 2)+')';
+      button.setAttribute('aria-label',four ? grade : label+' · '+grade);
       button.dataset.rating = name;
       button.disabled = busy || !ready;
       button.onclick = () => act('rate',{index});
@@ -495,7 +737,7 @@ function showAnkiPane() {
       area.scrollTop = 0;
       lastLayout = '';
       if (hasCard && !state.typing && !lookupPaneFrame) pane.focus({preventScroll:true});
-      if (before && !busy) animatePaneContent(pane);
+      if (before && !busy && ![mode,before].includes('options')) animatePaneContent(pane);
     }
     queueLayout();
   };

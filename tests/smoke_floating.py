@@ -103,8 +103,9 @@ with tempfile.TemporaryDirectory() as directory:
     shortcut_client=None
     try:
         wait_until(lambda:window.page_loaded)
-        from anki_review_checks import check_anki_review
+        from anki_review_checks import check_anki_review, check_deck_options
         check_anki_review(window, js, wait_until)
+        check_deck_options(window, js, wait_until)
         # Run the same preload code against the helper's per-glyph DOM.
         preload = Path(__file__).resolve().parents[1].joinpath('overlay_gamepad.js').read_text()
         assert js("(()=>{const module={};\n"+preload+r"""

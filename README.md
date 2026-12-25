@@ -118,22 +118,32 @@ See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add
 
 Select the **Anki** stars in the navbar. To review beside a dictionary, split the page or choose **Anki** from the view menu at the top right of a split pane.
 
-Each Ukijiten learner has a separate Anki profile. Ukijiten starts its own instance of the official Anki application on demand. A local add-on connects the review pane to that instance. Your usual Anki window and its collection remain independent.
+Each Ukijiten learner has a private Anki profile. The review pane starts the official Anki runtime on demand. You can keep Anki Desktop open independently. Both programs need to sync to exchange changes.
 
 1. If you have unsynced reviews on another device, sync that device first.
-2. Select **Log in to AnkiWeb** and enter your account details in Anki's sign-in dialog. Anki handles authentication and remembers the account in this profile. A previous browser login does not carry over.
+2. Select **Log in to AnkiWeb** and enter your account details in the pane. Anki handles authentication and remembers the account in this profile. A previous browser login does not carry over.
 3. To bring existing decks into an empty profile, choose **Download from AnkiWeb** if prompted. A **full upload replaces the collection on AnkiWeb**. A full download replaces the local collection. If both copies have changes you need, cancel and check [Anki's sync guide](https://docs.ankiweb.net/manual/syncing) before proceeding.
-4. Wait for the deck list. Media may continue downloading while you study. Each row shows **New**, **Learn** and **Due** counts. Select **Study now**, double-click a row or use the arrow keys and **Enter**. Start typing with the list focused to jump to a deck.
+4. Click a deck to select it. Click the selected deck again or press **Enter** to see its summary. **Study now** starts the selected deck directly. Media may continue downloading while you study.
 5. Choose **Sync** before and after studying, or **Sync now** after finishing a deck. Wait for **Synced** and for any media transfer to finish. Sync your phone with the same account to pick up reviews and new notes.
 
 You can also use **Import deck…** to open an `.apkg` package. Once your cards are local, you can review offline. Signing out keeps the collection on this device. Use a different Ukijiten profile for a different collection.
 
-![Anki deck list and review counts](docs/screenshots/anki-decks.png)
+![Anki deck list with New, Learn and Due counts and a gear on each row](docs/screenshots/anki-decks.png)
 
-Anki chooses the next card, calculates intervals and records each rating. The scheduler uses [FSRS](https://docs.ankiweb.net/deck-options.html#fsrs) when enabled in the collection.
+**Anki settings** opens from the sliders above the deck list. Set **Next day starts at** to the hour when a new study day begins. This is Anki's collection setting and syncs with your other Anki clients. The choice of two or four answer buttons stays local to this profile.
 
-- With the review pane focused, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **1–4** choose the displayed ratings from left to right. **R** replays audio.
+**Deck options** opens from the gear beside each deck. The list slides left to make room for Anki's [deck editor](https://docs.ankiweb.net/manual/deck-options). On narrow panes the editor fills the pane. Editing a shared preset affects every deck using it. Clone the preset for separate settings, or choose **This deck** or **Today only** for a daily limit.
+
+![Anki deck options beside the selected deck in the Tavern theme](docs/screenshots/anki-options.png)
+
+Anki chooses the next card, calculates intervals and records each rating. The scheduler uses FSRS when enabled in the collection.
+
+- **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **R** replays audio.
+- By default, **1** is **Fail** (Again) and **2** is **Pass** (Good). Turn on **Four answer buttons** to use **1–4** for Again, Hard, Good and Easy.
+- After setting question or answer times in Deck options, use **Auto Advance** or **Shift+A** during review. Leaving the pane stops Auto Advance.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
+
+After about eight seconds away from the Anki pane, Ukijiten releases the idle Anki process. Active transfers and saves can finish. Returning checks the current card before restoring your answer.
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 

@@ -1,5 +1,5 @@
 """Local pipe to the dedicated official Anki instance. No AnkiConnect or HTTP."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -18,6 +18,12 @@ UNAVAILABLE = 'Unable to start the private Anki app. Install the dependencies fr
 
 
 @dataclass(frozen=True)
+class Timebox:
+    minutes: int
+    cards: int
+
+
+@dataclass(frozen=True)
 class Card:
     id: str
     deck: str
@@ -30,6 +36,8 @@ class Card:
     replay_question: bool = True
     front_audio: tuple = ()
     back_audio: tuple = ()
+    remaining: tuple = ()
+    timing: dict = field(default_factory=dict)
 
     @classmethod
     def from_anki(cls, content):
@@ -38,7 +46,8 @@ class Card:
         card = cls(content['id'], content['deck'], content['front'], content['back'],
                    content['ordinal'], content.get('serial', 0), tuple(content.get('ratings', ())),
                    content['autoplay'], content['replay_question'],
-                   tuple(content['audio']['q']), tuple(content['audio']['a']))
+                   tuple(content['audio']['q']), tuple(content['audio']['a']),
+                   tuple(content.get('remaining', ())), content.get('timing', {}))
         return fill_markers(card, content['fields']) if content['fields'] else card
 
 
@@ -54,24 +63,31 @@ def client_environment():
     # Do not inject the dictionary's PySide/Chromium settings into Anki's PyQt.
     stripped = {'QT_PLUGIN_PATH', 'QML2_IMPORT_PATH', 'QML_IMPORT_PATH', 'PYTHONPATH',
                 'PYTHONHOME', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'ANKIDEV'}
-    return {key: value for key, value in os.environ.items()
-            if key not in stripped and not key.startswith(('ANKI_', 'QTWEBENGINE_'))}
+    env = {key: value for key, value in os.environ.items()
+           if key not in stripped and not key.startswith(('ANKI_', 'QTWEBENGINE_'))}
+    # Nothing in the private Qt instance should ever claim focus or appear
+    # on the desktop. Anki's questions are presented in the dictionary pane.
+    env['QT_QPA_PLATFORM'] = 'offscreen'
+    return env
 
 
 class Reviewer:
-    def __init__(self, directory, progress=lambda _: None, media_progress=lambda _: None):
+    def __init__(self, directory, progress=lambda _: None, media_progress=lambda _: None, prompt=None):
         self.base = Path(directory).absolute() / 'anki'
         self.progress = progress
         self.media_progress = media_progress
+        self.prompt = prompt
         self.closed = Event()
         self.lock = Lock()
         self.commands = Lock()
+        self.progress_lock = Lock()
         self.process = None
         self.inbox = None
+        self.deck_assets = None
         self.connected = False
         self.reviewed = 0
 
-    def _listen(self, process, inbox):
+    def _listen(self, process, inbox, deck_progress):
         try:
             with process.stdout as stream:
                 for line in stream:
@@ -82,12 +98,20 @@ class Reviewer:
                         self.progress(event['progress'])
                     elif 'media' in event:
                         self.media_progress(event)
+                    elif 'deckProgress' in event:
+                        deck_progress.put(event['deckProgress'])
+                    elif 'prompt' in event:
+                        if self.prompt:
+                            self.prompt(event['prompt'])
+                        elif spec := event['prompt']:
+                            self.respond({'id': spec['id'], 'choice': spec['cancel']})
                     else:
                         inbox.put(event)
         except (OSError, ValueError, RuntimeError):
             pass
         finally:
             inbox.put(None)
+            deck_progress.put(None)
             process.stdin.close()
             process.wait()
 
@@ -100,6 +124,7 @@ class Reviewer:
             if self.closed.is_set():
                 raise ValueError(CLOSED)
             inbox = self.inbox = Queue()
+            deck_progress = self.deck_progress = Queue()
             try:
                 process = self.process = subprocess.Popen(
                     client_command(self.base), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -107,7 +132,8 @@ class Reviewer:
                     bufsize=-1, start_new_session=True)
             except OSError as exc:
                 raise ValueError(UNAVAILABLE) from exc
-            Thread(target=self._listen, args=(process, inbox), daemon=True, name='anki-pipe').start()
+            Thread(target=self._listen, args=(process, inbox, deck_progress),
+                   daemon=True, name='anki-pipe').start()
         try:
             message = inbox.get(timeout=45)
         except Empty:
@@ -116,6 +142,35 @@ class Reviewer:
         if not message or not message.get('ready'):
             self.stop()
             raise ValueError((message or {}).get('error') or UNAVAILABLE)
+        self.deck_assets = Path(message['deckAssets']) if message.get('deckAssets') else None
+
+    def editor_progress(self, method):
+        # Anki supports concurrent progress/abort during FSRS calculations.
+        # Never let one of these messages consume a regular command's reply.
+        with self.progress_lock:
+            with self.lock:
+                inbox = self.deck_progress
+                self._write('deck_progress', [method])
+            result = inbox.get()
+            if result is None:
+                raise ValueError(CLOSED)
+            return {'body': result}
+
+    def _write(self, method, args):
+        if not self.process or self.closed.is_set():
+            raise ValueError(CLOSED)
+        try:
+            line = json.dumps({'method': method, 'args': args}, ensure_ascii=False).encode()
+            self.process.stdin.write(line + b'\n')
+            self.process.stdin.flush()
+        except (ValueError, OSError):
+            raise ValueError(CLOSED) from None
+
+    def respond(self, answer):
+        # The command queue is waiting for the sync to complete. This
+        # answer goes directly to the corresponding Anki dialog.
+        with self.lock:
+            self._write('respond', [answer])
 
     def request(self, method, *args):
         # Serialize reviewer and dictionary requests over the same pipe.
@@ -134,15 +189,8 @@ class Reviewer:
         if start and (not self.process or self.process.poll() is not None):
             self._start()
         with self.lock:
-            process, inbox = self.process, self.inbox
-            if not process or self.closed.is_set():
-                raise ValueError(CLOSED)
-            try:
-                line = json.dumps({'method': method, 'args': args}, ensure_ascii=False).encode()
-                process.stdin.write(line + b'\n')
-                process.stdin.flush()
-            except (ValueError, OSError):
-                raise ValueError(CLOSED) from None
+            inbox = self.inbox
+            self._write(method, args)
         message = inbox.get()
         if message is None:
             self.stop()
@@ -167,6 +215,7 @@ class Reviewer:
             self.process = None
             if self.inbox is not None:
                 self.inbox.put(None)
+                self.deck_progress.put(None)
             if process:
                 try:
                     process.stdin.close()
@@ -184,6 +233,8 @@ class Reviewer:
     def rate(self, serial, index):
         result = self.request('rate', serial, index)
         self.reviewed += 1
+        if result and 'timebox' in result:
+            return Timebox(**result['timebox'])
         return Card.from_anki(result)
 
     def media(self, filename):

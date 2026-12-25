@@ -13,12 +13,20 @@ from anki_card_content import PLAY
 class ReviewSession:
     """One queue, owned and scheduled by the currently open private Anki profile."""
 
-    def __init__(self, collection):
+    def __init__(self, collection, profile_manager=None):
         self.col = collection
+        self.pm = profile_manager
         self.serial = 0
+        self.custom = None
         self.clear()
 
     def clear(self):
+        if self.custom:
+            self.custom.close()
+            self.custom = None
+        self.clear_card()
+
+    def clear_card(self):
         self.ids = []
         self.current = self.presentation = None
         self.revealed = False
@@ -38,16 +46,86 @@ class ReviewSession:
             if deck.deck_id == 1 and not deck.total_including_children and not deck.children:
                 continue
             add(deck)
-        dirty = bool(self.col.db.scalar(
-            'SELECT EXISTS(SELECT 1 FROM revlog WHERE usn=-1) OR EXISTS(SELECT 1 FROM notes WHERE usn=-1)'))
-        return dict(decks=decks, selected=self.col.decks.current()['name'], pending=dirty)
+        # A full download can preserve -1 on configuration rows. Anki's
+        # collection timestamps reflect whether anything has changed since
+        # that sync and avoid scanning the complete review history.
+        dirty = bool(self.col.db.scalar("""
+            SELECT CASE WHEN ls > 0 THEN mod > ls OR scm > ls
+                        ELSE EXISTS(SELECT 1 FROM notes) OR EXISTS(SELECT 1 FROM revlog)
+                   END FROM col
+        """))
+        return dict(decks=decks, selected=self.col.decks.current()['name'], pending=dirty,
+                    preferences=self.preferences())
 
-    def start(self, deck):
+    def preferences(self):
+        prefs = self.col.get_preferences()
+        return dict(fourButtons=bool(self.pm and self.pm.profile.get('ukijitenFourButtons')),
+                    rollover=prefs.scheduling.rollover,
+                    learnAhead=prefs.scheduling.learn_ahead_secs // 60,
+                    timeLimit=prefs.reviewing.time_limit_secs // 60,
+                    playButtons=not prefs.reviewing.hide_audio_play_buttons,
+                    interrupt=prefs.reviewing.interrupt_audio_when_answering,
+                    intervals=prefs.reviewing.show_intervals_on_buttons,
+                    remaining=prefs.reviewing.show_remaining_due_counts)
+
+    def set_preference(self, name, value):
+        # The layout is local. Anki owns the collection preferences, including
+        # the day rollover shared with other clients through an ordinary sync.
+        if name == 'fourButtons' and type(value) is bool and self.pm:
+            self.pm.profile['ukijitenFourButtons'] = value
+            self.pm.save()
+        else:
+            prefs = self.col.get_preferences()
+            if name == 'rollover' and type(value) is int and 0 <= value <= 23:
+                prefs.scheduling.rollover = value
+            elif name == 'learnAhead' and type(value) is int and 0 <= value <= 999:
+                prefs.scheduling.learn_ahead_secs = value * 60
+            elif name == 'timeLimit' and type(value) is int and 0 <= value <= 9999:
+                prefs.reviewing.time_limit_secs = value * 60
+            elif name == 'playButtons' and type(value) is bool:
+                prefs.reviewing.hide_audio_play_buttons = not value
+            elif name == 'interrupt' and type(value) is bool:
+                prefs.reviewing.interrupt_audio_when_answering = value
+            elif name == 'intervals' and type(value) is bool:
+                prefs.reviewing.show_intervals_on_buttons = value
+            elif name == 'remaining' and type(value) is bool:
+                prefs.reviewing.show_remaining_due_counts = value
+            else:
+                raise ValueError('Check the Anki preference and try again.')
+            self.col.set_preferences(prefs)
+        return self.home()
+
+    def select(self, deck):
         self.clear()
         selected = self.col.decks.by_name(deck)
         if not selected:
             raise ValueError('Refresh the deck list and try again.')
         self.col.decks.select(selected['id'])
+        return selected
+
+    def overview(self, deck, action=''):
+        from anki.collection import StripHtmlMode
+
+        selected = self.select(deck)
+        sched = self.col.sched
+        if action == 'unbury':
+            sched.unbury_deck(selected['id'])
+        elif action == 'rebuild' and selected.get('dyn'):
+            sched.rebuild_filtered_deck(selected['id'])
+        elif action == 'empty' and selected.get('dyn'):
+            sched.empty_filtered_deck(selected['id'])
+        queue = sched.get_queued_cards()
+        info = sched.congratulations_info()
+        description = self.col._backend.strip_html(text=info.deck_description, mode=StripHtmlMode.NORMAL)
+        return dict(counts=[queue.new_count, queue.learning_count, queue.review_count],
+                    description=description, available=bool(queue.cards),
+                    buried=info.have_sched_buried or info.have_user_buried,
+                    filtered=info.is_filtered_deck, limit=info.new_remaining or info.review_remaining,
+                    nextLearn=info.secs_until_next_learn if info.learn_remaining else None)
+
+    def start(self, deck):
+        self.select(deck)
+        self.col.startTimebox()
         return self.next_card()
 
     def next_card(self):
@@ -57,12 +135,23 @@ class ReviewSession:
             return None
         top = queue.cards[0]
         card = Card(self.col, backend_card=top.card)
+        top.states.current.custom_data = top.card.custom_data
+        if script := self.col.get_config('cardStateCustomizer'):
+            if self.custom is None:
+                from anki_scheduling import CustomScheduling
+                self.custom = CustomScheduling()
+            self.custom.apply(script, top)
         self.serial += 1
         self.current, self.presentation = card, top
         self.revealed = False
         labels = self.col.sched.describe_next_states(top.states)
         data = self.render(card)
         data['serial'] = self.serial
+        data['remaining'] = [queue.new_count, queue.learning_count, queue.review_count]
+        conf = self.col.decks.config_dict_for_deck_id(card.current_deck_id())
+        data['timing'] = {key: conf.get(key) for key in (
+            'maxTaken', 'timer', 'stopTimerOnAnswer', 'secondsToShowQuestion',
+            'secondsToShowAnswer', 'waitForAudio', 'questionAction', 'answerAction')}
         data['ratings'] = list(zip(('again', 'hard', 'good', 'easy'), labels))
         card.start_timer()
         return data
@@ -73,23 +162,34 @@ class ReviewSession:
         self.revealed = True
 
     def rate(self, serial, rating):
-        if not self.revealed or self.current is None or serial != self.serial:
-            raise ValueError('This card is no longer active.')
         grades = (CardAnswer.AGAIN, CardAnswer.HARD, CardAnswer.GOOD, CardAnswer.EASY)
         if type(rating) is not int or not 0 <= rating < len(grades):
             raise ValueError('Choose one of the four ratings.')
+        card, shown = self.take_answer(serial)
+        answer = self.col.sched.build_answer(card=card, states=shown.states, rating=grades[rating])
+        self.col.sched.answer_card(answer)
+        if elapsed := self.col.timeboxReached():
+            return dict(timebox=dict(minutes=round(elapsed[0] / 60), cards=elapsed[1]))
+        return self.next_card()
+
+    def bury(self, serial):
+        card, _ = self.take_answer(serial)
+        self.col.sched.bury_cards([card.id])
+        return self.next_card()
+
+    def take_answer(self, serial):
+        if not self.revealed or self.current is None or serial != self.serial:
+            raise ValueError('This card is no longer active.')
         card, shown = self.current, self.presentation
         # Retire the presentation before committing the grade. A lost reply or
         # a failed render of the next card must never trigger a second review.
-        self.clear()
+        self.clear_card()
         queue = self.col.sched.get_queued_cards()
         # Scheduling states include elapsed learning time. Compare the card
         # itself and grade with the exact intervals shown by Anki.
         if not queue.cards or queue.cards[0].card != shown.card:
             raise ValueError('The review queue changed. Reopen the deck.')
-        answer = self.col.sched.build_answer(card=card, states=shown.states, rating=grades[rating])
-        self.col.sched.answer_card(answer)
-        return self.next_card()
+        return card, shown
 
     def search(self, deck, query):
         self.clear()

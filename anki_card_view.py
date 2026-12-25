@@ -24,6 +24,12 @@ def register_card_scheme():
         scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
         scheme.setFlags(QWebEngineUrlScheme.Flag.SecureScheme)
         QWebEngineUrlScheme.registerScheme(scheme)
+    if not QWebEngineUrlScheme.schemeByName(b'ukideck').name():
+        scheme = QWebEngineUrlScheme(b'ukideck')
+        scheme.setSyntax(QWebEngineUrlScheme.Syntax.Host)
+        flags = QWebEngineUrlScheme.Flag
+        scheme.setFlags(flags.SecureScheme | flags.CorsEnabled | flags.FetchApiAllowed)
+        QWebEngineUrlScheme.registerScheme(scheme)
 
 
 # The note supplies layout, interactions and media. Keep the dictionary
@@ -71,7 +77,7 @@ def theme_script(appearance):
     # Install the same computed colors at first paint and on live theme
     # changes. CSS values never become executable markup or selectors.
     values = {key: appearance[key] for key in (
-        'font', 'headword', 'reading', 'definition', 'example', 'pitch', 'panel', 'muted', 'accent'
+        'font', 'headword', 'reading', 'definition', 'example', 'pitch', 'panel', 'muted', 'accent', 'on'
     ) if isinstance(appearance.get(key), str)}
     encoded = json.dumps(values).replace('<', r'\u003c')
     night = 'true' if appearance.get('night') else 'false'
@@ -87,7 +93,7 @@ def theme_script(appearance):
     }})();"""
 
 
-def card_document(card, back, appearance):
+def card_document(card, back, appearance, typed_answer='', play_buttons=True):
     markup = card.back if back else card.front
     mode = 'nightMode night_mode' if appearance.get('night') else ''
     platform = {'darwin': 'mac', 'win32': 'win'}.get(sys.platform, 'linux')
@@ -97,6 +103,8 @@ def card_document(card, back, appearance):
         src = quote(name, safe='')
         if name.lower().endswith(('.mp4', '.webm', '.ogv')):
             return f'<video src="{src}" controls preload="none"></video>'
+        if not play_buttons:
+            return ''
         return (f'<a class="replay-button soundLink" href="#" aria-label="Replay audio" '
                 f'onclick="const a=this.querySelector(\'audio\');a.currentTime=0;a.play();return false">'
                 f'<svg class="playImage" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14"/>'
@@ -104,6 +112,13 @@ def card_document(card, back, appearance):
 
     markup = SOUND.sub(sound, markup)
     compare = COMPARE_TYPED if 'id="typedResponse"' in markup else ''
+    if typed_answer:
+        value = json.dumps(typed_answer).replace('<', r'\u003c')
+        if back:
+            compare += f'sessionStorage.setItem("ukiAnswer{int(card.id)}",{value});'
+        else:
+            markup += (f'<script>{{const field=document.querySelector("input#typeans");'
+                       f'if(field){{field.value={value};field.dispatchEvent(new Event("input"))}}}}</script>')
     return f"""<!doctype html>
 <html class="{platform} {mode}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline';
@@ -203,6 +218,9 @@ class _CollectionMedia(QWebEngineUrlSchemeHandler):
         if url.path() == '/' and url.query() == self.revision and self.document:
             self.reply(job, 'text/html', self.document)
             return
+        if url.path() == '/' and url.query() == 'audio':
+            self.reply(job, 'text/html', b'<!doctype html><title>Audio</title>')
+            return
         name = url.path(QUrl.ComponentFormattingOption.FullyDecoded)[1:]
         mime = mimetypes.guess_type(name)[0] or ''
         if (not mime.startswith(('image/', 'audio/', 'video/', 'font/'))
@@ -265,6 +283,8 @@ class CardView(PaneSurface):
         self.setAcceptDrops(False)
         self.revision = 0
         self.pending_appearance = None
+        self.audio_page = None
+        self.pending_audio = ()
         self.loadFinished.connect(self.loaded)
 
     def loaded(self, ok):
@@ -294,24 +314,57 @@ class CardView(PaneSurface):
         self.handler.document = data
         self.setUrl(QUrl('ukicard://view/?' + self.handler.revision))
 
-    def show_card(self, card, back, appearance):
-        self.navigate(card_document(card, back, appearance))
+    def show_card(self, card, back, appearance, typed_answer='', play_buttons=True):
+        self.navigate(card_document(card, back, appearance, typed_answer, play_buttons))
 
-    def play_audio(self, filenames):
+    def play_audio(self, filenames, interrupt=True):
+        page = self.page()
+        if not interrupt:
+            # Only this preference needs an audio context that survives
+            # turning over the card. Keep it on the private media origin.
+            if not self.audio_page:
+                self.audio_page = _CardPage(self.profile_private, self)
+                self.audio_page.revision = 'audio'
+                self.audio_page.settings().setAttribute(
+                    QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
+                self.audio_page.loadFinished.connect(self.audio_ready)
+                self.pending_audio = filenames
+                self.audio_page.setUrl(QUrl('ukicard://view/?audio'))
+                return
+            if self.audio_page.isLoading():
+                self.pending_audio = filenames
+                return
+            page = self.audio_page
         sources = json.dumps([quote(name, safe='') for name in filenames])
-        self.page().runJavaScript("""
+        page.runJavaScript("""
         (sources => {
             const previous = window.ukiPlayback;
-            if (previous) previous.pause();
-            const audio = window.ukiPlayback = new Audio();
+            const audio = window.ukiPlayback ??= new Audio();
             const playNext = () => {
-                if (audio !== window.ukiPlayback || !sources.length) return;
+                if (audio.onended !== playNext || !sources.length) return;
                 audio.src = sources.shift();
                 audio.play().catch(playNext);
             };
             audio.onended = playNext;
-            playNext();
+            if (!previous || audio.paused || location.search !== '?audio') playNext();
         })(""" + sources + ")")
+
+    def audio_ready(self, ok):
+        if self.sender() is self.audio_page and ok and self.present and self.pending_audio:
+            self.play_audio(self.pending_audio, interrupt=False)
+            self.pending_audio = ()
+
+    def audio_active(self):
+        return self.page().recentlyAudible() or bool(
+            self.audio_page and (self.audio_page.isLoading() or self.audio_page.recentlyAudible()))
+
+    def set_present(self, visible, duration=0):
+        if not visible and self.audio_page:
+            self.audio_page.setAudioMuted(True)
+            self.audio_page.deleteLater()
+            self.audio_page = None
+            self.pending_audio = ()
+        super().set_present(visible, duration)
 
     def set_appearance(self, appearance):
         # Reloading loses the typed response, playback position and scroll.
@@ -325,5 +378,6 @@ class CardView(PaneSurface):
             self.navigate(b'<!doctype html><title></title>')
 
     def shutdown(self):
+        self.set_present(False)
         super().shutdown()
         self.handler.shutdown()

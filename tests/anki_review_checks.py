@@ -194,7 +194,7 @@ def check_anki_review(window, js, wait_until):
             wait_until(lambda: review.appearance['headword'] != before['headword'])
             wait_until(lambda: card_js('getComputedStyle(document.body).color') == review.appearance['definition'])
             assert card_js('document.querySelector("#typeans").value') == 'water r123'
-            QTest.keyClick(field, Qt.Key.Key_Return)
+            QTest.keyClick(review.view.focusProxy() or review.view, Qt.Key.Key_Return)
             wait_until(lambda: ready() and review.back)
             assert card_js('document.querySelector("#typedResponse").textContent') == 'water r123'
             assert card_js('document.querySelector("#typedResponse .typeBad").textContent') == ' r123'
@@ -222,7 +222,7 @@ def check_anki_review(window, js, wait_until):
         click('anki-button')
         wait_until(lambda: ready() and review.back and js("!!document.querySelector('[data-rating=good]:enabled')"))
         assert card_js('document.querySelector("#qa").textContent') == 'water'
-        assert js("document.querySelector('[data-rating=good]').textContent") == 'Good5d'
+        assert js("document.querySelector('[data-rating=good]').textContent") == 'Pass5d'
         js("for(let i=0;i<2;i++)document.querySelector('[data-rating=good]').click()")
         wait_until(lambda: enabled('anki-finish-sync') and review.mode == 'home')
         assert state['reviews'] == ['good']
@@ -248,10 +248,123 @@ def check_anki_review(window, js, wait_until):
         state['online'] = True
         click('anki-reconnect')
         wait_until(lambda: enabled('anki-study') and review.mode == 'home')
-        with patch('anki_pane.QFileDialog.getOpenFileName', return_value=(str(Path(root) / 'test.apkg'), '')):
-            click('anki-import')
-            wait_until(lambda: 'Import' in review.decks and not review.busy)
+        package = Path(root) / 'test.apkg'
+        package.touch()
+        click('anki-import')
+        wait_until(lambda: review.view and review.view.isVisible())
+        assert not review.view.isWindow() and review.view.window() is window
+        review.view.path.setText(str(package))
+        review.view.submit()
+        wait_until(lambda: 'Import' in review.decks and not review.busy)
         click('dictionary-home')
         wait_until(lambda: not review.token)
         assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'false'
         window.release_anki_pane()
+
+
+def check_deck_options(window, js, wait_until):
+    """Use the bundled editor and Anki scheduler, never a desktop collection."""
+    from anki.collection import Collection
+    from anki_options_view import DeckOptionsView
+
+    def click(selector):
+        js(f'document.querySelector({json.dumps(selector)}).click()')
+
+    def editor(script):
+        value = []
+        pane.view.page().runJavaScript(script, value.append)
+        wait_until(lambda: bool(value))
+        return value[0]
+
+    def loaded():
+        return (isinstance(pane.view, DeckOptionsView) and pane.view.ready and
+                pane.view.isVisible() and not pane.busy)
+
+    with TemporaryDirectory() as root, patch.object(window, 'anki_directory', return_value=Path(root)):
+        folder = Path(root) / 'anki' / 'Ukijiten'
+        folder.mkdir(parents=True)
+        col = Collection(str(folder / 'collection.anki2'))
+        col.set_config('fsrs', True)
+        for name in ['Grammar', 'Words']:
+            note = col.new_note(col.models.by_name('Basic'))
+            note['Front'] = name
+            note['Back'] = 'Test'
+            col.add_note(note, col.decks.id(name))
+        col.close()
+        original = window.size()
+        window.resize(1510, 820)
+        click('#anki-button')
+        wait_until(lambda: window.anki_reviewer and window.anki_reviewer.decks, 30)
+        pane = window.anki_reviewer
+        try:
+            wait_until(lambda: js('document.querySelectorAll(".anki-gear").length===2'))
+            selected = 'Grammar' if pane.deck == 'Words' else 'Words'
+            row = f'.anki-option[title="{selected}"]'
+            click(row)
+            wait_until(lambda: pane.deck == selected and pane.mode == 'home')
+            click(row)
+            wait_until(lambda: pane.mode == 'overview' and not pane.busy)
+            assert pane.overview['counts'] == [1, 0, 0]
+            assert not pane.card and not pane.reviewer.reviewed
+            click('#anki-overview-options')
+            wait_until(loaded, 18)
+            assert not pane.view.isWindow() and pane.view.profile_private.isOffTheRecord()
+            assert pane.view.page().webChannel() is None
+            assert pane.view.url().scheme() == 'ukideck'
+            assert editor("document.body.innerText.includes('FSRS parameters')")
+            assert editor("document.body.innerText.includes('Daily Limits')")
+            # This deck's limit must leave its shared preset intact.
+            editor("""[...document.querySelectorAll('button')].find(
+                b=>b.innerText.trim()==='This deck' && b.offsetWidth).click()""")
+            QTest.qWait(130)
+            editor("""(()=>{const e=document.querySelector('input[type=number]');
+                e.focus(); e.value='7'; e.dispatchEvent(new Event('input',{bubbles:true}));
+                e.dispatchEvent(new Event('change',{bubbles:true}));e.blur()})()""")
+            QTest.qWait(120)
+            editor("document.querySelector('button .save').click()")
+            wait_until(lambda: pane.mode == 'overview' and not pane.busy)
+            click('#anki-home')
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            click(row+' .anki-gear')
+            wait_until(loaded)
+            assert editor("document.querySelector('input[type=number]').value") == '7'
+            click('#anki-options-close')
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            click('#anki-settings')
+            assert js("document.querySelector('[data-pref=fourButtons]').checked") is False
+            click('[data-pref=fourButtons]')
+            wait_until(lambda: pane.preferences['fourButtons'] and not pane.busy)
+            js("""(()=>{const f=document.querySelector('[data-pref=rollover]');
+                f.value='2';f.dispatchEvent(new Event('change',{bubbles:true}))})()""")
+            wait_until(lambda: pane.preferences['rollover'] == 2 and not pane.busy)
+            click('#anki-study')
+            wait_until(lambda: pane.card_ready and pane.positioned)
+            click('#anki-flip')
+            wait_until(lambda: pane.back and pane.card_ready)
+            assert js("document.querySelectorAll('.anki-ratings button').length") == 4
+            old, identity = pane.reviewer.process, pane.card.id
+            click('#dictionary-home')
+            wait_until(lambda: not pane.token)
+            pane.release_hidden()
+            wait_until(lambda: old.poll() is not None, 12)
+            assert pane.suspended and pane.view is None and pane.reviewer.process is None
+            click('#anki-button')
+            wait_until(lambda: pane.back and pane.card_ready and not pane.busy, 25)
+            assert pane.card.id == identity and pane.reviewer.reviewed == 0
+            assert pane.preferences['fourButtons'] and pane.preferences['rollover'] == 2
+            click('#dictionary-home')
+            wait_until(lambda: not pane.token)
+        finally:
+            process = pane.reviewer.process
+            window.release_anki_pane()
+            if process:
+                process.wait(timeout=15)
+            window.resize(original)
+        col = Collection(str(folder / 'collection.anki2'))
+        try:
+            selected_config = col.decks.get_deck_configs_for_update(col.decks.id(selected))
+            assert selected_config.current_deck.limits.new == 7
+            assert selected_config.all_config[0].config.config.new_per_day == 20
+            assert not col.db.scalar('select count(*) from revlog')
+        finally:
+            col.close()

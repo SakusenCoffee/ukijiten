@@ -54,7 +54,7 @@ class WordActions(QObject):
         if action in ('choices', 'fields', 'add'):
             pane = self.owner.anki_pane()
             reviewer = pane.reviewer
-            if not pane.token:
+            if pane.away():
                 pane.idle.start()
         recent = None
         if action in ('choices', 'add'):
