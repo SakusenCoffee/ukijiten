@@ -475,22 +475,59 @@ function captureGamepadSettings(local) {
     <label class="capture-gamepad-device">Input device <select data-setting="device"></select></label>
     <div class="capture-gamepad-bindings">
       <div><span>Overlay controls</span><button type="button" data-binding="activate"></button><select data-setting="activation_mode" aria-label="Overlay activation mode"><option value="hold">Hold</option><option value="toggle">Toggle</option></select></div>
+      <div><span>${lookupName} lookup</span><button type="button" data-binding="lookup"></button><select data-setting="lookup_mode" aria-label="${lookupName} lookup mode"><option value="toggle">Toggle</option><option value="hold">Hold</option></select></div>
+      <div class="capture-cursor-row">
+        <span>Cursor</span>
+        <select data-setting="stick" aria-label="Cursor control">
+          <option value="left">L-stick</option><option value="right">R-stick</option>
+          <option value="touchpad">DualSense touchpad</option>
+        </select>
+        <button type="button" class="capture-cursor-preview" aria-controls="capture-cursor-settings"
+          aria-expanded="false" title="Change cursor style and size" aria-label="Change cursor style and size"><img alt=""></button>
+      </div>
+      <section id="capture-cursor-settings" hidden>
+        <div class="capture-cursor-sample"><img alt="Cursor preview"></div>
+        <div>
+          <label>Style <select data-setting="cursor_style">
+            <option value="ring">Ring</option><option value="dot">Dot</option>
+            <option value="crosshair">Crosshair</option><option value="arrow">Arrow</option>
+            <option value="image">Custom image</option>
+          </select></label>
+          <label>Size <input type="range" min="8" max="72" data-setting="cursor_size"><output></output></label>
+          <div><button type="button" class="capture-cursor-choose">Choose image…</button>
+            <button type="button" class="capture-cursor-remove" title="Remove cursor image" aria-label="Remove cursor image">×</button></div>
+        </div>
+      </section>
       <div><span>Move left</span><button type="button" data-binding="left"></button></div>
       <div><span>Move right</span><button type="button" data-binding="right"></button></div>
       <div><span>Move up</span><button type="button" data-binding="up"></button></div>
       <div><span>Move down</span><button type="button" data-binding="down"></button></div>
-      <div><span>${lookupName} lookup</span><button type="button" data-binding="lookup"></button><select data-setting="lookup_mode" aria-label="${lookupName} lookup mode"><option value="toggle">Toggle</option><option value="hold">Hold</option></select></div>
     </div>
     <div class="capture-gamepad-options">
       <label><input type="checkbox" data-setting="auto_lookup"> Look up selected words automatically</label>
       <div><label><input type="checkbox" data-setting="auto_hide"> Auto-hide ${lookupName}</label><label><input type="number" data-setting="hide_seconds" aria-label="${lookupName} auto-hide delay in seconds" min="1" max="120" step="1" required> s</label></div>
-      <label>Cursor stick <select data-setting="stick"><option value="left">L-stick</option><option value="right">R-stick</option></select></label>
+      <div><label><input type="checkbox" data-setting="show_boxes"> Outline scanned words</label>
+        <input type="color" data-setting="box_color" title="Word outline color" aria-label="Word outline color"></div>
     </div>
     <p class="capture-gamepad-status" role="status"></p>`;
   panel.command = request => app.screen_ocr_action('gamepad:' + JSON.stringify(request));
   const fields = [...panel.querySelectorAll('[data-setting]')];
   const bindings = [...panel.querySelectorAll('[data-binding]')];
   const device = fields[0];
+  const preview = panel.querySelector('.capture-cursor-preview');
+  const editor = panel.querySelector('#capture-cursor-settings');
+  const size = editor.querySelector('[data-setting=cursor_size]');
+  const remove = editor.querySelector('.capture-cursor-remove');
+  preview.onclick = () => {
+    editor.hidden = !editor.hidden;
+    preview.setAttribute('aria-expanded', String(!editor.hidden));
+  };
+  editor.querySelector('.capture-cursor-choose').onclick = () => app.screen_ocr_action('choose_cursor');
+  remove.onclick = () => panel.command({action:'remove_image'});
+  size.oninput = () => {
+    editor.querySelector('output').textContent = size.value+' px';
+    panel.style.setProperty('--cursor-size', size.value+'px');
+  };
   let refresh, previousState;
   panel.refreshDevices = () => {
     panel.command({action:'refresh'});
@@ -502,7 +539,7 @@ function captureGamepadSettings(local) {
   };
   for (const field of fields) field.onchange = () => {
     if (field.checkValidity()) panel.command({action:'configure', key:field.dataset.setting,
-      value:field.type === 'checkbox' ? field.checked : field.type === 'number' ? field.valueAsNumber : field.value});
+      value:field.type === 'checkbox' ? field.checked : ['number','range'].includes(field.type) ? field.valueAsNumber : field.value});
   };
   for (const button of bindings) {
     const accept = document.createElement('button');
@@ -548,10 +585,15 @@ function captureGamepadSettings(local) {
     for (const field of fields) {
       const key = field.dataset.setting;
       if (field.type === 'checkbox') field.checked = settings[key];
-      else if (field.type !== 'number' || document.activeElement !== field) field.value = settings[key];
+      else if (!field.matches('input[type=number]:focus,input[type=range]:active')) field.value = settings[key];
       field.disabled = !available || (key === 'auto_hide' || key === 'lookup_mode') && settings.auto_lookup ||
-        key === 'hide_seconds' && (settings.auto_lookup || !settings.auto_hide) || key === 'stick' && settings.device === 'keyboard';
+        key === 'hide_seconds' && (settings.auto_lookup || !settings.auto_hide) || key === 'box_color' && !settings.show_boxes;
+      if (key === 'stick') field.hidden = settings.device === 'keyboard';
     }
+    for (const img of panel.querySelectorAll('img')) if (img.src !== data.cursor_src) img.src = data.cursor_src;
+    editor.querySelector('option[value=image]').disabled = !data.has_image;
+    remove.hidden = !data.has_image;
+    size.oninput();
     for (const button of bindings) {
       const key = button.dataset.binding;
       button.parentElement.querySelector('.binding-accept').hidden = key !== listening || !data.pending;
@@ -565,6 +607,8 @@ function captureGamepadSettings(local) {
     panel.querySelector('.capture-gamepad-status').textContent = !available ? 'Controller input support is unavailable.' :
       data.error || (listening ? data.pending ? 'Click ✓ to save, or the binding to try again.' :
         chord ? 'Release all buttons to review.' : 'Press an input or a combination.' :
+        settings.device !== 'keyboard' && settings.stick === 'touchpad' ?
+          data.has_touchpad ? 'Touch the pad to select the nearest word.' : 'Select a DualSense controller with a readable touchpad.' :
         data.active ? 'Overlay controls active' : '');
   };
   return panel;

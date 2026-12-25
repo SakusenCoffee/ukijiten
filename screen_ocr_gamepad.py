@@ -2,11 +2,13 @@
 import hashlib
 import json
 import math
+import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from time import monotonic
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QIODevice, QObject, QSaveFile, QTimer, Signal
+from ocr_cursor import STYLES, as_url, builtin_cursor, image_cursor
 
 try:
     import evdev
@@ -20,7 +22,8 @@ DEFAULT_BINDINGS = {
     "keyboard": dict(zip(ACTIONS, ("KEY_F8", "KEY_A", "KEY_D", "KEY_W", "KEY_S", "KEY_SPACE"))),
 }
 DEFAULT_SETTINGS = {"device": "auto", "activation_mode": "hold", "lookup_mode": "toggle",
-                    "auto_hide": False, "hide_seconds": 3, "auto_lookup": False, "stick": "left"}
+                    "auto_hide": False, "hide_seconds": 3, "auto_lookup": False, "stick": "left",
+                    "show_boxes": True, "box_color": "#88d7bc", "cursor_style": "ring", "cursor_size": 16}
 BUTTON_ALIASES = {"BTN_DPAD_LEFT": "DPAD_LEFT", "BTN_DPAD_RIGHT": "DPAD_RIGHT",
                   "BTN_DPAD_UP": "DPAD_UP", "BTN_DPAD_DOWN": "DPAD_DOWN"}
 BUTTON_LABELS = {"BTN_SOUTH": "A / Cross", "BTN_EAST": "B / Circle", "BTN_NORTH": "X / Square",
@@ -59,7 +62,9 @@ def scan_devices(known):
                 continue
             device = evdev.InputDevice(path)
             codes = set(device.capabilities(absinfo=False).get(evdev.ecodes.EV_KEY, []))
-            kind = ('controller' if {evdev.ecodes.BTN_SOUTH, evdev.ecodes.BTN_TRIGGER} & codes
+            kind = ('touchpad' if device.info.vendor == 0x054c and 'touchpad' in device.name.lower()
+                    and evdev.ecodes.BTN_TOUCH in codes
+                    else 'controller' if {evdev.ecodes.BTN_SOUTH, evdev.ecodes.BTN_TRIGGER} & codes
                     else 'keyboard' if {evdev.ecodes.KEY_A, evdev.ecodes.KEY_SPACE} <= codes
                     else 'mouse' if evdev.ecodes.BTN_LEFT in codes else '')
             if kind:
@@ -82,6 +87,13 @@ class OverlayGamepad(QObject):
     def __init__(self, directory, send, parent=None):
         super().__init__(parent)
         self.path = Path(directory) / "ocr-gamepad.json"
+        self.image_path = self.path.with_name("ocr-gamepad-cursor.png")
+        self.custom_cursor = ""
+        if self.image_path.is_file():
+            try:
+                self.custom_cursor = as_url(image_cursor(self.image_path))
+            except (OSError, ValueError):
+                pass
         saved = read_json(self.path)
         self.settings = DEFAULT_SETTINGS.copy()
         self.bindings = {kind: {action: [key] for action, key in defaults.items()}
@@ -107,6 +119,8 @@ class OverlayGamepad(QObject):
         self.shortcut_groups = []
         self.shortcut_down = set()
         self.selected = []
+        self.touchpad = None
+        self.touch = {}
         self.down = set()
         self.held_chords = set()
         self.axes = {}
@@ -154,21 +168,48 @@ class OverlayGamepad(QObject):
                 "devices": controllers, "bindings": {action: " + ".join(map(button_label, keys))
                                                    for action, keys in self.bindings[self.kind].items()},
                 "selected": next((self.devices[p][0].name for p in self.selected), ""),
+                "has_touchpad": self.touchpad is not None, "cursor_src": self.cursor_src,
+                "has_image": bool(self.custom_cursor),
                 "active": self.active, "listening": self.listening, "error": self.error,
                 "chord": " + ".join(map(button_label, self.chord)),
                 "pending": self.pending,
                 "waiting": bool(self.listening and not self.selected)}
 
     def set_option(self, key, value):
-        choices = {"activation_mode": ("toggle", "hold"), "lookup_mode": ("toggle", "hold"), "stick": ("left", "right")}
+        choices = {"activation_mode": ("toggle", "hold"), "lookup_mode": ("toggle", "hold"),
+                   "stick": ("left", "right", "touchpad"),
+                   "cursor_style": (*STYLES, "image") if self.custom_cursor else STYLES}
         if key in choices and value in choices[key]:
             self.settings[key] = value
         elif key == "device" and isinstance(value, str) and len(value) <= 128:
             self.settings[key] = value
-        elif key in ("auto_hide", "auto_lookup") and type(value) is bool:
+        elif key in ("auto_hide", "auto_lookup", "show_boxes") and type(value) is bool:
             self.settings[key] = value
+        elif key == "box_color" and isinstance(value, str) and re.fullmatch("#[0-9a-fA-F]{6}", value):
+            self.settings[key] = value.lower()
+        elif key == "cursor_size" and type(value) is int:
+            self.settings[key] = max(8, min(72, value))
         elif key == "hide_seconds" and type(value) in (int, float) and math.isfinite(value):
             self.settings[key] = max(1, min(120, value))
+
+    @property
+    def cursor_src(self):
+        style = self.settings["cursor_style"]
+        return self.custom_cursor if style == "image" else builtin_cursor(style)
+
+    def choose_image(self, path):
+        try:
+            data = image_cursor(path)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            file = QSaveFile(str(self.image_path))
+            if not file.open(QIODevice.OpenModeFlag.WriteOnly) or file.write(data) != len(data) or not file.commit():
+                raise OSError
+        except (OSError, ValueError) as error:
+            self.error = str(error) if isinstance(error, ValueError) else "Could not save that cursor image."
+            self.changed.emit()
+            return
+        self.custom_cursor = as_url(data)
+        self.command({"action": "configure", "key": "cursor_style", "value": "image"})
 
     def command(self, request):
         action = request.get("action")
@@ -176,12 +217,28 @@ class OverlayGamepad(QObject):
             self.discover()
             if request.get("silent"):
                 return
+        elif action == "remove_image":
+            try:
+                self.image_path.unlink(missing_ok=True)
+            except OSError:
+                self.error = "Could not remove the cursor image."
+                self.changed.emit()
+                return
+            self.custom_cursor = ""
+            if self.settings["cursor_style"] == "image":
+                self.settings["cursor_style"] = "ring"
+                self.send_options()
+            self.save()
         elif action == "configure":
             old_device = self.settings["device"]
-            if self.listening:
-                self.finish_recording()
-            self.set_active(False)
+            if request.get("key") in ("device", "activation_mode", "lookup_mode", "auto_lookup"):
+                if self.listening:
+                    self.finish_recording()
+                self.set_active(False)
             self.set_option(request.get("key"), request.get("value"))
+            if request.get("key") == "stick":
+                self.axes.clear()
+                self.reset_touch()
             self.error = ""
             self.save_timer.start()
             if old_device != self.settings["device"]:
@@ -272,6 +329,22 @@ class OverlayGamepad(QObject):
                     if kind == self.kind and (choice in ("auto", "keyboard") or identifier == choice)]
         if self.kind == "controller":
             selected = selected[:1]
+        touchpad = None
+        if selected and self.kind == "controller":
+            # hid-playstation exposes the pad and its touch surface separately.
+            # Match their hardware identifiers, never the system's mouse.
+            controller = self.devices[selected[0]][0]
+            for path, (device, (_, kind)) in self.devices.items():
+                if kind != "touchpad":
+                    continue
+                if ((controller.uniq and controller.uniq == device.uniq) or
+                        (not controller.uniq and controller.phys and controller.phys == device.phys)):
+                    touchpad = path
+                    break
+        pad_changed = touchpad != self.touchpad
+        if pad_changed:
+            self.touchpad = touchpad
+            self.reset_touch()
         if reset or self.selected != selected:
             self.set_active(False)
             self.selected = selected
@@ -280,7 +353,53 @@ class OverlayGamepad(QObject):
             self.axes.clear()
             self.axis_buttons.clear()
             return True
-        return False
+        return pad_changed
+
+    def reset_touch(self):
+        self.touch.clear()
+        if self.active and self.touchpad in self.devices and self.settings["stick"] == "touchpad":
+            try:
+                device = self.devices[self.touchpad][0]
+                # A contact at the same X or Y as the previous one can omit
+                # that axis. Keep the current absolute coordinates as a base.
+                tuple(device.read())
+            except BlockingIOError:
+                pass
+            except OSError:
+                return
+            try:
+                for axis, code in (("x", evdev.ecodes.ABS_X), ("y", evdev.ecodes.ABS_Y)):
+                    info = device.absinfo(code)
+                    if info and info.max > info.min:
+                        self.touch[code] = info
+                        self.touch[axis] = (info.value - info.min) / (info.max - info.min)
+            except OSError:
+                pass
+
+    def read_touch(self, device, event):
+        """Emit one normalized point per finger report. Lifting never moves the cursor."""
+        codes = evdev.ecodes
+        touch = self.touch
+        if event.type == codes.EV_KEY and event.code == codes.BTN_TOUCH:
+            touch["down"] = bool(event.value)
+            touch["dirty"] = True
+        elif event.type == codes.EV_ABS:
+            if event.code == codes.ABS_MT_SLOT:
+                touch["slot"] = event.value
+                return
+            if event.code in (codes.ABS_MT_POSITION_X, codes.ABS_MT_POSITION_Y) and touch.get("slot", 0):
+                return
+            if event.code in (codes.ABS_X, codes.ABS_Y, codes.ABS_MT_POSITION_X, codes.ABS_MT_POSITION_Y):
+                axis = "x" if event.code in (codes.ABS_X, codes.ABS_MT_POSITION_X) else "y"
+                if event.code not in touch:
+                    touch[event.code] = device.absinfo(event.code)
+                limits = touch[event.code]
+                if limits and limits.max > limits.min:
+                    touch[axis] = max(0, min(1, (event.value - limits.min) / (limits.max - limits.min)))
+                    touch["dirty"] = True
+        elif event.type == codes.EV_SYN and event.code == codes.SYN_REPORT:
+            if touch.pop("dirty", False) and touch.get("down") and "x" in touch and "y" in touch:
+                self.send({"action": "touch", "x": touch["x"], "y": touch["y"]})
 
     def configure_shortcut(self, shortcut):
         if self.shortcut == shortcut:
@@ -359,8 +478,9 @@ class OverlayGamepad(QObject):
 
     def send_options(self):
         if self.connected:
-            self.send({"action": "options", **{key: self.settings[key] for key in
-                       ("auto_lookup", "auto_hide", "hide_seconds", "lookup_mode")}})
+            self.send({"action": "options", "cursor_src": self.cursor_src, **{key: self.settings[key] for key in
+                       ("auto_lookup", "auto_hide", "hide_seconds", "lookup_mode",
+                        "show_boxes", "box_color", "cursor_style", "cursor_size")}})
 
     def set_geometry(self, scope, region):
         if (scope, region) == (self.scope, self.region):
@@ -387,6 +507,7 @@ class OverlayGamepad(QObject):
         if self.active == active:
             return
         self.active = active
+        self.reset_touch()
         self.repeats.clear()
         self.lookup_held = False
         if active and self.kind == "controller" and self.selected:
@@ -499,10 +620,15 @@ class OverlayGamepad(QObject):
                      if self.keyboard_observer and kind == "keyboard"}
         shortcuts = {path for path, (_, (_, kind)) in self.devices.items()
                      if self.connected and self.shortcut_groups and kind in ("keyboard", "mouse")}
-        for path in mining | keyboards | shortcuts:
+        touch = {self.touchpad} if self.active and self.settings["stick"] == "touchpad" and self.touchpad else set()
+        for path in mining | keyboards | shortcuts | touch:
             device = self.devices[path][0]
             try:
                 for event in device.read():
+                    if path in touch:
+                        if self.active:
+                            self.read_touch(device, event)
+                        continue
                     if path in shortcuts and event.type == evdev.ecodes.EV_KEY and event.value in (0, 1):
                         self.shortcut_event(event.code, bool(event.value))
                     self.read_input(device, event, mining=path in mining and not self.pending, keyboard=path in keyboards)
@@ -518,6 +644,7 @@ class OverlayGamepad(QObject):
                 elif now >= due:
                     self.send({"action": "move", "direction": action})
                     self.repeats[action] = now + .13
+        if self.active and self.kind == "controller" and self.settings["stick"] != "touchpad":
             pair = ("ABS_X", "ABS_Y") if self.settings["stick"] == "left" else ("ABS_RX", "ABS_RY")
             x, y = (self.axes.get(axis, 0) for axis in pair)
             strength = min(1, math.hypot(x, y))

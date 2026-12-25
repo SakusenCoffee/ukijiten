@@ -523,6 +523,12 @@ class Bridge(QObject):
 
     @Slot(str)
     def screen_ocr_action(self, action):
+        if action == 'choose_cursor':
+            path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose cursor image', '',
+                                                  'Images (*.png *.webp *.jpg *.jpeg *.gif *.bmp *.ico)')
+            if path:
+                self.owner.screen_ocr.gamepad.choose_image(path)
+            return
         if action == 'yomitan' and self.owner.screen_ocr.local_overlay:
             self.owner.open_popup_settings()
             return
@@ -1249,6 +1255,7 @@ class FloatingDictionary(QWidget):
         self.hover_worker = HoverLookup(self)
         self.overlay_context = ''
         if self.screen_ocr.local_overlay:
+            self.screen_ocr.local_overlay.segment = self.segment_overlay_words
             self.screen_ocr.local_overlay.lookup.connect(self.scan_overlay_text)
             self.screen_ocr.local_overlay.dismiss.connect(self.hide_hover_popup)
         self.hover_worker.ready.connect(self.show_hover_results)
@@ -2181,6 +2188,7 @@ class FloatingDictionary(QWidget):
         page_settings['animation'] = self.settings['animation']
         markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
         scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_services.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'profile_page.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
+        scripts += '\n' + (ROOT / 'ocr_words.js').read_text()
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
@@ -2816,6 +2824,15 @@ class FloatingDictionary(QWidget):
         if self.hover_popup and not self.hover_popup.geometry().contains(QCursor.pos()):
             self.hover_worker.cancel()
             self.hover_close_timer.stop()
+
+    def segment_overlay_words(self, texts, ready):
+        # Reuse the dictionary's Chromium word breaker, including its Japanese
+        # dictionary. No second browser or network request is needed.
+        if not self.page_loaded:
+            ready(None)
+            return
+        self.web.page().runJavaScript(f'JSON.stringify({json.dumps(texts)}.map(ocrWordRanges))',
+                                      lambda result: ready(json.loads(result) if result else None))
 
     @Slot(str, QPoint, str)
     def scan_overlay_text(self, text, position, context):

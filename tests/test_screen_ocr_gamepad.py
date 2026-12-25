@@ -2,9 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from threading import Event
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from PySide6.QtCore import QCoreApplication
+from PySide6.QtGui import QColor, QImage
 
 from screen_ocr_gamepad import OverlayGamepad, evdev
 
@@ -152,9 +154,106 @@ class OverlayGamepadTests(unittest.TestCase):
         finally:
             restored.close()
 
+    def test_cursor_and_word_outline_settings_persist_without_deactivating_controls(self):
+        self.assertTrue(self.pad.settings['show_boxes'])
+        self.pad.connected = True
+        self.pad.set_active(True)
+        for key, value in (('box_color','#A3b497'), ('show_boxes',False), ('cursor_size',53),
+                           ('cursor_style','crosshair'), ('stick','touchpad')):
+            self.pad.command({'action':'configure','key':key,'value':value})
+        self.assertTrue(self.pad.active)
+        self.assertTrue(all(message['action']=='options' for message in self.messages[1:]))
+        self.assertEqual(self.messages[-1]['cursor_src'],self.pad.payload()['cursor_src'])
+        self.pad.save()
+        restored = OverlayGamepad(Path(self.directory.name), self.messages.append)
+        try:
+            self.assertEqual(restored.settings, self.pad.settings)
+            self.assertEqual(restored.settings['box_color'],'#a3b497')
+            self.assertEqual(restored.settings['stick'],'touchpad')
+            self.assertFalse(restored.settings['show_boxes'])
+            self.assertEqual(restored.settings['cursor_size'],53)
+            restored.set_option('cursor_size',999)
+            restored.set_option('box_color','transparent')
+            self.assertEqual(restored.settings['cursor_size'],72)
+            self.assertEqual(restored.settings['box_color'],'#a3b497')
+        finally:
+            restored.close()
+
+    def test_cursor_image_is_a_private_resized_copy_and_can_be_removed(self):
+        path = Path(self.directory.name) / 'cursor.png'
+        original = QImage(400,200,QImage.Format.Format_ARGB32)
+        original.fill(QColor(127,123,64,111))
+        self.assertTrue(original.save(str(path)))
+        self.pad.choose_image(path)
+        self.assertEqual(self.pad.settings['cursor_style'],'image')
+        self.assertTrue(self.pad.payload()['has_image'])
+        image = QImage(str(self.pad.image_path))
+        self.assertEqual((image.width(),image.height()),(96,48))
+        self.assertEqual(image.pixelColor(0,0).alpha(),111)
+        path.unlink()
+        self.pad.choose_image(path)
+        self.assertTrue(self.pad.error)
+        self.pad.save()
+        restored = OverlayGamepad(Path(self.directory.name), self.messages.append)
+        try:
+            self.assertEqual(restored.cursor_src, self.pad.cursor_src)
+            restored.command({'action':'remove_image'})
+            self.assertEqual(restored.settings['cursor_style'],'ring')
+            self.assertFalse(restored.image_path.exists())
+            self.assertFalse(restored.payload()['has_image'])
+        finally:
+            restored.close()
+
+    def test_very_thin_cursor_is_still_visible(self):
+        path = Path(self.directory.name) / 'line.png'
+        original = QImage(1, 640, QImage.Format.Format_ARGB32)
+        original.fill(QColor('#ffffff'))
+        self.assertTrue(original.save(str(path)))
+        self.pad.choose_image(path)
+        image = QImage(str(self.pad.image_path))
+        self.assertEqual((image.width(), image.height()), (1, 96))
+
+    @unittest.skipIf(evdev is None, 'requires Linux input support')
+    def test_paired_dualsense_touch_reports_are_word_selection_only(self):
+        codes = evdev.ecodes
+        controller = Mock(uniq='gamepad', phys='')
+        touchpad = Mock(uniq='gamepad', phys='')
+        touchpad.read.return_value = []
+        touchpad.absinfo.side_effect = lambda code: SimpleNamespace(min=0, max=1000, value=100)
+        self.pad.devices = {
+            'a': (controller, ('a','controller')),
+            'b': (Mock(uniq='other',phys=''), ('b','touchpad')),
+            'c': (touchpad, ('c','touchpad')),
+            'd': (Mock(uniq='gamepad',phys=''), ('d','mouse')),
+        }
+        self.pad.settings.update(device='a',stick='touchpad')
+        self.pad.select_devices()
+        self.assertEqual(self.pad.selected, ['a'])
+        self.assertEqual(self.pad.touchpad,'c')
+        self.pad.connected = True
+        self.pad.set_active(True)
+        self.pad.axes = {'ABS_X':1,'ABS_Y':1}
+        self.pad.refresh_at = float('inf')
+        def event(kind, code, value=0):
+            return SimpleNamespace(type=kind, code=code, value=value)
+        sync = event(codes.EV_SYN,codes.SYN_REPORT)
+        controller.read.return_value = []
+        touchpad.read.return_value = [
+            event(codes.EV_KEY,codes.BTN_TOUCH,1), event(codes.EV_ABS,codes.ABS_X,600), sync,
+            event(codes.EV_ABS,codes.ABS_Y,900), sync,
+            event(codes.EV_KEY,codes.BTN_TOUCH,0), sync,
+            event(codes.EV_ABS,codes.ABS_X,0),sync,
+        ]
+        self.pad.poll()
+        self.assertEqual(self.messages[1:], [{'action':'touch','x':.6,'y':.1}, {'action':'touch','x':.6,'y':.9}])
+        self.pad.set_active(False)
+        self.pad.poll()
+        self.assertEqual(self.messages[-1],{'action':'activate','active':False})
+        touchpad.grab.assert_not_called()
+        self.pad.devices['d'][0].grab.assert_not_called()
+
     @unittest.skipIf(evdev is None, 'requires Linux input constants')
     def test_controller_aliases_and_dpad_hat(self):
-        from types import SimpleNamespace
         self.pad.settings['device'] = 'auto'
         codes = evdev.ecodes
         with patch.object(self.pad, 'button') as button:

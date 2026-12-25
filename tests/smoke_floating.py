@@ -109,6 +109,9 @@ with tempfile.TemporaryDirectory() as directory:
         check_review_resume_sync(window, js, wait_until)
         # Run the same preload code against the helper's per-glyph DOM.
         preload = Path(__file__).resolve().parents[1].joinpath('overlay_gamepad.js').read_text()
+        overlay_checks = Path(__file__).with_name('overlay_interactions.js').read_text()
+        result = js("(()=>{const module={};\n"+preload+"\n"+overlay_checks+"\n})()")
+        assert result=='ok', result
         assert js("(()=>{const module={};\n"+preload+r"""
             const d=document.implementation.createHTMLDocument();
             for (const text of ['昨日は雨。','今日は猫を見た！？明日も晴れ。']) {
@@ -1202,6 +1205,9 @@ with tempfile.TemporaryDirectory() as directory:
             if tab == 'mining':
                 assert js("document.getElementById('capture-configuration-tab-mining').textContent") == 'Mined'
                 assert js("!document.getElementById('capture-configuration-mining').querySelector('textarea')")
+            if tab == 'gamepad':
+                from capture_checks import check_gamepad_settings
+                check_gamepad_settings(window, js, wait_until)
             gear = json.loads(js("""(() => {
                 const {x,y,width,height}=document.getElementById('settings').getBoundingClientRect();
                 return JSON.stringify([Math.round(x+width/2),Math.round(y+height/2)]);

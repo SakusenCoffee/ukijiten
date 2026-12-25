@@ -32,6 +32,10 @@ def normalize_boxes(lines, frame_size, offset, scale=(1, 1)):
                 origin, length, factor = (left, width, scale[0]) if key.startswith("x") else (top, height, scale[1])
                 normalized[key] = max(0.0, min(1.0, (float(value) / factor + origin) / length))
             item["bounding_rect"] = normalized
+        # Some models return only a line. The Yomitan renderer needs at least
+        # one source box to subdivide. Keep it independent for scene projection.
+        if not line.get("words") and line.get("text"):
+            line["words"] = [{"text": line["text"], "bounding_rect": line["bounding_rect"].copy()}]
     return lines
 
 
@@ -86,7 +90,7 @@ def strip_advance_marker(line, pixels):
     return {**line, "text": text[:-1].rstrip(), "bounding_rect": box, "words": words[:-1]}
 
 
-def same_overlay(before, after, frame_size):
+def same_overlay(before, after, frame_size, *, stabilizing=False):
     if before is None or len(before) != len(after):
         return False
     width, height = frame_size
@@ -99,6 +103,13 @@ def same_overlay(before, after, frame_size):
             if first["text"] != second["text"]:
                 return False
             a, b = first["bounding_rect"], second["bounding_rect"]
+            # A noisy first pass can still be stable enough to recognize. Once
+            # displayed, move the hit boxes even when only their position changed.
+            if not stabilizing:
+                if any(abs(a[key] - b[key]) * scale >= .5 for key, scale in
+                       (("x1", width), ("x3", width), ("y1", height), ("y3", height))):
+                    return False
+                continue
             tolerance = max(2, (a["y3"] - a["y1"]) * height * 0.20)
             shift_x = abs((a["x1"] + a["x3"]) - (b["x1"] + b["x3"])) * width / 2
             resize_x = abs((a["x3"] - a["x1"]) - (b["x3"] - b["x1"])) * width
@@ -330,7 +341,7 @@ class ScreenRecognition:
                 return {"unchanged": True}
             if first:
                 now = monotonic()
-                if self.candidate is None or not same_overlay(self.candidate[0], first, image.size):
+                if self.candidate is None or not same_overlay(self.candidate[0], first, image.size, stabilizing=True):
                     self.candidate = (first, now)
                     return {"pending": True}
                 if now - self.candidate[1] < options["ocr_stability_seconds"]:

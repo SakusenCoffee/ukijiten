@@ -29,6 +29,7 @@ class OptionsTests(unittest.TestCase):
                        settings={"passthrough_toggle": toggle}, state="running")
             ScreenOcr.passthrough_changed(app, True)
             app.local_overlay.stop.assert_called_once()
+            self.assertIsNone(app.gamepad.region)
             self.assertTrue(app.passthrough_disabled)
             ScreenOcr.passthrough_changed(app, False)
             self.assertEqual(app.passthrough_disabled, toggle)

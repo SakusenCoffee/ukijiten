@@ -103,6 +103,12 @@ Choose **Gamepad → Input device**. The Linux input backend uses `evdev` and re
 
 Click any binding and hold the keys or buttons together. Release all inputs, review the combination and click the checkmark. Cancel to keep the previous binding. Activation and lookup support hold and toggle modes.
 
+**Outline scanned words** is on by default. The outlines appear only while overlay controls are active. Click the color square to change them or uncheck the box to keep just the cursor. Normal mouse scanning remains available. With Ukijiten's built-in overlay, hold **Shift** over a character. With the Yomitan helper, use your configured scan input.
+
+The D-pad and keyboard move by word. The left and right sticks move freely. Under **Cursor**, choose **DualSense touchpad** to select the nearest word by touching the corresponding spot on the pad. This requires a controller with a matching touchpad device that Ukijiten can read.
+
+Click the cursor preview to choose a ring, dot, crosshair or arrow, or use **Choose image…** for a custom pointer. Resize it from 8 to 72 pixels. Ukijiten stores a small copy of the custom image with the input settings.
+
 Movement normally hides the lookup. **Auto-hide** keeps it open until the chosen time expires or another lookup replaces it. Automatic lookup opens the selected word as you move and takes precedence over manual lookup and the timer. The last position is saved relative to the scan area. Game controls apply only to an active, unpaused overlay. The Screen scan shortcut is separate.
 
 ## Screen and manga

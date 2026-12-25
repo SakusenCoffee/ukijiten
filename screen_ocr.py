@@ -354,6 +354,9 @@ class ScreenOcr(QObject):
             self.gamepad.set_active(False)
             if self.local_overlay:
                 self.local_overlay.stop()
+                # Stop releases the local pointer. Resend its saved position
+                # on resume even if we're still scanning the same region.
+                self.gamepad.region = None
             else:
                 self.overlay_socket.write(packet({"type": "overlay_clear"}))
         else:

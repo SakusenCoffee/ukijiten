@@ -13,7 +13,7 @@ from PySide6.QtCore import QPoint
 
 import screen_ocr_engine as engine
 import screen_ocr_worker as worker
-from local_overlay import adjacent, area_rect, targets
+from local_overlay import adjacent, area_rect, nearest, targets, word_targets
 from screen_ocr import DEFAULT_SETTINGS, ScreenOcr
 
 
@@ -135,6 +135,23 @@ class PipelineTests(unittest.TestCase):
         result = engine.normalize_boxes([kept], (641, 481), crop[:2])
         self.assertAlmostEqual(result[0]['bounding_rect']['x1'], 183/641)
 
+    def test_stable_text_tracks_small_position_changes_after_recognition(self):
+        def row(y):
+            return [{'text': '学校', 'bounding_rect': engine.rectangle(.1,.8,.2,.9),
+                     'words': [{'text':'学', 'bounding_rect':engine.rectangle(.1,y,.15,y+.05)}]}]
+        frame = (1280, 720)
+        self.assertTrue(engine.same_overlay(row(.82), row(.825), frame, stabilizing=True))
+        self.assertFalse(engine.same_overlay(row(.82), row(.825), frame))
+        self.assertTrue(engine.same_overlay(row(.82), row(.8201), frame))
+
+    def test_line_only_model_provides_independent_box_for_helper(self):
+        row = {'text':'first word','bounding_rect':engine.rectangle(40,60,240,95),'words':[]}
+        engine.normalize_boxes([row], (500,200), (0,0))
+        self.assertEqual(row['words'][0]['text'],row['text'])
+        worker.place_region_result({'data':[row]}, (.2,.3,.5,.4))
+        self.assertEqual(row['words'][0]['bounding_rect'],row['bounding_rect'])
+        self.assertAlmostEqual(row['bounding_rect']['x1'], .24)
+
     @unittest.skipUnless(importlib.util.find_spec('numpy'), 'Optional OCR environment')
     def test_unmodified_two_pass_input_reuses_first_pass(self):
         scan = engine.ScreenRecognition()
@@ -155,6 +172,42 @@ class PipelineTests(unittest.TestCase):
 
 class LocalOverlayTests(unittest.TestCase):
     display = {'x': -1280, 'y': 100, 'width': 1280, 'height': 720}
+
+    def test_controller_groups_actual_ink_and_skips_punctuation_without_losing_mouse_targets(self):
+        row = {'text': '日本語、学校', 'bounding_rect':engine.rectangle(.02,.90,.20,.96)}
+        row['words'] = [{'text': char, 'bounding_rect':engine.rectangle(.02+i*.03,.9+(i%2)*.01,.05+i*.03,.96)}
+                        for i, char in enumerate(row['text'])]
+        glyphs = list(targets(self.display, [row]))
+        words = list(word_targets(glyphs, [[(0,3),(4,6)]]))
+        self.assertEqual([word.text for word in words], ['日本語、学校', '学校'])
+        self.assertEqual(words[0].rect, area_rect(self.display,(.02,.9,.09,.06)))
+        self.assertEqual(words[1].offset, 4)
+        self.assertEqual(glyphs[1].text, '本語、学校')
+        self.assertIs(adjacent(words, glyphs[0].rect.center(), words[0], 'right'), words[1])
+        self.assertIs(adjacent(words, glyphs[4].rect.center(), words[1], 'left'), words[0])
+        self.assertIs(nearest(words, QPoint(-1000,760)), words[1])
+
+    def test_vertical_words_share_rounded_edges_on_a_fractional_grid(self):
+        row = {'text': '日本語学校', 'bounding_rect':engine.rectangle(.2,.05,.24,.82)}
+        words = list(word_targets(targets(self.display, [row]), [[(0,3),(3,5)]]))
+        self.assertTrue(words[0].vertical)
+        self.assertEqual(words[0].rect.bottom()+1, words[1].rect.top())
+        self.assertIs(adjacent(words,words[0].rect.center(),words[0],'down'), words[1])
+
+    def test_mixed_width_single_box_uses_full_and_half_cells(self):
+        row = {'text':'第2話', 'bounding_rect':engine.rectangle(.1,.5,.35,.55)}
+        first, digit, last = targets(self.display, [row])
+        self.assertEqual(first.rect.width(), 128)
+        self.assertEqual(digit.rect.width(), 64)
+        self.assertEqual(last.rect, area_rect(self.display,(.25,.5,.1,.05)))
+
+    def test_spaces_in_text_without_their_own_boxes_still_separate_words(self):
+        row = {'text':'a moon', 'bounding_rect':engine.rectangle(.2,.05,.5,.13),
+               'words':[{'text':'a', 'bounding_rect':engine.rectangle(.2,.05,.25,.13)},
+                        {'text':'moon', 'bounding_rect':engine.rectangle(.3,.05,.5,.13)}]}
+        words = list(word_targets(targets(self.display, [row]), [[(0,1),(2,6)]]))
+        self.assertEqual([item.text for item in words], ['a moon','moon'])
+        self.assertEqual(words[1].rect, area_rect(self.display,(.3,.05,.2,.08)))
 
     def test_relative_target_lookup_and_directional_navigation(self):
         rows = [{'text': line,'bounding_rect': engine.rectangle(.25, y, .35, y+.05)}

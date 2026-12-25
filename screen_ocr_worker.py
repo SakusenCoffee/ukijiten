@@ -674,8 +674,10 @@ def obs_scene_region(region, transform, canvas):
     box_w, box_h = scaled_w, scaled_h
 
     def aligned(align, size_x, size_y):
-        return (size_x * (0 if align & 1 else 1 if align & 2 else 0.5),
-                size_y * (0 if align & 4 else 1 if align & 8 else 0.5))
+        # libobs add_alignment uses integer extents and integer division,
+        # including for negative insets when content overflows the bounds.
+        return (int(size_x * (1 if align & 2 else 0 if align & 1 else 0.5)),
+                int(size_y * (1 if align & 8 else 0 if align & 4 else 0.5)))
 
     inset_x = inset_y = 0
     bounds_type = transform.get("boundsType", "OBS_BOUNDS_NONE")
@@ -882,7 +884,7 @@ def run_obs(options):
                                         selected_window != matched_window or monotonic() >= check_placement_at):
                 matched_window = selected_window
                 placement = obs_overlay_location(options, selected_item, announced_title or "", canvas, selected_window)
-                check_placement_at = monotonic() + 4
+                check_placement_at = monotonic() + 1
             image = response.image_data.split(",", 1)[1]
             return lambda: image
 

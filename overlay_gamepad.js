@@ -25,11 +25,12 @@ function separateSentences(doc, stops) {
 
 function nextWord(words, point, direction, current) {
   const [dx, dy] = vectors[direction];
+  if (current) point = current;
   const axis = word => (word.x - point.x) * dx + (word.y - point.y) * dy;
   const cross = word => Math.abs((word.x - point.x) * dy - (word.y - point.y) * dx);
   const sameLine = word => word.line === current?.line;
   const alongLine = current && (current.vertical ? dy !== 0 : dx !== 0);
-  const candidates = current && !alongLine ? words.filter(word => !sameLine(word)) : words;
+  const candidates = words.filter(word => word !== current && (!current || alongLine || !sameLine(word)));
   const ahead = candidates.filter(word => axis(word) > 2);
   const onLine = alongLine ? ahead.filter(sameLine) : [];
   const targets = onLine.length ? onLine : ahead.length ? ahead : candidates.filter(word => axis(word) < -2);
@@ -37,38 +38,192 @@ function nextWord(words, point, direction, current) {
   return targets.reduce((best, word) => !best || score(word) < score(best) ? word : best, null);
 }
 
+function nearestWord(words, x, y) {
+  let best, nearest = Infinity;
+  for (const word of words) {
+    const {left, top, right, bottom} = word.rect;
+    const distance = Math.max(0, left-x, x-right)**2 + Math.max(0, top-y, y-bottom)**2;
+    if (distance < nearest) { best = word; nearest = distance; }
+  }
+  return best;
+}
+
+function inkBounds(rects) {
+  const box = {x1:Infinity, y1:Infinity, x3:-Infinity, y3:-Infinity};
+  for (const r of rects) {
+    box.x1 = Math.min(box.x1,r.x1);
+    box.y1 = Math.min(box.y1,r.y1);
+    box.x3 = Math.max(box.x3,r.x3);
+    box.y3 = Math.max(box.y3,r.y3);
+  }
+  return box;
+}
+
+// The helper evens out the heights and tops of every glyph in a line.
+// Restore the scanner's own ink rectangles, preserving the helper's subdivision
+// of multi-character boxes (including mixed half- and full-width advances).
+function alignGlyphs(win, lines, height) {
+  const merged = new Map();
+  if (!lines || !win.innerHeight) return merged;
+  const heightScale = height / win.innerHeight;
+  const boxes = new Map();
+  for (const element of win.document.querySelectorAll('.text-box[data-line-index]')) {
+    if (!element.textContent.trim()) continue;
+    const index = Number(element.dataset.lineIndex);
+    if (!boxes.has(index)) boxes.set(index, []);
+    boxes.get(index).push(element);
+  }
+  for (const [index, elements] of boxes) {
+    let words = lines[index]?.words?.filter(item => item.text?.trim() && item.bounding_rect);
+    if (!words?.length) continue;
+    // A run of individual Latin glyphs can become a single span in the
+    // helper. Keep its real word boundaries, including gaps of any width.
+    if (elements.length === 1 && words.length > 1) {
+      const text = elements[0].textContent;
+      if (words.map(w=>w.text.trim()).join('') !== text.replace(/\s/g,'') ||
+          words.some(w=>Array.from(w.text.trim()).length !== 1)) continue;
+      let i = 0;
+      const glyphs = Array.from(text, char => {
+        if (!char.trim()) return null;
+        const r = words[i++].bounding_rect;
+        return {x1:r.x1*win.innerWidth,y1:r.y1*height,x3:r.x3*win.innerWidth,y3:r.y3*height};
+      });
+      merged.set(elements[0], glyphs);
+      words = [{text, bounding_rect:inkBounds(words.map(w=>w.bounding_rect))}];
+    }
+    let start = 0;
+    for (const {text, bounding_rect:box} of words) {
+      const value = text.replace(/\s/g,'');
+      let end = start, actual = '';
+      while (end < elements.length && actual.length < value.length) {
+        actual += elements[end++].textContent.replace(/\s/g,'');
+      }
+      if (actual !== value) break;
+      const single = end === start + 1;
+      const vertical = elements[start].style.writingMode === 'vertical-rl';
+      // Measure the proportions before correcting the viewport. This stays
+      // stable on repeated resize events, including a one-row-short window.
+      const top = parseFloat(elements[start].style.top);
+      const last = elements[end-1].style;
+      const span = parseFloat(last.top) + parseFloat(last.height) - top;
+      for (let i = start; i < end; ++i) {
+        const style = elements[i].style;
+        if (single || vertical) {
+          style.left = box.x1 * 100 + '%';
+          style.width = (box.x3 - box.x1) * 100 + '%';
+        }
+        if (single || !vertical) {
+          style.top = box.y1 * 100 * heightScale + '%';
+          style.height = (box.y3 - box.y1) * 100 * heightScale + '%';
+        } else if (span > 0) {
+          const unit = (box.y3 - box.y1) / span;
+          style.top = (box.y1 + (parseFloat(style.top)-top)*unit) * 100 * heightScale + '%';
+          style.height = parseFloat(style.height) * unit * 100 * heightScale + '%';
+        }
+      }
+      start = end;
+    }
+  }
+  return merged;
+}
+
+function lineWords(elements, ranges, merged) {
+  const text = elements.map(element => element.textContent).join('');
+  const words = [];
+  let index = 0, offset = 0;
+  for (const [start, end] of ranges(text)) {
+    let first, left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    while (index < elements.length && offset < end) {
+      const element = elements[index];
+      const count = Array.from(element.textContent).length;
+      const next = offset + count;
+      if (next > start && count) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width && rect.height) {
+          const vertical = element.style.writingMode === 'vertical-rl';
+          // Lexical OCR can put several words into one DOM node.
+          const visible = Array.from(element.textContent.trimEnd()).length || count;
+          const a = Math.min(1, Math.max(0, start - offset) / visible);
+          const b = Math.min(1, (end - offset) / visible);
+          const ink = merged.get(element)?.slice(Math.max(0,start-offset),end-offset).filter(Boolean);
+          const bounds = ink?.length ? inkBounds(ink) : null;
+          const x1 = bounds?.x1 ?? rect.left + (vertical ? 0 : rect.width * a);
+          const x2 = bounds?.x3 ?? rect.left + (vertical ? rect.width : rect.width * b);
+          const y1 = bounds?.y1 ?? rect.top + (vertical ? rect.height * a : 0);
+          const y2 = bounds?.y3 ?? rect.top + (vertical ? rect.height * b : rect.height);
+          first ??= {element, line:element.dataset.lineIndex, vertical, offset:Math.max(0,start-offset),
+            lookupX:(x1+x2)/2, lookupY:(y1+y2)/2};
+          left = Math.min(left,x1); right = Math.max(right,x2);
+          top = Math.min(top,y1); bottom = Math.max(bottom,y2);
+        }
+      }
+      if (next > end) break;
+      offset = next;
+      ++index;
+    }
+    if (first) words.push({...first, x:(left+right)/2, y:(top+bottom)/2, rect:{left,top,right,bottom}});
+  }
+  return words;
+}
+
 function attachOverlayGamepad(ipc, win = window) {
   const doc = win.document;
-  const cursor = doc.createElement('i');
+  const ranges = require('./ocr_words.js');
+  const cursor = doc.createElement('img');
+  cursor.alt = '';
   cursor.className = 'ukijiten-input-cursor';
   cursor.hidden = true;
   cursor.setAttribute('aria-hidden', 'true');
-  cursor.style.cssText = 'position:fixed;pointer-events:none;width:12px;height:12px;border:2px solid #88d7bc;' +
-    'border-radius:50%;background:#10161b;transform:translate(-50%,-50%);z-index:99999;box-shadow:0 0 0 1px #10161b;';
-  doc.body.append(cursor);
+  const guideStyle = 'position:fixed;pointer-events:none;user-select:none;box-sizing:border-box;';
+  cursor.style.cssText = guideStyle + 'object-fit:contain;z-index:99999';
+  const outlines = doc.createElement('div');
+  outlines.style.cssText = 'display:contents;pointer-events:none;user-select:none';
+  outlines.setAttribute('aria-hidden','true');
+  doc.body.append(outlines, cursor);
   let active = false, region, scope = '', position, options = {};
+  let sourceLines, merged = new Map(), awaitingScan = false;
   let words = [], wordsDirty = true, selected, popupWord, popupOpen = false, popupPending = false, hideTimer;
   let frame, savedAt = 0, pendingMemory, targetSequence = 0;
+  // Some helper versions reserve the very last desktop row to avoid entering
+  // fullscreen. Coordinates are still relative to the full captured monitor.
+  const displayHeight = () => win.screen?.height === win.innerHeight + 1 ? win.screen.height : win.innerHeight;
   const bounds = () => {
     if (!region) return null;
     const [x, y, w, h] = region;
-    return {x: x * win.innerWidth, y: y * win.innerHeight, w: w * win.innerWidth, h: h * win.innerHeight};
+    return {x: x * win.innerWidth, y: y * displayHeight(), w: w * win.innerWidth, h: h * displayHeight()};
   };
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
   const control = (action, values = {}) => win.postMessage({type:'gsm-yomitan-control', action, ...values}, '*');
+
+  function drawOutlines() {
+    const nodes = [];
+    if (active && options.show_boxes !== false) {
+      for (const {rect:{left,top,right,bottom}} of words) {
+        const box = doc.createElement('i');
+        // The native helper includes this class in the transparent window shape.
+        box.className = 'ukijiten-word-outline ukijiten-input-cursor';
+        box.style.cssText = guideStyle + 'z-index:998;border:1px solid ' + (options.box_color || '#88d7bc');
+        Object.assign(box.style, {left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
+        nodes.push(box);
+      }
+    }
+    outlines.replaceChildren(...nodes);
+  }
 
   function getWords() {
     if (!wordsDirty) return words;
     wordsDirty = false;
     const area = bounds();
-    words = [...doc.querySelectorAll('.text-box[data-line-index]')].flatMap(element => {
-      if (!/[\p{L}\p{N}]/u.test(element.textContent)) return [];
-      const rect = element.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
-      if (!rect.width || !rect.height || x < 0 || x >= win.innerWidth || y < 0 || y >= win.innerHeight ||
-          (area && (x < area.x - 2 || x > area.x + area.w + 2 || y < area.y - 2 || y > area.y + area.h + 2))) return [];
-      return [{element, x, y, rect, line:element.dataset.lineIndex, vertical:element.style.writingMode === 'vertical-rl'}];
-    });
+    const lines = new Map();
+    for (const element of doc.querySelectorAll('.text-box[data-line-index]')) {
+      const key = element.dataset.lineIndex;
+      if (!lines.has(key)) lines.set(key, []);
+      lines.get(key).push(element);
+    }
+    words = [...lines.values()].flatMap(elements => lineWords(elements, ranges, merged)).filter(({x,y}) =>
+      x >= 0 && x < win.innerWidth && y >= 0 && y < win.innerHeight &&
+      (!area || x >= area.x - 2 && x <= area.x + area.w + 2 && y >= area.y - 2 && y <= area.y + area.h + 2));
+    drawOutlines();
     return words;
   }
 
@@ -82,16 +237,32 @@ function attachOverlayGamepad(ipc, win = window) {
   function lookup(word) {
     if (!active || !word) return;
     clearTimeout(hideTimer);
-    popupWord = word.element;
+    popupWord = word;
     popupPending = true;
-    const targetId = 'ukijiten-' + ++targetSequence;
-    const attribute = 'data-gsm-yomitan-lookup-target';
-    word.element.setAttribute(attribute, targetId);
-    setTimeout(() => {
-      if (word.element.getAttribute(attribute) === targetId) word.element.removeAttribute(attribute);
-    }, 1200);
+    let targetId, x = word.lookupX, y = word.lookupY;
+    if (!word.offset) {
+      targetId = 'ukijiten-' + ++targetSequence;
+      const attribute = 'data-gsm-yomitan-lookup-target';
+      word.element.setAttribute(attribute, targetId);
+      setTimeout(() => {
+        if (word.element.getAttribute(attribute) === targetId) word.element.removeAttribute(attribute);
+      }, 1200);
+    } else if (word.element.firstChild?.nodeType === 3) {
+      // A target ID always starts at character zero. For later words in one
+      // lexical span, use Yomitan's point lookup at the actual first character.
+      const range = doc.createRange();
+      const chars = Array.from(word.element.textContent);
+      const start = chars.slice(0, word.offset).join('').length;
+      range.setStart(word.element.firstChild, start);
+      range.setEnd(word.element.firstChild, start + chars[word.offset].length);
+      const rect = range.getBoundingClientRect();
+      if (rect.width && rect.height) {
+        x = rect.left + rect.width * .25;
+        y = rect.top + rect.height / 2;
+      }
+    }
     ipc.send('screen-ocr-lookup-start');
-    control('lookup-point', {targetId, x:word.x, y:word.y});
+    control('lookup-point', {targetId, x, y});
     if (options.auto_hide && !options.auto_lookup) {
       hideTimer = setTimeout(hideLookup, options.hide_seconds * 1000);
     }
@@ -113,8 +284,14 @@ function attachOverlayGamepad(ipc, win = window) {
 
   function render(moved = false) {
     const area = bounds();
-    if (!active || !area) { cursor.hidden = true; return; }
+    if (!active || !area || awaitingScan) { cursor.hidden = true; return; }
     const available = getWords();
+    if (!available.length) {
+      cursor.hidden = true;
+      selected = null;
+      if (popupWord) hideLookup();
+      return;
+    }
     if (!position && available.length) {
       position = [available[0].x - area.x, available[0].y - area.y];
     }
@@ -132,7 +309,7 @@ function attachOverlayGamepad(ipc, win = window) {
     const previous = selected;
     selected = word ?? null;
     if (moved && !options.auto_hide && !options.auto_lookup) hideLookup();
-    if (options.auto_lookup && word && word.element !== previous?.element) lookup(word);
+    if (options.auto_lookup && word && word !== previous) lookup(word);
   }
 
   function repaint() {
@@ -147,14 +324,13 @@ function attachOverlayGamepad(ipc, win = window) {
   function move(message) {
     const area = bounds();
     if (!active || !area) return;
-    if (!position) render();
-    if (!position) {
-      if (message.action !== 'stick') return;
-      position = [area.w / 2, area.h / 2];
-    }
+    if (!position || wordsDirty) render();
+    if (!position || !words.length) return;
     const x = area.x + position[0], y = area.y + position[1];
-    const word = message.action === 'move' ? nextWord(getWords(), {x, y}, message.direction, selected) : null;
+    const word = message.action === 'move' ? nextWord(words, {x, y}, message.direction, selected) :
+      message.action === 'touch' ? nearestWord(words, area.x + message.x*area.w, area.y + message.y*area.h) : null;
     if (!word && message.action !== 'stick') return;
+    if (word && x === word.x && y === word.y) return;
     const nextX = clamp(word?.x ?? x + message.x, Math.max(0, area.x), Math.min(win.innerWidth - 1, area.x + area.w));
     const nextY = clamp(word?.y ?? y + message.y, Math.max(0, area.y), Math.min(win.innerHeight - 1, area.y + area.h));
     position = [nextX - area.x, nextY - area.y];
@@ -163,15 +339,30 @@ function attachOverlayGamepad(ipc, win = window) {
   }
 
   let stops = process.env.UKIJITEN_SENTENCE_STOPS;
-  win.addEventListener('ukijiten-ocr-render', () => {
-    if (stops) separateSentences(doc, stops);
+  // Capture the original normalized boxes before the helper lays out its spans.
+  ipc.prependListener('overlay-websocket-data', (_event, payload) => {
+    if (payload?.type !== 'ws2' || typeof payload.data !== 'string') return;
+    let result;
+    try { result = JSON.parse(payload.data); } catch { return; }
+    if (result.type === 'overlay_clear') sourceLines = null;
+    if (result.type === 'word_coordinates') {
+      sourceLines = result.navigation_region && Array.isArray(result.data) ? result.data : null;
+    }
+  });
+  function alignAndRepaint() {
+    merged = alignGlyphs(win, sourceLines, displayHeight());
     repaint();
+  }
+  win.addEventListener('ukijiten-ocr-render', () => {
+    awaitingScan = false;
+    if (stops) separateSentences(doc, stops);
+    alignAndRepaint();
   });
   ipc.on('ukijiten-sentence-stops', (_event, value) => {
     stops = value;
     separateSentences(doc, stops);
   });
-  win.addEventListener('resize', repaint);
+  win.addEventListener('resize', alignAndRepaint);
   ipc.on('screen-ocr-gamepad-popup', (_event, open) => {
     popupOpen = open;
     popupPending = false;
@@ -180,10 +371,18 @@ function attachOverlayGamepad(ipc, win = window) {
   ipc.on('screen-ocr-gamepad', (_event, message) => {
     switch (message.action) {
       case 'options':
+        if (options.auto_lookup !== message.auto_lookup || options.lookup_mode !== message.lookup_mode) {
+          hideLookup();
+          selected = null;
+        }
         options = message;
-        hideLookup();
-        selected = null;
-        repaint();
+        if (options.cursor_src) cursor.src = options.cursor_src;
+        cursor.style.width = cursor.style.height = (options.cursor_size || 16) + 'px';
+        cursor.style.transform = options.cursor_style === 'arrow' ? 'translate(-8.333%, -8.333%)' : 'translate(-50%, -50%)';
+        if (active) {
+          drawOutlines();
+          render();
+        }
         break;
       case 'geometry':
         if (message.scope !== scope) {
@@ -191,10 +390,18 @@ function attachOverlayGamepad(ipc, win = window) {
           hideLookup();
           position = message.position;
           selected = null;
+          // Geometry precedes its scan. Don't seed a new game's position
+          // or trigger automatic lookup using the previous game's spans.
+          if (scope) {
+            awaitingScan = true;
+            words = [];
+            outlines.replaceChildren();
+            cursor.hidden = true;
+          }
         }
         scope = message.scope;
         region = message.region;
-        wordsDirty = true;
+        repaint();
         break;
       case 'activate':
         active = message.active;
@@ -206,6 +413,7 @@ function attachOverlayGamepad(ipc, win = window) {
           savePosition(true);
           hideLookup();
           cursor.hidden = true;
+          outlines.replaceChildren();
         }
         break;
       case 'reset':
@@ -213,18 +421,25 @@ function attachOverlayGamepad(ipc, win = window) {
         active = false;
         hideLookup();
         cursor.hidden = true;
+        outlines.replaceChildren();
+        sourceLines = null;
+        awaitingScan = false;
+        merged.clear();
+        words = [];
+        wordsDirty = true;
         scope = '';
         region = position = selected = null;
         break;
       case 'move':
       case 'stick':
+      case 'touch':
         move(message);
         break;
       case 'lookup':
         if (!active || options.auto_lookup) break;
         render();
         if (options.lookup_mode === 'toggle' && (popupOpen || popupPending) &&
-            (!options.auto_hide || popupWord === selected?.element)) hideLookup();
+            (!options.auto_hide || popupWord === selected)) hideLookup();
         else lookup(selected);
         break;
       case 'lookup_release':

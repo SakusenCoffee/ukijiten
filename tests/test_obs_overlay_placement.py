@@ -85,7 +85,7 @@ class ObsOverlayPlacementTest(unittest.TestCase):
         call.side_effect = [[['0_game', window['caption']]], {key: {"data": value} for key, value in window.items()}]
         display, region = obs_overlay_location(self.options, self.item, "Drunken Goddess Reflux", (1920, 1080))
         self.assertEqual(display, self.display)
-        inset = (1080 - 1281 * 1920 / 2301) / 2
+        inset = int((1080 - 1281 * 1920 / 2301) / 2)
         self.assertAlmostEqual(region[0], window['x'] / 3072)
         self.assertAlmostEqual(region[1] + inset / 1080 * region[3], window['y'] / 1728)
 
@@ -114,6 +114,20 @@ class ObsOverlayPlacementTest(unittest.TestCase):
             'positionX': 0, 'positionY': 0, 'cropLeft': 100, 'cropRight': 100,
         }
         self.assertEqual(obs_scene_region((0, 0, 1, 1), transform, (800, 300)), (0.1, 0, 0.8, 1))
+
+    def test_scene_uses_obs_integer_alignment_on_both_axes(self):
+        transform = self.item['sceneItemTransform'] | {
+            'sourceWidth':2532, 'sourceHeight':1882, 'scaleX':1, 'scaleY':1,
+            'positionX':-367, 'positionY':-207, 'boundsType':'OBS_BOUNDS_SCALE_INNER',
+            'boundsWidth':2713, 'boundsHeight':1464, 'boundsAlignment':0,
+        }
+        x, y, w, h = obs_scene_region((0, 0, 1, 1), transform, (1920, 1080))
+        self.assertAlmostEqual(-x * 1920 / w, 4)
+        self.assertAlmostEqual(-y * 1080 / h, -207)
+        # Center a 101x101 source scaled to 151.5x151.5 without a bounds box.
+        transform.update(sourceWidth=101, sourceHeight=101, scaleX=1.5, scaleY=1.5,
+                         alignment=0, positionX=75, positionY=75, boundsType='OBS_BOUNDS_NONE')
+        self.assertEqual(obs_scene_region((0, 0, 1, 1), transform, (800, 600))[:2], (0, 0))
 
     def test_scene_overlays_do_not_prevent_identifying_the_capture(self):
         capture = self.item | {'sceneItemEnabled': True}

@@ -42,3 +42,43 @@ def check_game_library(window, js, wait_until):
         games.save()
         click('#capture-change-game')
         wait("document.querySelector('.game-library [role=status]')?.textContent.startsWith('No games')")
+
+
+def check_gamepad_settings(window, js, wait_until):
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QFileDialog
+
+    pad = window.screen_ocr.gamepad
+    def change(key, value):
+        js(f"""(() => {{
+            const field = document.querySelector('#capture-gamepad-settings [data-setting={key}]');
+            field.value = '{value}';
+            field.dispatchEvent(new Event('change'));
+        }})()""")
+        wait_until(lambda: pad.settings[key] == value)
+
+    assert js("""[...document.querySelectorAll('.capture-gamepad-bindings > div > span')]
+        .map(node=>node.textContent.replace(/.* lookup$/,'lookup')).join('|')===
+        'Overlay controls|lookup|Cursor|Move left|Move right|Move up|Move down'""")
+    assert js("document.querySelector('[data-setting=show_boxes]').checked")
+    assert js("document.querySelector('[data-setting=stick] option[value=touchpad]').textContent==='DualSense touchpad'")
+    js("document.querySelector('.capture-cursor-preview').click()")
+    assert js("!document.getElementById('capture-cursor-settings').hidden")
+    change('cursor_size',42)
+    change('cursor_style','arrow')
+    wait_until(lambda: js("document.querySelector('#capture-cursor-settings output').textContent==='42 px'"))
+    change('box_color','#994400')
+    # Exercise both the selected controller and keyboard layout without grabbing a physical device.
+    change('stick','touchpad')
+    change('device','keyboard')
+    wait_until(lambda: js("document.querySelector('[data-setting=stick]').hidden"))
+    image = QImage(64,32,QImage.Format.Format_ARGB32)
+    image.fill(QColor('#52a4e9'))
+    file = str(pad.path.with_name('sample-pointer.png'))
+    assert image.save(file)
+    with patch.object(QFileDialog, 'getOpenFileName', return_value=(file,'')):
+        js("document.querySelector('.capture-cursor-choose').click()")
+        wait_until(lambda: pad.settings['cursor_style']=='image')
+    wait_until(lambda: js("document.querySelector('.capture-cursor-sample img').naturalHeight===48"))
+    js("document.querySelector('.capture-cursor-remove').click()")
+    wait_until(lambda: pad.settings['cursor_style']=='ring' and not pad.image_path.exists())

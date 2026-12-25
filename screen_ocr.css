@@ -29,7 +29,29 @@
 .capture-gamepad-device,.capture-gamepad-bindings > div,.capture-gamepad-options label,.capture-gamepad-options > div { display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
 .capture-gamepad-device select { min-width:0;max-width:100%; }
 .capture-gamepad-bindings,.capture-gamepad-options { display:grid;gap:9px;margin-top:13px;padding-top:13px;border-top:1px solid var(--line); }
-.capture-gamepad-bindings span { min-width:110px; }
+.capture-gamepad-bindings > div > span { min-width:110px; }
+.capture-gamepad-bindings select { min-width:0;max-width:100%; }
+#capture-gamepad-settings [hidden] { display:none!important; }
+#inline-settings .capture-gamepad-options input[type=color] {
+  cursor:pointer;width:28px;min-width:28px;height:28px;padding:2px;background:transparent;border:1px solid var(--line);border-radius:5px;
+}
+.capture-gamepad-options input[type=color]::-webkit-color-swatch-wrapper { padding:0; }
+.capture-gamepad-options input[type=color]::-webkit-color-swatch { border:0;border-radius:3px; }
+#inline-settings .capture-cursor-preview { display:grid;place-items:center;padding:2px;min-width:32px;min-height:32px; }
+.capture-cursor-preview img { width:min(24px,var(--cursor-size));height:min(24px,var(--cursor-size));object-fit:contain; }
+#capture-cursor-settings {
+  display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px;border-radius:8px;
+  background:color-mix(in srgb,var(--text) 4%,transparent);border:1px solid var(--line);
+}
+.capture-cursor-sample {
+  width:80px;height:80px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;
+  background:repeating-conic-gradient(#8882 0 25%,transparent 0 50%) 0/16px 16px;
+}
+.capture-cursor-sample img { width:var(--cursor-size);height:var(--cursor-size);object-fit:contain; }
+#capture-cursor-settings > div:last-child { display:grid;gap:8px;min-width:0; }
+#capture-cursor-settings label { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
+#capture-cursor-settings output { min-width:4em;font-variant-numeric:tabular-nums; }
+#inline-settings #capture-cursor-settings input[type=range] { width:124px;min-width:0; }
 .capture-gamepad-bindings [data-binding] { max-width:100%;white-space:normal;overflow-wrap:anywhere; }
 #inline-settings .capture-gamepad-bindings .recording { border-color:var(--accent); }
 #inline-settings .capture-gamepad-bindings .binding-accept { color:var(--stats-accent,#88d7bc); }
