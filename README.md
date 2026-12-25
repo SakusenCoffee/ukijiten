@@ -176,7 +176,7 @@ For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON wit
 ## Appearance and navigation
 
 - In full-page **Settings**, use the pencil above **App behavior** to move navbar items. The checkmark saves their positions relative to the window. **×** cancels the layout edit. In a split Settings pane, choose **Modify navbar** first.
-- The palette beside the pencil opens the navbar color strip. **Highlight color** changes the accent for active buttons, switches and selections. The picker includes swatches for colors in use. **Clear color** removes the selected override.
+- The palette beside the pencil opens the [navbar color strip](docs/appearance.md#navbar-colors). Changes save automatically, and **Undo** remembers the last 60 changes across restarts. **Highlight color** changes the accent for active buttons, switches and selections. **Clear color** restores the theme color.
 - **Side pane** and **Main pane** control images, position and opacity. **Main pane → Radius** sets the corners of the pane and border together. Under **Themes → Border**, choose the edges, widths and glow direction. Turn off **Match sides** to give each edge a different image.
 - **Themes → Animation** adds falling snow, cherry blossom petals, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
 - In **Dictionary entry**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.

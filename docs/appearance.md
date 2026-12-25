@@ -73,7 +73,11 @@ Open Settings from the navbar. If Settings is in a split pane, choose **Modify n
 
 Click the palette to open or close the color strip. The picker stays open below the strip. Select a cell or drag across a range. The hex field shows the saved color or a base shade from the button’s theme gradient. The picker lists theme colors and standard swatches first, followed by colors used on the strip from left to right and the highlight color. Each color appears once.
 
-Choose a swatch, adjust the sliders or enter a hexadecimal color. Use the small checkmark to accept a color or **Clear color** to restore the selected cells to their theme colors. Clearing a color also empties the hex field and deselects the swatch. **Apply** saves the current colors, including the preview, and leaves the editor open. Applied colors survive canceling a layout edit. **Undo** still works after Apply and leaves button order intact.
+Choose a swatch, enter a six-digit hex color or click in the rainbow. Move across the rainbow to change hue and down to soften the color. Use the vertical strip to adjust brightness. The arrow keys work in either area. **Clear color** restores the theme color and clears the hex field.
+
+Changes save automatically, even if you cancel a layout edit. **Undo** remembers the last 60 color, highlight, blend and grid changes across restarts. A drag counts as one change. Undoing colors leaves button positions and actions alone.
+
+![Inline navbar color picker in the Windows XP theme with the highlight color selected](screenshots/navbar-color-picker.png)
 
 **Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. You can paint empty cells before dragging a button onto them. **Blend** smooths transitions only within the selected range. Select a smaller range and turn Blend off to separate it from its neighbors. **Reset all cells** restores the theme across the strip.
 

@@ -478,7 +478,7 @@ function navbarSlots(bar, expanded = false) {
   // Move neighbours just enough to fit. The last dragged item takes priority.
   for (let i=pivot-1;i>=0;i--) items[i].extra = Math.min(items[i].extra,items[i+1].extra);
   for (let i=pivot+1;i<items.length;i++) items[i].extra = Math.max(items[i].extra,items[i-1].extra);
-  return {items, width:Math.max(bar.width,width)};
+  return {items, width:Math.max(bar.width,width), slack};
 }
 
 function placeNavbarItems() {
@@ -592,7 +592,7 @@ function syncNavbarEditor() {
 function setNavbarEditing(enabled) {
   if (enabled && (lookupPaneFrame || !navbarEditor.isConnected)) return;
   if (navbarEditing === enabled) return;
-  if (!enabled && previewPalette) savePalette(previewPalette);
+  if (!enabled) finishColorDrag();
   navbarEditing = enabled;
   navbarOriginalLayout = enabled ? structuredClone(motion.navbar_layout) : null;
   navbarRecentClicks = [];
@@ -635,7 +635,7 @@ function cancelNavbarEditing() {
   const reverted = {...original, icons, icon_order:[...order, ...icon_order.filter(id => !order.includes(id))]};
   for (const lane of navbarLanes) reverted[lane] = original[lane].filter(stillExists);
   setNavbarEditing(false);
-  saveNavbarLayout(copyHighlightStyles(reverted,original));
+  saveNavbarLayout(copyHighlightStyles(reverted,highlightOverrides(original)));
   navbarEditToggle.focus({preventScroll:true});
 }
 
@@ -662,10 +662,11 @@ function updateNavbarLayout(layout) {
   }
 }
 
-function saveNavbarLayout(layout) {
+function saveNavbarLayout(layout, undoSteps) {
   layout = packNavbarMenus(layout);
   updateLookupViews('updateNavbarLayout', layout);
-  app?.preference('navbar_layout', JSON.stringify(layout));
+  // Persist a color edit and its undo step together. Moving buttons leaves history alone.
+  app?.preference('navbar_layout', JSON.stringify({...layout,color_history:undoSteps}));
 }
 
 function editNavbarLabel(item, id) {
@@ -925,7 +926,7 @@ document.addEventListener('pointerup', event => {
 document.addEventListener('pointercancel', event => {
   if (navbarDrag?.pointer === event.pointerId) clearNavbarDrag();
 });
-window.addEventListener('blur', () => { clearNavbarDrag(); closeNavbarIconMenu(); });
+window.addEventListener('blur', () => { clearNavbarDrag(); closeNavbarIconMenu(); finishColorDrag(); });
 window.addEventListener('ukijiten-dismiss-menus', closeNavbarIconMenu);
 for (const type of ['wheel','touchmove']) document.addEventListener(type, event => {
   if (!navbarEditing || event.target.closest?.('.navbar-icon-menu,.navbar-colors')) return;
@@ -936,7 +937,9 @@ for (const type of ['wheel','touchmove']) document.addEventListener(type, event 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && colorSelection && !navbarIconMenu) {
     event.preventDefault();
-    colorControl('cancel').click();
+    clearColorSelection();
+    showChooserColor('',false);
+    paintNavbarColors();
     return;
   }
   if (event.key === 'Escape' && navbarIconMenu) {

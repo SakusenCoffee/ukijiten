@@ -316,6 +316,8 @@ function applyDesktopSupport(support){
 function openAppearanceSettings(values) {
   if (document.getElementById('appearance-settings-tabs')) return;
   closeSettings();
+  // Only the full editor needs the undo stack. Keep it out of the initial page and split views.
+  colorHistory = values.navbar_color_history || [];
   showSettings(values);
   syncNavbarEditor();
 }

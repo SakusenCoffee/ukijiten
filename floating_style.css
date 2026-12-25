@@ -1132,7 +1132,13 @@ html #inline-settings .navbar-disabled button.navbar-icon-add {
 /* Position-based toolbar color editor */
 #inline-settings .navbar-palette-toggle { display:grid;place-items:center;min-width:28px;height:28px;min-height:28px;padding:0; }
 #inline-settings .navbar-colors [hidden] { display:none!important; }
-.navbar-colors { margin:0 0 9px;user-select:none;font:13px var(--font); }
+#inline-settings:has(> .navbar-colors) { container-type:size; }
+.navbar-colors { container:navbar-colors / inline-size;margin:0 0 9px;user-select:none;font:13px var(--font); }
+.navbar-color-options {
+  /* Leave the color strip and layout controls reachable on short windows. */
+  max-height:max(100px,calc(100cqh - 108px));overflow:auto;overscroll-behavior:contain;
+  padding:0 6px 6px;margin:0 -6px -6px;scrollbar-width:thin;
+}
 .navbar-color-window { overflow:hidden; }
 .navbar-color-track { position:relative;height:23px;background:#80808c26;cursor:crosshair;touch-action:none; }
 .navbar-color-cell { position:absolute;inset-block:0;box-shadow:inset 1px 0 #ffffff33; }
@@ -1153,30 +1159,56 @@ html #inline-settings .navbar-disabled button.navbar-icon-add {
 #inline-settings .navbar-color-controls .navbar-highlight-styles button {
   display:inline-flex;gap:5px;justify-content:center;align-items:center;min-width:0;padding:3px 6px;font:12px/1.2 var(--font);
 }
-#inline-settings .navbar-color-controls button[aria-pressed=true] {
-  background:var(--ui-selected,var(--accent));color:var(--ui-on,#211725);
+#inline-settings :is(.navbar-color-controls,.navbar-editor) button[aria-pressed=true] {
+  background:var(--ui-selected,var(--accent))!important;color:var(--ui-on,#211725)!important;
 }
-.navbar-color-chooser { padding:8px;border-radius:7px;background:#11151dac;border:1px solid var(--line);width:fit-content;max-width:100%;gap:7px; }
-.navbar-color-samples { display:grid;grid-template-columns:repeat(8,21px);gap:3px;max-height:117px;overflow:auto;padding:2px; }
-html #inline-settings .navbar-color-samples button { width:21px;min-width:0;height:21px;min-height:0;padding:0;background:var(--swatch)!important;border:1px solid #fff3;box-shadow:none!important; }
-.navbar-color-samples button:hover { outline:1px solid white; }
-.navbar-color-samples button.current { outline:2px solid white;outline-offset:-2px; }
-.navbar-color-value i { background:var(--sample);width:23px;height:23px;border:1px solid #fff5;border-radius:4px; }
+.navbar-color-chooser {
+  padding:10px;border-radius:7px;background:var(--ui-panel,#11151dac);border:1px solid var(--line);
+  width:fit-content;max-width:100%;gap:14px;
+}
+.navbar-color-samples {
+  display:grid;grid-template-columns:repeat(8,21px);gap:3px;max-height:98px;
+  overflow:auto;max-width:100%;padding:2px;
+}
+html #inline-settings .navbar-color-samples button {
+  width:21px;min-width:0;height:21px;min-height:0;padding:0;background:var(--swatch)!important;
+  border:1px solid #80808066;box-shadow:none!important;
+}
+.navbar-color-samples button:hover { outline:1px solid currentColor; }
+html #inline-settings .navbar-color-samples button.current { box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3px #111!important; }
+.navbar-color-tools { display:grid;gap:9px; }
+.navbar-color-value i { background:var(--sample);width:23px;height:23px;border:1px solid #80808099;border-radius:4px; }
 .navbar-color-chooser.no-color .navbar-color-value i {
-  background:repeating-conic-gradient(#fff2 0 25%,#0003 0 50%) 0/10px 10px;
+  background:repeating-conic-gradient(#fff4 0 25%,#0003 0 50%) 0/10px 10px;
 }
 #inline-settings .navbar-color-value input { width:84px;min-width:0;font:13px monospace; }
-.navbar-color-sliders { display:grid;gap:5px;padding:3px 6px; }
-#inline-settings .navbar-color-sliders input[type=range] {
-  appearance:none;border:0;padding:0;margin:0;height:10px;width:145px;min-height:0;border-radius:6px;
-  background:linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red);
+.navbar-color-picker { width:238px;max-width:100%;display:flex;gap:10px; }
+.navbar-color-picker > div {
+  position:relative;touch-action:none;cursor:crosshair;height:96px;
+  border-radius:2px;box-shadow:0 0 0 1px #80808099;
 }
-#inline-settings .navbar-color-sliders input:nth-child(2) { background:linear-gradient(90deg,#888,hsl(var(--hue) 100% 50%)); }
-#inline-settings .navbar-color-sliders input:nth-child(3) { background:linear-gradient(90deg,black,hsl(var(--hue) 100% 50%),white); }
-.navbar-color-sliders input::-webkit-slider-thumb { appearance:none;border-radius:50%;height:12px;width:12px;border:2px solid white;box-shadow:0 0 2px #000;background:#3337; }
+.navbar-color-picker > div:focus-visible { outline:2px solid var(--ui-focus,var(--accent));outline-offset:3px; }
+.navbar-color-field {
+  flex:1;
+  background:linear-gradient(to top,white,transparent),linear-gradient(to right,red,magenta,blue,cyan,lime,yellow,red);
+}
+.navbar-color-brightness {
+  width:18px;background:linear-gradient(var(--bright-color),black);
+}
+.navbar-color-picker > div::after {
+  content:'';position:absolute;pointer-events:none;transform:translate(-50%,-50%);
+  border:2px solid white;box-shadow:0 0 0 1px #111,0 1px 3px #0009;
+}
+.navbar-color-field::after { left:var(--hue-x);top:var(--sat-y);width:8px;height:8px;border-radius:50%; }
+.navbar-color-picker .navbar-color-brightness::after { left:50%;top:var(--value-y);width:calc(100% + 5px);height:2px;border-width:1px; }
+.navbar-color-chooser.no-color .navbar-color-picker > div::after { display:none; }
+@container navbar-colors (width < 620px) {
+  .navbar-color-chooser { justify-content:center; }
+  .navbar-color-tools { display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:9px; }
+}
 html #toolbar#toolbar#toolbar .has-navbar-paint {
   background:var(--navbar-paint),var(--ui-control,transparent)!important;
-  color:white!important;text-shadow:0 1px 2px #000,0 0 2px #000;
+  color:var(--navbar-paint-ink,var(--ui-fg,var(--text)))!important;text-shadow:none;
 }
 html #toolbar#toolbar#toolbar#toolbar button.navbar-ignore-color {
   background:transparent!important;border-color:transparent!important;box-shadow:none!important;
@@ -1185,7 +1217,6 @@ html #toolbar#toolbar#toolbar#toolbar button.navbar-ignore-color {
 html #toolbar#toolbar#toolbar#toolbar button.navbar-ignore-color.navbar-highlighted {
   box-shadow:inset var(--highlight-edge,0 0 0 2px) var(--highlight-line)!important;
 }
-.has-navbar-paint > svg { filter:drop-shadow(0 0 1px #000); }
 
 :is(#dictionary-downloads,#dictionary-collection) {
   --edge:var(--ui-stroke,var(--line));color-scheme:var(--ui-scheme,dark);

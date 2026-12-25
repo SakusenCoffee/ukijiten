@@ -28,6 +28,12 @@
     verify(paletteToggle.nextElementSibling===navbarEditToggle && !paletteToggle.hidden,'palette before pencil');
     paletteToggle.click();
     verify(navbarEditing && !navbarColors.hidden,'palette starts editing with colors');
+    verify(!colorControl('save') && !colorControl('apply') && !colorText.value && !colorSelection &&
+      !colorChooser.querySelector('input[type=range],input[type=color]'),'inline picker opens with no paint or confirmation step');
+    const resized = resizePalette({strip_widths:[1000,200,200],blends:[[.04,.08]],
+      bands:[[0,.08,'#adb5c8'],[.96,1,'#111111']]},800);
+    verify(resized.bands[0][1]===.1 && resized.bands[1][0]===.95 &&
+      resized.blends[0][0]===.05 && resized.blends[0][1]===.1,'resizing preserves edge colors and blends');
     verify(defaultStyles.querySelector('[aria-pressed=true]').dataset.highlightStyle==='border','border by default');
     defaultStyles.querySelector('[data-highlight-style=bottom]').click();
     verify(el(icon).dataset.highlightStyle==='bottom' && el('settings').dataset.highlightStyle==='bottom','set default for all');
@@ -40,12 +46,11 @@
     setChooserColor('#113355');
     verify(accent(settingsSwitch)==='#113355' && accent(colorTrack)==='#113355','app controls and cell outline follow highlight');
     verify(getComputedStyle(el('settings')).boxShadow.includes('17, 51, 85'),'highlight preview');
-    colorControl('apply').click();
     verify(layout().palette.highlight_color==='#113355' && !layout().palette.bands.length,'highlight separate from cells');
     verify(swatches().join() === [...baseColors,'#113355'].join(),'highlight appended after theme swatches');
     colorText.value = '#bad';
     colorControl('highlight').click();
-    verify(colorText.value==='#113355' && colorSelection.highlight && !colorControl('apply').disabled,
+    verify(colorText.value==='#113355' && colorSelection.highlight,
       'repeated highlight clicks reload the saved hex field');
     defaultStyles.querySelector('[data-highlight-style=full]').click();
     verify(getComputedStyle(el('settings')).backgroundColor==='rgb(17, 51, 85)' &&
@@ -53,7 +58,6 @@
     colorControl('undo').click();
     colorControl('erase').click();
     verify(!layout().palette.highlight_color && accent(settingsSwitch)===originalAccent && !colorText.value,'clear app highlight and restore theme');
-    colorControl('apply').click();
     verify(!layout().palette.highlight_color,'empty highlight stays empty');
     verify(swatches().join()===baseColors.join(),'erasing highlight removes its swatch');
     for (let i=0;i<3;i++) colorControl('undo').click();
@@ -151,8 +155,7 @@
     const paint = (start,end,hex) => {
       range(start,end);
       setChooserColor(hex);
-      colorControl('apply').click();
-      verify(pickerVisible(),'picker stays open on confirmation');
+      verify(pickerVisible(),'picker stays open on autosave');
     };
     paint(cells[1],cells[0],'#ff0000');
     const rest=colorTrack.querySelectorAll('[data-for="screen-ocr-button"]');
@@ -163,8 +166,9 @@
     verify(swatches().filter(c=>c==='#ff0000').length===1 && swatches().at(-1)==='#0000ff','shared colors deduplicated');
     setChooserColor('#6870cf');
     verify(swatches().slice(-3).join()==='#ff0000,#0000ff,#6870cf','custom highlight comes after custom cells');
-    colorControl('cancel').click();
-    verify(!swatches().includes('#6870cf') && swatches().includes('#ff0000'),'cancel only removes unused colors');
+    colorControl('undo').click();
+    verify(!swatches().includes('#6870cf') && swatches().includes('#ff0000'),'undo only removes unused colors');
+    colorControl('undo').click();
     const button=el('screen-ocr-button');
     const hard=getComputedStyle(button).backgroundImage;
     verify(hard.includes('255, 0, 0') && hard.includes('0, 0, 255'),'two colors');
@@ -181,28 +185,53 @@
     colorControl('undo').click();
     verify(layout().left[0]==='screen-ocr-button' && !layout().palette.blends.length,'undo color only');
     navbarEditCancel.click();
-    verify(before===JSON.stringify(layout()),'restore layout');
+    verify(layout().palette.bands.length===2 && layout().palette.divisions===4,'cancel layout keeps autosaved colors');
     navbarEditToggle.click();
     paletteToggle.click();
+    verify(!colorControl('undo').disabled,'color undo survives leaving the editor');
+    for (let i=0;i<5;i++) colorControl('undo').click();
+    verify(before===JSON.stringify(layout()),'restore layout and independently undo colors and grid');
     const cell = colorTrack.querySelector('[data-for="screen-ocr-button"]');
     range(cell,cell);
     colorSamples.firstElementChild.click();
     const chosen = colorSamples.firstElementChild.title;
-    colorControl('save').click();
-    verify(pickerVisible() && layout().palette.bands[0][2]===chosen,'apply preview without closing');
+    verify(pickerVisible() && layout().palette.bands[0][2]===chosen,'swatch saves immediately');
     colorControl('erase').click();
     verify(!layout().palette.bands.length && pickerVisible(),'clear selected cell');
     verify(colorText.value==='' && !colorSamples.querySelector('.current') && colorChooser.classList.contains('no-color'),'clear swatch and hex');
-    colorControl('apply').click();
-    colorControl('save').click();
-    verify(!layout().palette.bands.length && !navbarOriginalLayout.palette.bands.length && !colorText.value,'confirm empty selection stays empty');
+    verify(!navbarOriginalLayout.palette.bands.length,'cleared selection survives layout cancel');
     colorControl('undo').click();
     verify(layout().palette.bands[0][2]===chosen && colorText.value===chosen,'restore cell');
     colorControl('undo').click();
-    verify(!layout().palette.bands.length && pickerVisible(),'undo after apply');
-    colorControl('save').click();
+    verify(!layout().palette.bands.length && pickerVisible(),'undo after swatch');
+    const pick = (control,type,x,y) => {
+      const rect = control.getBoundingClientRect();
+      control.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:5,button:0,
+        clientX:rect.left+x*rect.width,clientY:rect.top+y*rect.height}));
+    };
+    const start = colorHistory.length;
+    pick(colorField,'pointerdown',0,0);
+    pick(colorField,'pointermove',1/3,0);
+    verify(colorText.value==='#0000ff' && colorHistory.length===start,'live preview while dragging');
+    pick(colorField,'pointerup',.5,0);
+    verify(layout().palette.bands[0][2]==='#00ffff' && colorHistory.length===start+1,'one undo step per drag');
+    pick(colorBrightness,'pointerdown',.5,.5);
+    pick(colorBrightness,'pointerup',.5,.5);
+    verify(colorText.value==='#008080' && layout().palette.bands[0][2]==='#008080','adjust brightness vertically');
+    colorField.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,shiftKey:true}));
+    verify(colorText.value==='#0d8080','keyboard adjusts saturation');
+    colorText.value = 'adB5C8';
+    colorText.dispatchEvent(new Event('input'));
+    verify(layout().palette.bands[0][2]==='#adb5c8' && colorText.value==='#adb5c8','hex saves immediately');
+    verify(getComputedStyle(button).color==='rgb(0, 0, 0)','legible symbol over light paint');
+    colorText.value = '#bad';
+    colorText.dispatchEvent(new Event('input'));
+    verify(colorHistory.length===start+4 && layout().palette.bands[0][2]==='#adb5c8','partial hex never saved');
+    navbar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    verify(!colorSelection && !colorText.value && layout().palette.bands.length===1,'Escape deselects without dropping saved color');
+    for (let i=0;i<4;i++) colorControl('undo').click();
     navbarEditCancel.click();
-    verify(before===JSON.stringify(layout()),'applied colors retained on layout cancel');
+    verify(before===JSON.stringify(layout()),'all color changes undone');
 
     // Exercise the live toolbar, including the custom-icon trigger, without
     // saving these two small test arrangements to the user's layout.

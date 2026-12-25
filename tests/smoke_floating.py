@@ -2440,6 +2440,16 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:second not in window.settings['navbar_layout']['icons'])
         navbar_checks = js(Path(__file__).with_name('navbar_interactions.js').read_text())
         assert navbar_checks == 'passed', navbar_checks
+        # Save through the real preference bridge, then change the layout and
+        # reload WebEngine before undoing. The color stack belongs to the strip.
+        js("""paletteToggle.click();
+            colorStep.value=2;colorStep.dispatchEvent(new Event('change'));
+            colorControl('highlight').click();setChooserColor('#113355');
+            navbarEditCancel.click()""")
+        wait_until(lambda:len(window.settings['navbar_color_history'])==2)
+        saved = floating.load_settings()
+        assert saved['navbar_layout']['palette']['highlight_color']=='#113355'
+        assert [item['palette']['divisions'] for item in saved['navbar_color_history']]==[1,2]
         js("document.getElementById('navbar-search').click()")
         assert js("!document.getElementById('inline-settings')")
         assert js(f"""document.getElementById('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}));
@@ -2466,6 +2476,15 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js(f"document.querySelector('#{first} img').classList.contains('mirrored')"))
         window.open_settings()
         wait_until(lambda:js("!!document.querySelector('.settings-reveal')"))
+        assert js("""paletteToggle.click();
+            colorControl('undo').click();
+            !motion.navbar_layout.palette.highlight_color && colorStep.value==='2' && !colorControl('undo').disabled""")
+        assert js("""colorControl('undo').click();
+            colorStep.value==='1' && colorControl('undo').disabled &&
+            colorTrack.querySelectorAll('[data-for="screen-ocr-button"]').length===1""")
+        js("navbarEditToggle.click()")
+        wait_until(lambda:not floating.load_settings()['navbar_color_history'])
+        assert window.settings['navbar_layout']['icons'][first]['file']!=previous_icon_file
         assert js("document.querySelector('.settings-reveal [value=hover]').checked && document.querySelectorAll('.settings-reveal input:checked').length===1")
         assert not js("!!document.querySelector('.settings-reveal select')")
         js("document.querySelector('.settings-reveal [value=hover]').closest('label').click()")

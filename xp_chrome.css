@@ -69,7 +69,8 @@ html[data-pane-theme=xp].lookup-embedded .panel { border-radius:0 !important; }
 /* A toolbar above the client area, with the native-looking raised states.
    User-painted cells and custom highlight styles keep their own color. */
 html[data-pane-theme=xp] #toolbar {
-  padding:4px 6px 5px;
+  /* Keep the common horizontal inset so painted cells still line up when changing themes. */
+  padding-block:4px 5px;
   background-color:var(--ui-panel);
   box-shadow:inset 0 1px white,inset 0 -1px #aca899;
   border-bottom:1px solid white;
@@ -78,6 +79,7 @@ html[data-pane-theme=xp] #toolbar#toolbar button:not(.navbar-label-edit,.navbar-
   border:1px solid #003c74;border-radius:3px;
   --ui-selected:var(--ui-control);--ui-on:black;
 }
+html[data-pane-theme=xp] #toolbar button.brand { padding-inline:3px; }
 html[data-pane-theme=xp] #toolbar#toolbar button:not(.navbar-highlighted,.navbar-ignore-color,.has-navbar-paint):is(:hover,:focus-visible) {
   box-shadow:var(--xp-hot);
 }
@@ -286,7 +288,7 @@ html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-a
   clip-path:polygon(0 35%,35% 63%,100% 0,100% 36%,35% 100%,0 70%);
 }
 html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-anki #anki-filtered,dialog,.navbar-icon-menu) input[type=checkbox]:checked:disabled::after { background:#aca899; }
-html[data-pane-theme=xp] #inline-settings input[type=range]:not(.navbar-color-sliders *) {
+html[data-pane-theme=xp] #inline-settings input[type=range] {
   appearance:none;background:transparent;height:21px;
   &::-webkit-slider-runnable-track {
     box-sizing:border-box;border:1px solid #9d9c99;box-shadow:0 1px white;

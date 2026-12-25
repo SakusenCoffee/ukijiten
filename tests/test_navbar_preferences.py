@@ -1,9 +1,32 @@
 import unittest
 
-from navbar_preferences import navbar_layout, navbar_palette
+from navbar_preferences import navbar_color_history, navbar_layout, navbar_palette
 
 
 class NavbarSettings(unittest.TestCase):
+    def test_color_history_is_limited_to_60_palette_changes(self):
+        self.assertEqual(navbar_layout({})['palette']['bands'], [])
+        self.assertEqual(navbar_color_history(None), [])
+        changes = [{'palette': {'highlight_color': f'#{n:06x}'}} for n in range(67)]
+        history = navbar_color_history(changes)
+        self.assertEqual(len(history), 60)
+        self.assertEqual(history[0]['palette']['highlight_color'], '#000007')
+        self.assertEqual(history[-1]['palette']['highlight_color'], '#000042')
+        self.assertEqual(navbar_color_history(history), history)
+
+    def test_color_history_excludes_other_layout_data(self):
+        palette = navbar_palette({'divisions': 2, 'bands': [[0, .08, '#adb5c8']], 'strip_widths': [950, 220, 410]})
+        self.assertEqual(palette['strip_widths'], [950, 220, 410])
+        for widths in ([30, 20, 10], [100, True, 10], [0, 0, 0], None, [], [100, -3, 10]):
+            self.assertNotIn('strip_widths', navbar_palette({**palette, 'strip_widths': widths}))
+        history = navbar_color_history([False, {}, {'palette': None}, {
+            'palette': {**palette, 'highlight_color': 'invalid'},
+            'styles': {'pin': 'bottom', 'settings': 'invalid', 'icons': {'file': 'test.png'}},
+            'positions': {'pin': .7},
+        }, {'palette': palette, 'styles': {}}])
+        self.assertEqual(history, [{'palette': palette, 'styles': {'pin': 'bottom'}},
+                                   {'palette': palette, 'styles': {}}])
+
     def test_custom_menu_direction_and_transparent_background(self):
         icon = 'navbar-icon-' + 'a' * 32
         data = navbar_layout({'icons': {icon: {'file': 'b' * 32 + '.png',

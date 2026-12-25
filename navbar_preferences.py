@@ -101,12 +101,35 @@ def navbar_palette(raw):
                 and 0 <= start < end <= 1 and (not blends or start >= blends[-1][1])):
             blends.append([start, end])
     palette = {'divisions': divisions, 'blends': blends, 'bands': bands}
+    # Pixel widths of the reference strip and the two fixed groups at its ends.
+    span = raw.get('strip_widths')
+    if ((bands or blends) and isinstance(span, list) and len(span) == 3
+            and all(type(n) in (int, float) and 0 <= n <= 100000 for n in span)
+            and span[1] + span[2] < span[0]):
+        palette['strip_widths'] = span
     color = raw.get('highlight_color')
     if isinstance(color, str) and re.fullmatch('#[a-fA-F0-9]{6}', color):
         palette['highlight_color'] = color
     if raw.get('highlight_style') in ('border', 'full', 'bottom'):
         palette['highlight_style'] = raw['highlight_style']
     return palette
+
+
+def navbar_color_history(raw):
+    """Keep only previous palettes and the overrides cleared by a bulk style edit."""
+    history = []
+    if not isinstance(raw, list):
+        return history
+    for step in raw[-60:]:
+        if not isinstance(step, dict) or not isinstance(step.get('palette'), dict):
+            continue
+        item = {'palette': navbar_palette(step['palette'])}
+        if isinstance(step.get('styles'), dict):
+            item['styles'] = {key: style for key, style in step['styles'].items()
+                              if isinstance(key, str) and re.fullmatch('[a-z0-9-]+', key)
+                              and style in ('full', 'border', 'bottom')}
+        history.append(item)
+    return history
 
 
 def menu_owners(value, layout):

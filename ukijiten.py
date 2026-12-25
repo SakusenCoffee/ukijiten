@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Transparent, always-on-top avatar dictionary using the existing Yomitan index."""
 import html
-from navbar_preferences import NAVBAR_ACTIONS, highlight_settings, navbar_layout
+from navbar_preferences import NAVBAR_ACTIONS, highlight_settings, navbar_color_history, navbar_layout
 from entry_metadata import sources as metadata_sources, MetadataCache
 from concurrent.futures import ThreadPoolExecutor
 from reading_stats import ReadingStats, japanese_characters
@@ -226,6 +226,7 @@ def load_settings():
             'definition_search_used': bool(data.get('definition_search_used', False)),
             'navbar_auto_hide': bool(data.get('navbar_auto_hide',False)),
             'navbar_layout': navbar_layout(data.get('navbar_layout')),
+            'navbar_color_history': navbar_color_history(data.get('navbar_color_history')),
             **layout_settings(data),
             'lookup_ratio': max(.15,min(.85,float(data.get('lookup_ratio',.5)))),
             'entry_override_theme':bool(data.get('entry_override_theme',False)),
@@ -2125,7 +2126,11 @@ class FloatingDictionary(QWidget):
     def save_preferences(self):
         self.remember_window_state()
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(self.settings, ensure_ascii=False, indent=2), encoding='utf-8')
+        # Keep the previous settings intact if shutdown interrupts an autosave.
+        data = json.dumps(self.settings, ensure_ascii=False, indent=2).encode('utf-8')
+        output = QSaveFile(str(CONFIG_FILE))
+        if not output.open(QIODevice.OpenModeFlag.WriteOnly) or output.write(data) != len(data) or not output.commit():
+            raise OSError(output.errorString())
 
     def load_page(self):
         self.page_loaded = False
@@ -3479,6 +3484,8 @@ class FloatingDictionary(QWidget):
         if key == 'navbar_layout':
             previous = self.settings[key]['icons']
             self.settings[key] = navbar_layout(value)
+            if isinstance(value, dict) and 'color_history' in value:
+                self.settings['navbar_color_history'] = navbar_color_history(value['color_history'])
             self.save_preferences()
             self.update_popup_appearance()
             for identifier in previous.keys() - self.settings[key]['icons'].keys():
