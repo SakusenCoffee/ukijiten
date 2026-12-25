@@ -27,6 +27,22 @@ class _InlineSurface(QFrame):
         self.set_appearance(appearance)
 
     def set_appearance(self, appearance):
+        if appearance.get('xp'):
+            self.setStyleSheet("""
+                QFrame#anki-inline-prompt { background:#ece9d8; border:none }
+                QWidget { color:black; background:transparent; font-family:Tahoma,"Liberation Sans"; font-size:12px }
+                QLineEdit,QTreeView { border:1px solid #7f9db9; background:white; padding:3px;
+                    selection-background-color:#316ac5; selection-color:white }
+                QPushButton { padding:4px 10px; border:1px solid #003c74; border-radius:3px;
+                    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:0.5 #f6f6f2,stop:1 #dedbc9) }
+                QPushButton:focus,QPushButton#primary { border:2px solid #5a98ea; padding:3px 9px }
+                QPushButton:hover { border:2px solid #ffb636; padding:3px 9px }
+                QPushButton:pressed { background:#d5d2c6 }
+                QPushButton:disabled { color:#aca899; border-color:#c9c7ba }
+                QTreeView::item { padding:3px }
+                QTreeView::item:selected { color:white; background:#316ac5 }
+            """)
+            return
         night = appearance.get('night', True)
         panel = color(appearance, 'panel', '#1d1e24' if night else '#fffaf2')
         fg = color(appearance, 'definition', '#f6f6fa' if night else '#251e19')

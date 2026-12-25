@@ -98,6 +98,33 @@ html:root .deck-options-page :is(input,textarea,select):focus-visible {
   outline:1px solid var(--uki-accent) !important;
 }
 html:root .deck-options-page input[type=range] {accent-color:var(--uki-accent)}
+/* This editor lives in its own origin. Only style the editor controls.
+   Card templates and Anki's own events never pass through this stylesheet. */
+html:root[data-xp] {
+  --uki-font:Tahoma,"Microsoft Sans Serif","Liberation Sans",sans-serif !important;
+  --uki-panel:#ece9d8 !important;
+  --uki-definition:#000 !important;
+  --uki-headword:#003399 !important;
+}
+html:root[data-xp],html:root[data-xp] body {font-size:12px !important}
+html:root[data-xp] :is(.deck-options-page,.sticky-container) :is(.btn,.label-button,button.chevron) {
+  color:black !important;background:linear-gradient(#fff,#f6f6f2,#dedbc9) !important;
+  border:1px solid #003c74 !important;border-radius:3px;
+  box-shadow:inset 1px 1px white,inset -1px -1px #c9c5b3,0 1px 1px #0002;
+}
+html:root[data-xp] :is(.deck-options-page,.sticky-container) :is(.btn,.label-button,button.chevron):hover {box-shadow:inset 0 0 0 2px #ffca64}
+html:root[data-xp] :is(.deck-options-page,.sticky-container) :is(input[type=text],input[type=number],textarea,.select-container) {
+  background:white !important;border:1px solid #7f9db9 !important;border-radius:0;
+}
+html:root[data-xp] .form-switch input[type=checkbox] {
+  position:relative;appearance:none;border:1px solid #1c5180 !important;border-radius:0;
+  background:linear-gradient(140deg,#dcdcd7,#fff 60%) !important;width:13px;height:13px;
+  padding:0;margin:0;box-shadow:none;
+}
+html:root[data-xp] .form-switch input:checked::after {
+  content:"";position:absolute;inset:1px;background:#21a121;
+  clip-path:polygon(0 35%,35% 63%,100% 0,100% 36%,35% 100%,0 70%);
+}
 """
 
 
@@ -325,7 +352,9 @@ class DeckOptionsView(PaneSurface):
 
     def set_appearance(self, appearance):
         self.appearance = appearance
-        self.page().runJavaScript(theme_script(appearance))
+        xp = 'true' if appearance.get('xp') else 'false'
+        self.page().runJavaScript(theme_script(appearance) +
+                                  f"document.documentElement.toggleAttribute('data-xp', {xp})")
 
     def request_close(self):
         if self.stopped or self.saving or self.question or self.checking_close:

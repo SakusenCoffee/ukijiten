@@ -14,6 +14,19 @@
 <body>
 <main class="panel">
   <div class="pane-background-stack" aria-hidden="true"></div>
+  <div id="xp-caption" role="group" aria-label="Window controls">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path fill="#3371b3" stroke="#123c75" d="m1 3 9-2 4 1v11l-9 2-4-1Z"/>
+      <path fill="#fffdea" stroke="#817459" d="m1 3 9-2 4 1-9 2Z"/>
+      <path fill="#f2a137" d="m1.5 4 3 1v9l-3-.8Z"/>
+      <path fill="#fff" d="m6 6 7-1.5v4L6 10Z"/>
+      <path stroke="#4382cc" d="m7 7 5-1m-5 2.5 4-.8"/>
+    </svg>
+    <span>Ukijiten</span>
+    <button type="button" data-window="minimize" aria-label="Minimize" title="Minimize"></button>
+    <button type="button" data-window="maximize" aria-label="Maximize" title="Maximize"></button>
+    <button type="button" data-window="close" aria-label="Close" title="Close"></button>
+  </div>
   <header class="toolbar" id="toolbar">
     <div class="toolbar-left">
     <button type="button" class="brand" id="dictionary-home" title="Dictionary search" aria-label="Dictionary search">浮き辞典</button>
@@ -683,7 +696,10 @@ function showSettings(values) {
   for(const [key,title] of [['main-motion-visibility','App behavior'],['main-avatar','Side pane'],['main-dictionary-background','Main pane'],['main-themes','Themes'],['main-entry-text-size','Dictionary entry']]){
     if(sectionTabs.children.length){const separator=document.createElement('span');separator.textContent='|';separator.setAttribute('aria-hidden','true');sectionTabs.append(separator);}
     const tab=document.createElement('button');tab.type='button';tab.textContent=title;tab.dataset.sectionTarget=key;
+    if(!sectionTabs.children.length)tab.setAttribute('aria-current','true');
     tab.onclick=async()=>{
+      sectionTabs.querySelector('[aria-current]')?.removeAttribute('aria-current');
+      tab.setAttribute('aria-current','true');
       const section=area.querySelector('[data-section="'+key+'"]'),group=section.closest('.settings-preview-group'),label=group.querySelector('.settings-preview-heading');
       if(!section.open)label.click();
       const animation=disclosureAnimations.get(group)?.animation;
@@ -737,6 +753,36 @@ const backToTop = document.getElementById('back-to-top');
 const pin = document.getElementById('pin');
 const tools=document.getElementById('toolbar-tools');
 const navbar=document.getElementById('toolbar');
+const caption=document.getElementById('xp-caption');
+function setWindowMaximized(maximized) {
+  const button=caption.querySelector('[data-window=maximize]');
+  button.toggleAttribute('data-restore',maximized);
+  button.title=maximized?'Restore':'Maximize';
+  button.setAttribute('aria-label',button.title);
+}
+caption.onclick=event=>{
+  const button=event.target.closest('[data-window]');
+  if(button)app?.caption_action(button.dataset.window,setWindowMaximized);
+};
+caption.ondblclick=event=>{
+  if(!event.target.closest('button'))app?.caption_action('maximize',setWindowMaximized);
+};
+// A compositor can consume the first click when a native move starts.
+// Leave clicks with WebEngine until the pointer actually starts a drag.
+let captionPress=null;
+caption.onpointerdown=event=>{
+  if(event.button!==0||event.target.closest('button'))return;
+  captionPress={id:event.pointerId,x:event.clientX,y:event.clientY};
+  caption.setPointerCapture(event.pointerId);
+};
+caption.onpointermove=event=>{
+  if(captionPress?.id!==event.pointerId||!(event.buttons&1))return;
+  if(Math.hypot(event.clientX-captionPress.x,event.clientY-captionPress.y)<4)return;
+  captionPress=null;
+  caption.releasePointerCapture(event.pointerId);
+  app?.start_move();
+};
+caption.onlostpointercapture=()=>{captionPress=null;};
 document.getElementById('dictionary-home').onclick=returnToLookup;
 const toolsToggle=document.createElement('button');toolsToggle.id='toolbar-tools-toggle';toolsToggle.type='button';toolsToggle.setAttribute('aria-label','More tools');toolsToggle.setAttribute('aria-haspopup','dialog');toolsToggle.setAttribute('aria-expanded','false');toolsToggle.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 tools.before(toolsToggle);tools.setAttribute('popover','manual');tools.setAttribute('role','dialog');tools.setAttribute('aria-label','Navbar tools');tools.classList.add('navbar-tool-popup');
@@ -756,7 +802,7 @@ function searchIconRevealStart() {
   const ascent=metrics.fontBoundingBoxAscent??parseFloat(font.fontSize)*.8;
   const descent=metrics.fontBoundingBoxDescent??parseFloat(font.fontSize)*.2;
   const inkTop=bounds.top+(bounds.height-ascent-descent)/2+ascent-metrics.actualBoundingBoxAscent;
-  return Math.max(1,inkTop-panel.getBoundingClientRect().top-navbarHeight*navbarProgress+2);
+  return Math.max(1,inkTop-panel.getBoundingClientRect().top-caption.offsetHeight-navbarHeight*navbarProgress+2);
 }
 let navbarRevealStart=searchIconRevealStart();
 let navbarRevealEnd=Math.min(3,navbarRevealStart/2);
@@ -809,7 +855,7 @@ function hideNavbar() {
 function enterNavbar(){if(navbarProgress>.98){navbarHovered=true;revealNavbar();}}
 function leaveNavbar(event){
   cancelNavbarReveal();
-  const y=event?event.clientY-panel.getBoundingClientRect().top:-1;
+  const y=event?event.clientY-panel.getBoundingClientRect().top-caption.offsetHeight:-1;
   const x=event?event.clientX:-1,bounds=panel.getBoundingClientRect();
   navbarHovered=navbarTarget===1&&y>=0&&y<=navbarHeight&&x>=bounds.left&&x<=bounds.right;
   if(navbarHovered){clearTimeout(navbarFadeTimer);navbarFadeTimer=null;}
@@ -817,7 +863,7 @@ function leaveNavbar(event){
 }
 function trackNavbarPointer(event) {
   if(event.pointerType==='touch'||!motion.navbar_auto_hide)return;
-  const y=event.clientY-panel.getBoundingClientRect().top;
+  const y=event.clientY-panel.getBoundingClientRect().top-caption.offsetHeight;
   // Fixed coordinates avoid feedback as the search field glides underneath.
   const start=navbarRevealStart,end=navbarRevealEnd;
   // Once revealed, use the full toolbar area, not the narrow reveal strip.
@@ -1061,6 +1107,7 @@ function sendImageToOcr(file) {
 }
 if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
   app = channel.objects.app;
+  app.caption_action('state',setWindowMaximized);
   connectEntryImages();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => connectThemes(), {once:true});
   else connectThemes();

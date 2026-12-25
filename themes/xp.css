@@ -1,0 +1,25 @@
+/* Windows XP, Luna blue. The frame and the controls share the dialog palette. */
+:root {
+  --font:Tahoma,"Microsoft Sans Serif","Liberation Sans","Noto Sans CJK JP",sans-serif;
+  --ui-heading-font:var(--font);
+  --ui-heading:light-dark(#003399,#d4e6ff);
+  --ui-entry-headword:light-dark(#003399,#b7d6ff);
+  --ui-entry-reading:light-dark(#1f4896,#daeaff);
+  --ui-entry-frequency:light-dark(#275527,#cceabe);
+  --ui-entry-pitch:light-dark(#003c74,#c5e9ff);
+  --ui-entry-definition:light-dark(#000,#fff);
+  --ui-entry-example:light-dark(#49493e,#e5e2d5);
+  --ui-scheme:light;
+  --ui-panel:#ece9d8; --ui-fg:#000; --ui-quiet:#4c4a40;
+  --ui-stroke:#003c74; --ui-active:#316ac5; --ui-on:white;
+  --ui-focus:#003399; --ui-mark:#316ac5; --ui-slot:white;
+  --ui-corner:3px; --ui-card-corner:3px;
+  --ui-control:linear-gradient(#fff,#f6f6f2 48%,#eeeee6 72%,#dedbc9 97%,#d1cdbb);
+  --ui-selected:#316ac5;
+  --ui-group:#ece9d8;
+  --ui-paper:linear-gradient(#fdfdfd,#f7f7f4);
+  --ui-relief:inset 1px 1px white,inset -1px -1px #c9c5b3,0 1px 1px #0002;
+  --ui-selected-relief:inset 1px 1px 2px #093988;
+  --ui-binding:0 1px 2px #716f6440;
+  --ui-shadow:none;
+}

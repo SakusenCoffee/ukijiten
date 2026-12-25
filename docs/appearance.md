@@ -12,8 +12,13 @@ Open **Settings → Themes**. **Default** keeps the standard appearance. The oth
 | Parchment | Warm paper and dark brown ink |
 | Evergreen | Deep green surfaces and light accents |
 | Midnight | Cool dark surfaces and pale highlights |
+| Windows XP | Blue Luna title bar, ivory dialogs, raised buttons and tabbed settings |
 
-Choose a theme from each dropdown. For example, use **Tavern** for App, **Parchment** for Dictionary and **Midnight** for Lookup popup. Use **Match app** for Dictionary and **Match dictionary** for Lookup popup to link all three. The external Yomitan overlay has its own appearance settings.
+Choose a theme from each dropdown. For example, use **Tavern** for App, **Parchment** for Dictionary and **Midnight** for UkiYomi. Use **Match app** for Dictionary and **Match dictionary** for UkiYomi to link all three. The external Yomitan overlay has its own appearance settings.
+
+Select **Windows XP** under **App** for a working title bar. Drag it to move the window, double-click it to maximize or restore, or use the three buttons on the right. Split panes share that title bar. The XP frame has square lower corners and rounds the top corners up to 8 px. For a solid desktop look, use 100% dictionary pane opacity in **Main pane**.
+
+![Windows XP theme with a Japanese lookup and Settings side by side](screenshots/windows-xp.png)
 
 ## Pane color and borders
 

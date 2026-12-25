@@ -100,7 +100,10 @@ function drawPaneFrame(doc, owner, theme, radius, flags, popup) {
     style.setProperty('--edge-'+side,value);
     return value;
   }).join(' ');
-  const cornerSizes = flags.map(on => on ? radius+'px' : '0px');
+  const cornerSizes = flags.map((on,i) => {
+    const size = theme.theme === 'xp' ? (i < 2 ? Math.min(8,radius) : 0) : radius;
+    return on ? size+'px' : '0px';
+  });
   const corners = cornerSizes.join(' ');
   setGlowSpace(root, theme, cornerSizes, popup);
   root.dataset.paneTheme = theme.theme;
@@ -149,6 +152,8 @@ function reportPanelShape() {
 }
 
 function paintMainFrame() {
+  document.documentElement.dataset.dictionaryTheme = paneTheme('dictionary').theme;
+  document.documentElement.dataset.paneTheme = paneTheme().theme;
   if (window.parent !== window) return;
   const theme = paneTheme();
   drawPaneFrame(document,panel,theme,motion.dictionary_corner_radius ?? 23,

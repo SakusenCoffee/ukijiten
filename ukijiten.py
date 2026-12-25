@@ -1150,6 +1150,20 @@ class Bridge(QObject):
     def close_window(self):
         self.owner.hide()
 
+    @Slot(str, result=bool)
+    def caption_action(self, action):
+        window = self.owner
+        if action == 'minimize':
+            window.showMinimized()
+        elif action == 'maximize':
+            if window.isMaximized():
+                window.showNormal()
+            else:
+                window.showMaximized()
+        elif action == 'close':
+            window.close()
+        return window.isMaximized()
+
     @Slot(result=bool)
     def keep_above(self):
         return self.owner.toggle_keep_above()
@@ -1512,6 +1526,12 @@ class FloatingDictionary(QWidget):
             timer.start()
 
     def remember_window_state(self):
+        if self.isMaximized() or self.isMinimized():
+            normal = self.normalGeometry()
+            if normal.isValid():
+                self.settings['window_geometry'] = dict(x=normal.x(), y=normal.y(),
+                                                        width=normal.width(), height=normal.height())
+                return
         self.settings['window_geometry'] = {
             'x': self.x(), 'y': self.y(),
             'width': self.width(), 'height': self.height()}
@@ -1778,6 +1798,8 @@ class FloatingDictionary(QWidget):
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange and hasattr(self, 'pane_animation'):
             self.pane_animation.sync()
+            if getattr(self, 'page_loaded', False):
+                self.web.page().runJavaScript(f'setWindowMaximized({json.dumps(self.isMaximized())})')
         if event.type() in (QEvent.Type.WindowActivate, QEvent.Type.WindowDeactivate) and getattr(self, 'page_loaded', False):
             self.update_resize_edges()
             if (self.isActiveWindow() and not QApplication.activePopupWidget() and not self.has_owned_popup()
@@ -2107,7 +2129,8 @@ class FloatingDictionary(QWidget):
 
     def load_page(self):
         self.page_loaded = False
-        custom = (ROOT / 'theme_editor.css').read_text(encoding='utf8') + (ROOT / 'pane_frame.css').read_text(encoding='utf8')
+        custom = '\n'.join((ROOT / name).read_text(encoding='utf8') for name in
+                           ('theme_editor.css', 'pane_frame.css', 'xp_chrome.css'))
         markup = (ROOT / 'floating_page.html').read_text(encoding='utf-8')
         anki_icon = (ROOT / 'assets/stats/anki.svg').read_text().replace(
             '<svg ', '<svg width="19" height="19" fill="currentColor" aria-hidden="true" ')
@@ -4170,7 +4193,8 @@ class FloatingDictionary(QWidget):
 
 
 def popup_styles():
-    return '\n'.join((ROOT/file).read_text() for file in ('pitch_accent.css', 'entry_style.css', 'word_actions.css', 'pane_frame.css'))
+    return '\n'.join((ROOT/file).read_text() for file in (
+        'pitch_accent.css', 'entry_style.css', 'word_actions.css', 'pane_frame.css', 'xp_chrome.css'))
 
 
 def entry_scripts():

@@ -8,7 +8,8 @@ from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent/'themes'
 THEMES = {'main': 'Default', 'library': 'Tavern', 'book': 'Book',
-          'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
+          'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight',
+          'xp': 'Windows XP'}
 MAX_CSS = 1024 * 1024
 VIEWS = ('dictionary', 'popup')
 PANE_STYLES = {
@@ -19,6 +20,7 @@ PANE_STYLES = {
     'midnight': ('#131932', '#7888c2', 2),
     'evergreen': ('#0e2420', '#639e89', 2),
     'book': ('#f4e7c8', '#5c281a', 24),
+    'xp': ('#ece9d8', '#0054e3', 3),
 }
 
 

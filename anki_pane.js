@@ -50,7 +50,7 @@ function ankiCardAppearance() {
     const entry = style('.entry'), night = entry.colorScheme !== 'light';
     const darkControls = entry.getPropertyValue('--ui-scheme').trim() !== 'light';
     return {
-      night, font:entry.fontFamily,
+      night, font:entry.fontFamily, xp:doc.documentElement.dataset.paneTheme==='xp',
       headword:style('h3').color, reading:style('.reading').color, pitch:style('.pitch-row').color,
       definition:style('.definition').color, example:style('.example-sentence').color,
       panel:night === darkControls ? style('.anki-panel-color').color : night ? '#202124' : '#fff',
@@ -627,7 +627,7 @@ function showAnkiPane() {
     });
   });
   appearanceChanges.observe(window.top.document.documentElement,{attributes:true,
-    attributeFilter:['style','data-contrast-scheme']});
+    attributeFilter:['style','data-contrast-scheme','data-pane-theme']});
   appearanceChanges.observe(window.top.document.head,{subtree:true,childList:true});
   const changes = new MutationObserver(queueLayout);
   changes.observe(window.top.document.body,{childList:true});

@@ -67,14 +67,53 @@ def check_appearance(window, root, js, wait_until):
     theme('parchment', 'dictionary')
     wait("paneTheme('dictionary').theme==='parchment' && lookupCells.get(1).frame.contentWindow.effectivePaneColor()===effectivePaneColor()")
     assert js(frame_check)
+    # The caption belongs to the whole window. Embedded views follow the
+    # selected controls without nesting a second draggable window.
+    theme('xp')
+    wait("caption.offsetHeight>0 && document.documentElement.dataset.dictionaryTheme==='parchment'")
+    assert js("""(()=>{
+      const doc=lookupCells.get(1).frame.contentDocument;
+      return !doc.getElementById('xp-caption').offsetHeight &&
+        doc.documentElement.dataset.paneTheme==='xp' &&
+        doc.querySelector('#inline-settings input[role=switch]').offsetWidth===13;
+    })()""")
+    assert js(frame_check)
     theme('follow', 'dictionary')
+    wait("document.documentElement.dataset.dictionaryTheme==='xp'")
+    assert js("""(()=>{
+      const cell = lookupCells.get(0);
+      const tools = cell.root.querySelector('.lookup-pane-actions').getBoundingClientRect();
+      return tools.height > 0 && cell.search.getBoundingClientRect().top >= tools.bottom;
+    })()""")
     theme('book')
     wait("document.documentElement.dataset.paneFrame==='book'")
+    assert js("caption.offsetHeight===0")
     assert js(frame_check)
     js("setLookupPaneView(1,'dictionary');resetLookupGrid()")
     wait("!lookupCells.get(1)?.frame")
     window.open_settings()
     wait("!!document.querySelector('.border-controls')")
+    theme('xp')
+    wait("caption.offsetHeight>0 && getComputedStyle(panel).borderBottomLeftRadius==='0px'")
+    wait("Math.abs(navbar.getBoundingClientRect().bottom-document.getElementById('inline-settings').getBoundingClientRect().top)<1")
+    size = window.size()
+    js("caption.querySelector('[data-window=maximize]').click()")
+    wait_until(window.isMaximized)
+    wait("!!caption.querySelector('[data-restore][aria-label=Restore]')")
+    js("caption.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+    wait_until(lambda:not window.isMaximized())
+    wait("!caption.querySelector('[data-restore]')")
+    wait_until(lambda:window.size() == size)
+    js("caption.querySelector('[data-window=minimize]').click()")
+    wait_until(window.isMinimized)
+    window.showNormal()
+    wait_until(lambda:not window.isMinimized())
+    with patch.object(window,'close',return_value=True) as close:
+        js("caption.querySelector('[data-window=close]').click()")
+        wait_until(lambda:close.called)
+        close.assert_called_once()
+    theme('book')
+    wait("document.documentElement.dataset.paneFrame==='book'")
     assert not js("!!document.querySelector('.theme-help')")
     assert window.settings['panel_darkness']==73
     js("document.querySelector('.border-controls').closest('details').open=true")
@@ -205,6 +244,11 @@ def check_appearance(window, root, js, wait_until):
     wait_until(lambda:popup("document.documentElement.dataset.paneFrame==='book'"))
     assert popup("getComputedStyle(document.documentElement).getPropertyValue('--popup-sheet').trim()")==window.themes.frame('dictionary')['tint']
     assert popup("getComputedStyle(document.documentElement).getPropertyValue('--popup-strength').trim()")=='0.73'
+    theme('xp','popup')
+    wait_until(lambda:popup("document.documentElement.dataset.paneTheme==='xp'"))
+    assert popup("document.querySelector('header #close').offsetWidth===21 && document.querySelector('#popup-title').textContent==='UkiYomi'")
+    assert js("!caption.offsetHeight && paneTheme('dictionary').theme==='book'")
+    theme('follow','popup')
     window.hide_hover_popup()
 
     # This runs against the fixture's database only, never a browser profile.

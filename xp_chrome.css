@@ -1,0 +1,432 @@
+/* Luna's caption and frame are shared by the entire outer window, including
+   split layouts. The dictionary and UkiYomi can also opt in independently. */
+#xp-caption { display:none; }
+html[data-pane-theme=xp] {
+  --xp-caption-height:26px;
+  --xp-blue:linear-gradient(#2487ff,#0875ff 9%,#0065ed 22%,#0054e5 58%,#0265f6 80%,#0068ff 88%,#0055df 96%,#003dc3);
+  --xp-font:Tahoma,"Microsoft Sans Serif","Liberation Sans","Noto Sans CJK JP",sans-serif;
+  --xp-caption-font:"Trebuchet MS",Tahoma,"Liberation Sans",sans-serif;
+  --xp-outline:#7f9db9;
+  --xp-arrow:linear-gradient(130deg,#e3ecfe,#c4d6f8 45%,#9cbaf2);
+  --xp-close:radial-gradient(ellipse at top left,#ffd3bb,#f16d4c 43%,#dc3915 75%,#bc260b);
+  --xp-hot:inset 0 0 0 1px #ffb636,inset 0 0 0 2px #ffdc82,0 1px 1px #0002;
+  --xp-focus:inset 0 0 0 1px #5a98ea,inset 0 0 0 2px #98c6fa,0 1px 1px #0002;
+  --xp-pressed:linear-gradient(#d5d2c6,#e5e2d1 52%,#f1f0e6);
+}
+html[data-pane-frame=xp] #window-frame {
+  background:linear-gradient(#0059ec,#63a5ff 55%,#2487ff) top/100% var(--edge-top) no-repeat,
+    linear-gradient(90deg,#0004,#fff2 60%,transparent) left/var(--edge-left) 100% no-repeat,
+    linear-gradient(-90deg,#0004,#fff2 60%,transparent) right/var(--edge-right) 100% no-repeat,var(--frame-color);
+  box-shadow:inset 0 -1px #00138c,inset 0 -2px #0033bb;
+}
+html[data-pane-theme=xp]:not(.lookup-embedded) #xp-caption,
+html.popup-page[data-pane-theme=xp] body>header {
+  display:flex;gap:3px;align-items:center;flex:0 0 var(--xp-caption-height);
+  height:var(--xp-caption-height);padding:0 3px 2px 4px;z-index:4;
+  background:var(--xp-blue);border:0;color:white;cursor:default;user-select:none;
+}
+#xp-caption span,html.popup-page[data-pane-theme=xp] #popup-title {
+  color:white !important;font:bold 13px/1 var(--xp-caption-font) !important;
+  text-shadow:1px 1px #002882;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+#xp-caption span { flex:1;margin-left:2px; }
+#xp-caption svg { flex:none; }
+#xp-caption button,html.popup-page[data-pane-theme=xp] header button:not([hidden]) {
+  display:grid;place-items:center;position:relative;flex:none;
+  width:21px;min-width:21px;height:21px;padding:0;box-sizing:border-box;
+  border:1px solid white;border-radius:3px;cursor:default;
+  color:white;background:radial-gradient(ellipse at top left,#b3d3ff 0%,#709eff 31%,#2861ee 63%,#063dc6 96%);
+  box-shadow:inset 1px 1px 2px #fffa,inset -1px -1px 2px #12277799,0 1px 1px #003787;
+}
+#xp-caption [data-window=close],html.popup-page[data-pane-theme=xp] header #close {
+  background:var(--xp-close);
+  box-shadow:inset 1px 1px 2px #fffa,inset -1px -1px 2px #7f110aaa,0 1px 1px #003787;font-size:0;
+}
+#xp-caption button:hover,html.popup-page[data-pane-theme=xp] header button:hover { filter:saturate(1.3) brightness(1.15); }
+#xp-caption button:active,html.popup-page[data-pane-theme=xp] header button:active {
+  filter:brightness(.87);box-shadow:inset 1px 1px 3px #0007;
+}
+#xp-caption button:focus-visible { outline:1px dotted white;outline-offset:-3px; }
+#xp-caption button::before,html.popup-page[data-pane-theme=xp] #close::before { content:"";position:absolute;box-sizing:border-box; }
+#xp-caption [data-window=minimize]::before { background:white;left:4px;bottom:4px;width:8px;height:3px; }
+#xp-caption [data-window=maximize]::before { width:12px;height:11px;border:1px solid white;border-top-width:3px; }
+#xp-caption [data-restore]::before { left:4px;top:7px;width:8px;height:8px;border-top-width:2px; }
+#xp-caption [data-restore]::after {
+  content:"";position:absolute;top:4px;left:7px;width:6px;height:5px;border:1px solid white;border-top-width:2px;
+  clip-path:polygon(0 0,100% 0,100% 100%,64% 100%,64% 38%,0 38%);
+}
+#xp-caption [data-window=close]::before,html.popup-page[data-pane-theme=xp] #close::before {
+  width:14px;height:14px;transform:rotate(45deg);
+  background:linear-gradient(white,white) center / 100% 2px no-repeat,linear-gradient(white,white) center / 2px 100% no-repeat;
+}
+html.popup-page[data-pane-theme=xp] header>div { display:flex;align-items:center;gap:5px;min-width:0; }
+html.popup-page[data-pane-theme=xp] #popup-back { font:700 18px/16px var(--xp-font); }
+html[data-pane-theme=xp]:not(.lookup-embedded) .panel.settings-open > #inline-settings {
+  inset-block-start:calc(var(--xp-caption-height) + var(--navbar-height,55px) * var(--navbar-progress,1));
+}
+html[data-pane-theme=xp].lookup-embedded .panel { border-radius:0 !important; }
+
+/* A toolbar above the client area, with the native-looking raised states.
+   User-painted cells and custom highlight styles keep their own color. */
+html[data-pane-theme=xp] #toolbar {
+  padding:4px 6px 5px;
+  background-color:var(--ui-panel);
+  box-shadow:inset 0 1px white,inset 0 -1px #aca899;
+  border-bottom:1px solid white;
+}
+html[data-pane-theme=xp] #toolbar#toolbar button:not(.navbar-label-edit,.navbar-icon-options,.navbar-ignore-color) {
+  border:1px solid #003c74;border-radius:3px;
+  --ui-selected:var(--ui-control);--ui-on:black;
+}
+html[data-pane-theme=xp] #toolbar#toolbar button:not(.navbar-highlighted,.navbar-ignore-color,.has-navbar-paint):is(:hover,:focus-visible) {
+  box-shadow:var(--xp-hot);
+}
+html[data-pane-theme=xp] #toolbar#toolbar button:not(.navbar-ignore-color,.has-navbar-paint):active {
+  --ui-selected:var(--xp-pressed);box-shadow:inset 1px 1px 3px #0005;
+}
+html[data-pane-theme=xp] #toolbar .toolbar-divider { color:#aca899;filter:drop-shadow(1px 0 white); }
+
+/* Keep text backgrounds coupled to the user's tint and opacity settings.
+   Only the task surfaces, toolbar, tabs and inputs have their own solid fill. */
+html[data-pane-theme=xp] #inline-settings {
+  font:12px/1.4 var(--xp-font);padding:14px clamp(10px,2vw,22px) 22px;
+  --line:#cccabc;--stats-accent:var(--ui-focus);
+}
+html[data-pane-theme=xp] #inline-settings :is(.reading-stats,.translation-pane) {
+  font-family:var(--xp-font);padding:0;
+}
+html[data-pane-theme=xp] #inline-settings :is(.stats-surface,.stats-card,.translation-card,.settings-font-grid) {
+  --line:#d5d2c4;--ui-heading:#003399;
+  background:var(--ui-paper);border:1px solid #aca899;border-radius:3px;
+  box-shadow:inset 0 1px white,0 1px 1px #0002;
+}
+html[data-pane-theme=xp] #inline-settings :is(h2,h3,h4,summary,.settings-preview-heading):not(.entry *, .settings-font-example *) {
+  letter-spacing:normal;text-shadow:none;
+}
+html[data-pane-theme=xp] #inline-settings h2:not(.entry *) { font-size:18px;line-height:1.3; }
+html[data-pane-theme=xp] #inline-settings :is(h3,summary,.settings-preview-heading,.settings-row):not(.entry *) { font-size:12px; }
+html[data-pane-theme=xp] #inline-settings :is(.settings-fade-panes,.settings-fade-top>.settings-row,
+  .settings-transition-controls>.settings-row,.settings-image-rotation>.settings-row,.settings-image-mirrors,
+  .settings-text-color,.settings-color-controls,.settings-image-actions>.settings-row,.pane-corner-controls,
+  .frame-options .frame-color,.frame-options .frame-match,.frame-options .frame-sides,
+  .settings-reveal,.behavior-group,.theme-picker) {
+  min-height:26px;height:auto;gap:5px;background:var(--ui-panel);color:black;
+  font:12px var(--xp-font);border:1px solid #c0bcab;border-radius:3px;box-shadow:inset 1px 1px white;
+}
+html[data-pane-theme=xp] #inline-settings .frame-options .frame-sides { gap:0; }
+html[data-pane-theme=xp] #inline-settings .frame-options .frame-sides button { width:29px; }
+html[data-pane-theme=xp] #inline-settings :is(.settings-fade-panes,.settings-image-mirrors,.behavior-group) .settings-row,
+html[data-pane-theme=xp] #inline-settings :is(.settings-fade-panes,.behavior-group)>span {
+  font:12px var(--xp-font);min-height:24px;height:auto;gap:5px;padding:4px 7px;border-color:#c0bcab;
+}
+html[data-pane-theme=xp] #inline-settings .settings-preview-group { margin:6px 0 8px; }
+html[data-pane-theme=xp] #inline-settings .settings-section-divider { height:15px;min-height:15px;padding:0; }
+html[data-pane-theme=xp] #inline-settings .settings-section-divider::after { background:#aca899;box-shadow:0 1px white; }
+
+/* Push buttons. The orange rim is the hot state, blue is the default
+   action and the dotted line is for keyboard focus. */
+html[data-pane-theme=xp] :is(#inline-settings, .navbar-icon-menu,dialog,.recording-menu) button:not(:where(
+  .settings-preview-heading,.settings-section-divider,.settings-collapse-space,.settings-preview-footer,
+  .settings-section-tabs *,.anki-pref-tabs *,.capture-section-toggle,.stats-collapse-rail,.stats-collapse-button,
+  .game-chart-bars *,.game-word-edit,.game-hero-cover-button,.game-library-choose,.stats-heatmap *,.stats-legend *,
+  .stats-spark *,.stats-mini-chart *,.stats-cpm-plot *,.stats-section-toggle,.entry-column-height,[data-font-preset],
+  .navbar-edit-label,.navbar-icon-dot,.navbar-icon-add,.navbar-color-samples *,.navbar-color-grid *,
+  .navbar-icon-options,.navbar-label-edit,.profile-avatar,.anki-gear,.anki-option,.anki-result,.swatch-lens,
+  #dictionary-presets *,.palette-menu *,.download-license)) {
+  --ui-on:black;--ui-selected:var(--ui-control);
+  background:var(--ui-control) !important;color:#000 !important;
+  font:12px/1.25 var(--xp-font);padding:3px 10px;min-height:23px;
+  border:1px solid #003c74;border-radius:3px;box-shadow:var(--ui-relief);text-shadow:none;
+  transition:none;cursor:default;
+  &:has(>svg:only-child) { padding:3px; }
+  &:enabled:is(.anki-primary,[type=submit],:focus-visible) { box-shadow:var(--xp-focus); }
+  &:enabled:focus-visible { outline:1px dotted #000;outline-offset:-4px; }
+  &:enabled:hover { border-color:#003c74;box-shadow:var(--xp-hot); }
+  &:enabled:is(:active,[aria-pressed=true],[aria-selected=true],.active) {
+    background:var(--xp-pressed) !important;box-shadow:inset 1px 1px 2px #0004;
+  }
+  &:disabled { opacity:1;background:#f5f4ea !important;border-color:#c9c7ba;color:#aca899 !important;box-shadow:none; }
+}
+html[data-pane-theme=xp] #inline-settings :is(.corner-icons,.image-picker-control) button:not(:disabled):is(
+  [aria-pressed=true],[aria-selected=true],.active) {
+  --ui-selected:linear-gradient(#aac6ed,#d0e4ff);--ui-on:#003c74;border-color:#316ac5;
+  background:var(--ui-selected) !important;
+}
+html[data-pane-theme=xp] #inline-settings :is(.settings-source-buttons button,.image-picker-control,
+  .pane-corner-controls>label,.corner-split>button,.settings-image-rotation .settings-row,.settings-image-actions>button) {
+  height:25px;min-height:25px;padding-block:1px;
+}
+html[data-pane-theme=xp] #inline-settings :is(.settings-image-rotation,.pane-corner-controls,.settings-fade-top,
+  .settings-transition-controls,.behavior-group) :is(select,input[type=number]) { height:21px;min-height:21px; }
+html[data-pane-theme=xp] #inline-settings :is(.corner-icons,.image-picker-control) button {
+  height:25px;min-height:25px;min-width:25px;border-radius:2px;padding:2px 6px;
+}
+html[data-pane-theme=xp] #inline-settings :is(.dictionary-bulk,.popup-order-buttons,.capture-quick-controls) button:enabled {
+  border:1px solid #003c74;border-radius:3px;
+}
+html[data-pane-theme=xp] #inline-settings .capture-page .game-library-item .game-library-choose {
+  border-radius:2px;box-shadow:inset 1px 1px white;border-color:#7f9db9;
+}
+html[data-pane-theme=xp] #inline-settings .capture-page .game-library-item .game-library-choose:is(:hover,:focus-visible,[aria-current=true]) {
+  box-shadow:0 0 0 1px #316ac5;border-color:#316ac5;
+}
+html[data-pane-theme=xp] #inline-settings .game-library-item button.game-library-details {
+  color:black !important;background:var(--ui-control) !important;border:1px solid #003c74;border-radius:3px;
+}
+html[data-pane-theme=xp] #inline-settings .game-library-item button.game-library-details:hover { box-shadow:var(--xp-hot); }
+html[data-pane-theme=xp] #inline-settings :is(#appearance-settings-tabs,.settings-section-tabs,#uki-anki #anki-preferences .anki-pref-tabs) {
+  align-items:flex-end;gap:0;padding:2px 0 0 2px;border-bottom:1px solid #919b9c;margin:4px 0 12px;
+}
+html[data-pane-theme=xp] #inline-settings .settings-section-tabs>span { display:none; }
+html[data-pane-theme=xp] #inline-settings :is(#appearance-settings-tabs,.settings-section-tabs,#uki-anki #anki-preferences .anki-pref-tabs) button {
+  font:12px/1.25 var(--xp-font) !important;color:#000 !important;
+  background:linear-gradient(white,#f6f6f4 30%,#e4e2d5) !important;
+  min-height:21px;padding:3px 8px;border:1px solid #919b9c !important;border-bottom:0 !important;
+  border-radius:3px 3px 0 0;box-shadow:inset 1px 1px white !important;
+  margin:0 -1px 0 0;text-shadow:none;text-decoration:none;
+}
+html[data-pane-theme=xp] #inline-settings :is(#appearance-settings-tabs,.settings-section-tabs,#uki-anki #anki-preferences .anki-pref-tabs) button:is(
+  :hover,:focus-visible,[aria-selected=true],[aria-current=true]) {
+  position:relative;z-index:1;
+  background:linear-gradient(#ffc73c 0 2px,#fff 2px,#fcfcfe) !important;
+  border-top-color:#e68b2c !important;
+}
+html[data-pane-theme=xp] #inline-settings :is(#appearance-settings-tabs,.settings-section-tabs,#uki-anki #anki-preferences .anki-pref-tabs) button:is([aria-selected=true],[aria-current=true]) {
+  margin-bottom:-1px;min-height:25px;padding:5px 9px 4px;
+}
+
+/* The internal dialogs use the same caption as the main window. */
+html[data-pane-theme=xp] :is(#dictionary-downloads,#dictionary-collection,#inline-settings #capture-panel-dialog) {
+  --edge:#aca899;--ui-heading:#003399;--text:black;--muted:#4c4a40;
+  color:black;background:#ece9d8;border:3px solid #0054e3;border-radius:7px 7px 0 0;
+  box-shadow:3px 4px 6px #0005;padding:12px;font:12px/1.4 var(--xp-font);
+  &::backdrop { background:#0001; }
+  & > :is(.download-head,.stats-section-head) {
+    display:flex;align-items:center;gap:4px;flex-wrap:nowrap;
+    margin:-12px -12px 0;padding:1px 3px 3px 5px;background:var(--xp-blue);
+  }
+  & > .stats-section-head { margin-bottom:12px; }
+  & :is(#download-title,#collection-title,#capture-dialog-title) {
+    flex:1;min-width:0;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    color:white !important;text-shadow:1px 1px #002882;font:bold 13px/1.3 var(--xp-caption-font);
+  }
+  & button[data-refresh] { min-height:21px;padding:2px 8px;font-size:11px; }
+  & button[aria-label=Close] {
+    flex:none;width:21px;height:21px;min-width:21px;min-height:21px;padding:0;
+    border:1px solid white;border-radius:3px;font:bold 20px/17px var(--xp-font);
+    background:var(--xp-close) !important;color:white !important;
+    box-shadow:inset 1px 1px 2px #fffa,inset -1px -1px 2px #7f110aaa,0 1px 1px #003787;
+  }
+  & button[aria-label=Close]:hover { filter:brightness(1.15); }
+  & :is(.download-list,.collection-list) { scrollbar-width:auto;scrollbar-color:auto; }
+}
+html[data-pane-theme=xp] :is(#inline-settings .palette-menu,#dictionary-presets,.navbar-icon-menu,
+  .recording-menu,.avatar-position-menu,.navbar-color-chooser,#toolbar #toolbar-tools.navbar-tool-popup) {
+  background:var(--ui-panel);color:black;border:1px solid #aca899;border-radius:1px;
+  box-shadow:inset 1px 1px white,2px 3px 4px #0004;font:12px var(--xp-font);
+}
+html[data-pane-theme=xp] #inline-settings :is(#dictionary-presets,.palette-menu) {
+  background:white;padding:2px;
+  & button { min-height:21px;color:black;background:white;border-radius:0; }
+  & button:is(:hover,:focus-visible,[aria-pressed=true]):enabled { background:#316ac5;color:white; }
+}
+
+/* Text boxes, lists and combo boxes. The picker is still the WebEngine
+   select, so keyboard navigation and type-ahead keep working on Wayland. */
+html[data-pane-theme=xp] :is(#inline-settings,dialog,.navbar-icon-menu) :is(
+  input:is([type=text],[type=url],[type=number],[type=password],[type=search],[type=email],:not([type])),
+  textarea,select) {
+  color:#000 !important;caret-color:black;background:white !important;color-scheme:light;
+  font:12px/1.3 var(--xp-font);padding:2px 4px;min-height:21px;
+  border:1px solid var(--xp-outline) !important;border-radius:0;box-shadow:none;
+  &:disabled { color:#aca899 !important;border-color:#c9c7ba !important;background:#f5f4ea !important;opacity:1; }
+  &:focus-visible { outline:0;border-color:#316ac5 !important;box-shadow:0 0 0 1px #b6d4f4; }
+}
+html[data-pane-theme=xp] :is(#inline-settings,dialog,.navbar-icon-menu) select:not([multiple]) {
+  padding:1px 1px 1px 4px;gap:4px;min-height:21px;
+}
+@supports (appearance:base-select) and selector(::picker(select)) {
+  html[data-pane-theme=xp] select::picker-icon {
+    content:"";box-sizing:border-box;width:17px;height:17px;flex:none;
+    border:1px solid #b2c8ee;border-radius:2px;box-shadow:inset 1px 1px white;
+    background:linear-gradient(45deg,transparent 35%,#4b65a3 36% 60%,transparent 61%) 4px 6px/4px 5px no-repeat,
+      linear-gradient(-45deg,transparent 35%,#4b65a3 36% 60%,transparent 61%) 7px 6px/4px 5px no-repeat,
+      var(--xp-arrow);
+  }
+  html[data-pane-theme=xp] select:enabled:hover::picker-icon { border-color:#87a6db;filter:saturate(1.6); }
+  html[data-pane-theme=xp] select:disabled::picker-icon { filter:grayscale(1);opacity:.6; }
+  html[data-pane-theme=xp] ::picker(select) {
+    margin:0;padding:0;background:white;color:black;border:1px solid #7f9db9;
+    font:12px/1.3 var(--xp-font);border-radius:0;box-shadow:2px 3px 3px #0004;
+  }
+  html[data-pane-theme=xp] body :is(#inline-settings,dialog,.navbar-icon-menu,.lookup-preset) select option {
+    background:white !important;color:black !important;padding:2px 4px;min-height:18px;border-radius:0;
+  }
+  html[data-pane-theme=xp] body :is(#inline-settings,dialog,.navbar-icon-menu,.lookup-preset) select option::checkmark { display:none; }
+  html[data-pane-theme=xp] body :is(#inline-settings,dialog,.navbar-icon-menu,.lookup-preset) select option:enabled:is(:checked,:hover,:focus-visible) {
+    background:var(--ui-selected) !important;color:var(--ui-on) !important;
+  }
+}
+html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-anki #anki-filtered,dialog,.navbar-icon-menu) input[type=checkbox] {
+  appearance:none;position:relative;cursor:default;
+  width:13px;height:13px;min-width:13px;min-height:13px;padding:0;
+  border:1px solid #1c5180 !important;border-radius:0;
+  background:linear-gradient(140deg,#dcdcd7,#fff 60%) !important;
+  box-shadow:inset 1px 1px #0001;transition:none;vertical-align:middle;
+  &:enabled:hover { box-shadow:inset 0 0 0 2px #ffce76; }
+  &:disabled { opacity:1;border-color:#c9c7ba !important;background:#f5f4ea !important; }
+  &:focus-visible { outline:1px dotted black;outline-offset:2px; }
+}
+html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-anki #anki-filtered,dialog,.navbar-icon-menu) input[type=checkbox]::after {
+  content:none;transition:none;
+}
+html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-anki #anki-filtered,dialog,.navbar-icon-menu) input[type=checkbox]:checked::after {
+  content:"";display:block;position:absolute;top:1px;left:1px;width:9px;height:9px;
+  background:#21a121;box-shadow:none;border-radius:0;transform:none;
+  clip-path:polygon(0 35%,35% 63%,100% 0,100% 36%,35% 100%,0 70%);
+}
+html[data-pane-theme=xp] :is(#inline-settings,#uki-anki #anki-preferences,#uki-anki #anki-filtered,dialog,.navbar-icon-menu) input[type=checkbox]:checked:disabled::after { background:#aca899; }
+html[data-pane-theme=xp] #inline-settings input[type=range]:not(.navbar-color-sliders *) {
+  appearance:none;background:transparent;height:21px;
+  &::-webkit-slider-runnable-track {
+    box-sizing:border-box;border:1px solid #9d9c99;box-shadow:0 1px white;
+    background:#f2f1ee;border-radius:2px;height:4px;
+  }
+  &::-webkit-slider-thumb {
+    appearance:none;width:11px;height:19px;margin-top:-8px;
+    border:1px solid #3b619c;border-radius:2px;
+    background:linear-gradient(#fff 1px,#70bf4c 1px 4px,transparent 4px 13px,#70bf4c 13px 16px,#fff 16px),
+      linear-gradient(90deg,white,#e2ebfa 70%,#b4c4d8);
+  }
+  &:hover::-webkit-slider-thumb { filter:hue-rotate(-66deg) saturate(1.7); }
+}
+html[data-pane-theme=xp] :is(#inline-settings,dialog,input,textarea,.anki-home) { scrollbar-width:auto;scrollbar-color:auto; }
+html[data-pane-theme=xp] ::-webkit-scrollbar { width:17px;height:17px; }
+html[data-pane-theme=xp] ::-webkit-scrollbar-track { background:linear-gradient(90deg,#eeede5,#fbfbf6); }
+html[data-pane-theme=xp] ::-webkit-scrollbar-thumb {
+  min-height:17px;min-width:17px;background:linear-gradient(90deg,#cee0fc,#a5bde8);
+  border:1px solid white;border-radius:3px;box-shadow:inset 0 0 0 1px #95b3e7;
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-thumb:horizontal { background:linear-gradient(#cee0fc,#a5bde8); }
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:single-button {
+  display:block;width:17px;height:17px;border:1px solid white;border-radius:3px;
+  box-shadow:inset 0 0 0 1px #b2c8ee;background:var(--xp-arrow);
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:vertical:increment {
+  background:linear-gradient(45deg,transparent 34%,#436195 36% 62%,transparent 64%) 4px 6px/4px 5px no-repeat,
+    linear-gradient(-45deg,transparent 34%,#436195 36% 62%,transparent 64%) 7px 6px/4px 5px no-repeat,var(--xp-arrow);
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:vertical:decrement {
+  background:linear-gradient(-45deg,transparent 34%,#436195 36% 62%,transparent 64%) 4px 5px/4px 5px no-repeat,
+    linear-gradient(45deg,transparent 34%,#436195 36% 62%,transparent 64%) 7px 5px/4px 5px no-repeat,var(--xp-arrow);
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:horizontal:increment {
+  background:linear-gradient(45deg,transparent 34%,#436195 36% 62%,transparent 64%) 6px 4px/5px 4px no-repeat,
+    linear-gradient(-45deg,transparent 34%,#436195 36% 62%,transparent 64%) 6px 7px/5px 4px no-repeat,var(--xp-arrow);
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:horizontal:decrement {
+  background:linear-gradient(-45deg,transparent 34%,#436195 36% 62%,transparent 64%) 5px 4px/5px 4px no-repeat,
+    linear-gradient(45deg,transparent 34%,#436195 36% 62%,transparent 64%) 5px 7px/5px 4px no-repeat,var(--xp-arrow);
+}
+html[data-pane-theme=xp] ::-webkit-scrollbar-thumb:hover,
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:hover { box-shadow:inset 0 0 0 1px #6c9cd8,inset 0 0 8px #fff8; }
+html[data-pane-theme=xp] ::-webkit-scrollbar-button:active { box-shadow:inset 1px 1px 4px #3255a6; }
+
+/* Lookup has a separate theme selector. Leave the personal font, position
+   and size of each entry alone, including in vertical writing mode. */
+html[data-dictionary-theme=xp] .panel.lookup-split .lookup-pane:not(.lookup-has-view) {
+  padding-top:23px;
+}
+html[data-dictionary-theme=xp] .panel.lookup-split .lookup-pane .searchbar { margin-top:4px; }
+html[data-dictionary-theme=xp] .lookup-pane-actions { right:8px;top:4px;gap:4px; }
+html[data-dictionary-theme=xp] .lookup-preset {
+  border:1px solid #7f9db9;background:white;color:black;border-radius:0;
+}
+html[data-dictionary-theme=xp] .lookup-preset:is(:hover,:focus-within) { background:#316ac5;color:white; }
+html[data-dictionary-theme=xp] .lookup-pane-actions > button {
+  width:18px;height:18px;background:var(--ui-control);color:black;
+  border:1px solid #7f9db9;border-radius:2px;
+}
+html[data-dictionary-theme=xp] .lookup-pane-actions > button:is(:hover,:focus-visible,[aria-expanded=true]) {
+  border-color:#003c74;box-shadow:inset 0 0 0 1px #ffca64;
+}
+html[data-dictionary-theme=xp] .lookup-view-options {
+  background:white;color:black;padding:2px;border:1px solid #aca899;border-radius:0;box-shadow:2px 3px 3px #0004;
+}
+html[data-dictionary-theme=xp] .lookup-view-options button:is(:hover,:focus-visible,[aria-pressed=true]) {
+  background:#316ac5;color:white;border-radius:0;
+}
+html[data-dictionary-theme=xp] .panel .lookup-pane .searchbar {
+  margin:7px 8px 6px;padding:2px;
+  border:1px solid #7f9db9 !important;background:white;box-shadow:none;border-radius:0;
+}
+html[data-dictionary-theme=xp] .panel .lookup-pane .searchbar:focus-within { border-color:#316ac5 !important; }
+html[data-dictionary-theme=xp] .searchbar::after { display:none; }
+html[data-dictionary-theme=xp] .searchbar input { font:14px var(--font);padding:2px 5px;color:black; }
+html[data-dictionary-theme=xp] .searchbar :is(.search-icon,.search-clear) {
+  width:23px;height:23px;min-width:23px;color:black;
+}
+html[data-dictionary-theme=xp] .searchbar .search-icon {
+  border:1px solid #003c74;background:var(--ui-control);
+}
+html[data-dictionary-theme=xp] .lookup-content {
+  margin:0 8px 8px;border:1px solid #7f9db9;background:rgb(255 255 255 / var(--panel-darkness));
+  --line:#d5d2c4;
+}
+html[data-dictionary-theme=xp] .lookup-pane .results { padding:8px 12px 12px; }
+html[data-dictionary-theme=xp] .dictionary>summary h2 { font-size:13px;text-shadow:none; }
+html[data-dictionary-theme=xp] .search-history-popup {
+  margin:0;padding:0;border-inline-end:1px solid #7f9db9;
+  font:12px var(--font);background:transparent;
+}
+html[data-dictionary-theme=xp] .search-history-header {
+  gap:0;border-bottom:1px solid #aca899;background:var(--ui-panel);box-shadow:inset 1px 1px white;
+}
+html[data-dictionary-theme=xp] .search-history-header>* { padding:4px 6px;color:black;font-weight:400; }
+html[data-dictionary-theme=xp] .search-history-header button { border-right:1px solid #aca899; }
+html[data-dictionary-theme=xp] .search-history-list button { padding:3px 6px;border-radius:0;font-size:12px; }
+html[data-dictionary-theme=xp] .search-history-list button:is(:hover,:focus-visible) {
+  color:var(--ui-on);background:var(--ui-selected);border-radius:0;box-shadow:none;
+}
+html[data-dictionary-theme=xp] .word-buttons button.word-button,
+html.popup-page[data-pane-theme=xp] .word-buttons button.word-button {
+  border:1px solid #003c74;width:23px;height:23px;min-width:23px;
+}
+html[data-dictionary-theme=xp] :is(.word-buttons .word-button,.search-icon):is(:hover,:focus-visible),
+html.popup-page[data-pane-theme=xp] .word-buttons button.word-button:is(:hover,:focus-visible) {
+  color:#000;background:var(--ui-control);box-shadow:var(--xp-hot,inset 0 0 0 2px #ffca60);
+}
+
+/* UkiAnki's list view, preference sheet and review controls. */
+html[data-pane-theme=xp] #inline-settings #uki-anki {
+  font:12px/1.4 var(--xp-font);
+  & h2 { font-size:18px;letter-spacing:normal; }
+  & h3 { font-size:13px; }
+  & button:not(.anki-gear,[role=tab]) { padding:3px 9px;min-height:24px;font:12px/1.25 var(--xp-font); }
+  & button:has(>svg:only-child):not(.anki-gear) { width:25px;padding:3px; }
+  & button.anki-primary:enabled { color:black !important;background:var(--ui-control) !important;border-color:#003c74 !important; }
+  & .anki-list { background:white;color:black;border:1px solid var(--xp-outline);font:12px var(--xp-font); }
+  & .anki-columns {
+    background:#ece9d8;color:black;margin:0;border-bottom:1px solid #aca899;
+    box-shadow:inset 1px 1px white;font-weight:400;padding-block:1px;
+  }
+  & .anki-columns span { padding:2px 6px;border-inline-end:1px solid #c0bcab;box-shadow:1px 0 white; }
+  & .anki-option { border-radius:0;padding-block:1px;transition:none; }
+  & .anki-option span { padding-inline:6px; }
+  & .anki-option[aria-selected=true] {
+    color:var(--ui-on);background:var(--ui-selected);box-shadow:none;
+    & :is(span,.anki-gear) { color:inherit !important; }
+  }
+  & .anki-gear { width:23px;min-height:23px;height:23px; }
+  & :is(#anki-preferences,#anki-filtered) input[type=checkbox]::before,
+  & .anki-pref-tabs [aria-selected=true]::after { display:none; }
+  & #anki-preferences .anki-pref-row :is(input:not([type=checkbox]),select) {
+    font:12px/1.25 var(--xp-font);border-radius:0;min-height:21px;padding:1px 2px;
+  }
+  & #anki-preferences .anki-pref-row { font:12px/1.4 var(--xp-font); }
+}
+html[data-pane-theme=xp] #inline-settings #uki-anki #anki-preferences .anki-pref-tabs { margin-bottom:0; }
+html[data-pane-theme=xp] #uki-anki .anki-pref-body {
+  border:1px solid #919b9c;border-top:none;background:var(--ui-paper);color:black;
+  padding:16px;--ui-heading:#003399;--anki-quiet:#444;
+}

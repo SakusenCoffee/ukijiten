@@ -180,7 +180,7 @@ For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON wit
 - **Side pane** and **Main pane** control images, position and opacity. **Main pane → Radius** sets the corners of the pane and border together. Under **Themes → Border**, choose the edges, widths and glow direction. Turn off **Match sides** to give each edge a different image.
 - **Themes → Animation** adds falling snow, cherry blossom petals, rain, a thunderstorm or a local image over the dictionary. The animation is off by default. You can include the avatar and hide the effect when the main pane fades. See [animation settings](docs/appearance.md#animation).
 - In **Dictionary entry**, choose **Save color preset** to save the six entry colors. Drag a swatch to reorder it or click it to load or delete it.
-- **Themes** includes Default, Tavern, Book, Parchment, Evergreen and Midnight. App, Dictionary and Lookup popup can use separate themes. **Ctrl+Alt+0** restores Default and disables animation while keeping saved themes. See the [appearance guide](docs/appearance.md).
+- **Themes** includes Default, Tavern, Book, Parchment, Evergreen, Midnight and Windows XP. App, Dictionary and UkiYomi can use separate themes. **Ctrl+Alt+0** restores Default and disables animation while keeping saved themes. See the [appearance guide](docs/appearance.md).
 
 ![Book theme with side-by-side English and Japanese definitions for 先生](docs/screenshots/book.png)
 

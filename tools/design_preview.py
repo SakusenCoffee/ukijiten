@@ -17,6 +17,7 @@ def document():
 
     themes = {name: controls_css(key) for key, name in THEMES.items()}
     return (read('tools/design_preview.html')
+            .replace('/* XP_CSS */', read('xp_chrome.css'))
             .replace('/* STATS_CSS */', read('reading_stats.css'))
             .replace('/* STATS_JS */', '\n'.join(read(name) for name in ('stats_services.js', 'reading_stats.js', 'profile_page.js')))
             .replace('/* THEME_MAP */', json.dumps(themes).replace('</', '<\\/')))
