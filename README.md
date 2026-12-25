@@ -150,7 +150,7 @@ Anki chooses the next card, calculates intervals and records each rating. The sc
 - After setting question or answer times in Deck options, use **Auto Advance** or **Shift+A** during review. Leaving the pane stops Auto Advance.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
 
-After about eight seconds away from the Anki pane, Ukijiten releases the idle Anki process. Active transfers and saves can finish. Returning checks the current card before restoring your answer.
+After about eight seconds away from the Anki pane, Ukijiten releases the idle Anki process. Active transfers and saves can finish. To sync automatically when this profile opens and closes, enable the option under **Anki settings → Syncing**. When you return to a review, Ukijiten then checks for changes from other devices before restoring your answer. If you already reviewed that card elsewhere, Anki selects the next card. You can keep studying offline if the server is unavailable.
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 

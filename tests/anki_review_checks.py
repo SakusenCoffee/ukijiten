@@ -1,4 +1,4 @@
-"""Exercise the themed review UI with a temporary private collection and fake pipe."""
+"""Exercise the themed review UI with isolated fixtures and a local sync server."""
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -512,3 +512,69 @@ def check_deck_options(window, js, wait_until):
             assert not col.db.scalar('select count(*) from revlog')
         finally:
             col.close()
+
+
+def check_review_resume_sync(window, js, wait_until):
+    """A card reviewed elsewhere during sleep must not be graded twice."""
+    from smoke_anki_sync import client_driver, device, seed, sync_server
+
+    def click(key):
+        js(f'document.getElementById("{key}").click()')
+
+    def ready():
+        return pane.card_ready and pane.positioned and not pane.busy and not pane.media
+
+    def leave():
+        process = pane.reviewer.process
+        click('dictionary-home')
+        wait_until(lambda: not pane.token)
+        pane.release_hidden()
+        wait_until(lambda: pane.suspended and process.poll() is not None, 25)
+        assert process.returncode == 0
+
+    with TemporaryDirectory() as folder, sync_server(Path(folder)):
+        local, phone = Path(folder) / 'local', Path(folder) / 'phone'
+        seed(local / 'anki' / 'Ukijiten')
+        with device(local, 'upload') as (client, _):
+            assert client.request('sync') == 'Synced'
+            client.request('settings', {'autoSync': True, 'rollover': 2})
+        with patch.object(window, 'anki_directory', return_value=local), client_driver('pull'):
+            click('anki-button')
+            wait_until(lambda: window.anki_reviewer is not None)
+            pane = window.anki_reviewer
+            try:
+                wait_until(lambda: pane.status == 'Synced' and not pane.busy and not pane.media, 30)
+                click('anki-study')
+                wait_until(ready)
+                original = pane.card.id
+                click('anki-flip')
+                wait_until(lambda: ready() and pane.back)
+                leave()
+                with device(phone, 'download') as (client, _):
+                    assert client.request('sync') == 'Synced'
+                with device(phone, 'review') as (client, _):
+                    card = client.start('Practice')
+                    assert card.id == original
+                    client.request('reveal', card.serial)
+                    expected = client.rate(card.serial, 3).id
+                    client.request('settings', {'rollover': 8})
+                    assert client.request('sync') == 'Synced'
+                click('anki-button')
+                wait_until(ready, 30)
+                assert pane.card.id == expected != original and not pane.back
+                assert pane.preferences['rollover'] == 8 and not pane.reviewer.sync_on_open
+                click('anki-flip')
+                wait_until(lambda: ready() and pane.back)
+                leave()
+                # Unavailable sync server. Keep the same answer usable offline.
+                with client_driver('offline'):
+                    click('anki-button')
+                    wait_until(ready, 30)
+                    assert pane.card.id == expected and pane.back
+                    assert 'Sync did not finish' in pane.status
+                    leave()
+            finally:
+                process = pane.reviewer.process
+                window.release_anki_pane()
+                if process:
+                    process.wait(timeout=15)

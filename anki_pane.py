@@ -230,53 +230,63 @@ class AnkiPane(QObject):
     def resume(self):
         self.suspended = False
         self.idle.stop()
-        if self.mode == 'settings' and not self.pending_note:
-            self.open_settings()
-            return
         if self.pending_note or self.mode in ('home', 'offline'):
             self.refresh(self.status, finished=self.finished)
             return
         mode, deck, old, back = self.mode, self.deck, self.card, self.back
-        query, index = self.query, self.index
+        query, index, typed = self.query, self.index, self.typed_answer
+        request = self.reviewer.request
+        notice = ''
+
+        def load_profile(message=''):
+            nonlocal notice
+            notice = message
+            self.run(lambda: request('home'), profile_loaded, 'Opening Anki…')
+
+        def profile_loaded(home):
+            self.update_home(home)
+            # A second device may have answered the very card we left open.
+            # Finish sync before asking Anki for a queue. Keep a deck preset
+            # draft intact until its editor closes and returns to the list.
+            if mode != 'options' and self.take_open_sync():
+                self.sync(load_profile)
+            elif mode == 'settings':
+                self.open_settings(notice)
+            elif mode == 'timebox':
+                self.mode = mode
+                self.show_status(notice)
+            else:
+                self.run(reopen, resumed, notice)
 
         def reopen():
-            request = self.reviewer.request
-            home = request('home')
             if mode == 'study':
                 card = Card.from_anki(request('start', deck))
                 if back and card and (card.id, card.front, card.back) == (old.id, old.front, old.back):
                     request('reveal', card.serial)
-                return home, card
+                return card
             if mode == 'browse':
                 result = request('search', '' if query.startswith('nid:') else deck, query)
                 if result and index:
                     result = request('browse', min(index, result['total']-1))
-                return home, result
+                return result
             if mode == 'overview':
-                return home, request('overview', deck)
+                return request('overview', deck)
             if mode == 'options':
-                return home, request('options', deck)
-            return home, None
+                return request('options', deck)
 
-        def resumed(result):
-            home, data = result
-            self.update_home(home)
-            if mode == 'study' and data:
-                same = (data.id, data.front, data.back) == (old.id, old.front, old.back)
-                if not same:
-                    self.typed_answer = ''
-                self.show_card(data, mode, same and back)
-            elif mode == 'browse' and data:
-                self.index, self.total = data['index'], data['total']
-                card = Card.from_anki(data['card'])
+        def resumed(data):
+            self.status = notice
+            if mode in ('study', 'browse') and data:
+                if mode == 'browse':
+                    self.index, self.total = data['index'], data['total']
+                    card = Card.from_anki(data['card'])
+                else:
+                    card = data
                 same = (card.id, card.front, card.back) == (old.id, old.front, old.back)
-                if not same:
-                    self.typed_answer = ''
+                self.typed_answer = typed if same else ''
                 self.show_card(card, mode, same and back)
             elif mode == 'overview':
                 self.show_overview(data)
-            elif mode == 'timebox':
-                self.emit_state()
             elif mode == 'options' and data['id'] == self.options['id']:
                 if isinstance(self.view, DeckOptionsView):
                     self.view.resume()
@@ -285,9 +295,9 @@ class AnkiPane(QObject):
                 else:
                     self.show_options(data)
             else:
-                self.refresh()
+                self.refresh(notice)
 
-        self.run(reopen, resumed, 'Opening Anki…')
+        load_profile()
 
     def release_view(self):
         self.discard_prompt = ''
@@ -691,10 +701,13 @@ class AnkiPane(QObject):
         self.pending_sync = result['pending']
         self.deck_version += 1
 
+    def take_open_sync(self):
+        sync, self.reviewer.sync_on_open = self.reviewer.sync_on_open, False
+        return sync and self.reviewer.connected and not self.media and not self.away() and not self.pending_note
+
     def loaded(self, result, message=None):
         self.update_home(result)
-        sync, self.reviewer.sync_on_open = self.reviewer.sync_on_open, False
-        if sync and self.reviewer.connected and not self.media and not self.away() and not self.pending_note:
+        if self.take_open_sync():
             self.sync()
             return
         if self.pending_note:
@@ -703,7 +716,7 @@ class AnkiPane(QObject):
             return
         self.show_status(self.home_notice if message is None else message)
 
-    def sync(self):
+    def sync(self, on_done=None):
         self.syncing = True
         self.sync_service = 'web'
         self.window.sync_focus()
@@ -713,7 +726,18 @@ class AnkiPane(QObject):
         self.finished = False
         self.clear_card()
         message = 'Syncing…' if self.reviewer.connected else 'Connecting to AnkiWeb…'
-        self.run(lambda: self.reviewer.request('sync'), self.open_settings if in_settings else self.refresh, message)
+
+        def perform():
+            try:
+                return self.reviewer.request('sync')
+            except ValueError as error:
+                # The local collection remains usable offline. Restore the
+                # previous view with the error visible instead of losing it.
+                if not self.reviewer.process:
+                    raise
+                return str(error)
+
+        self.run(perform, on_done or (self.open_settings if in_settings else self.refresh), message)
 
     def study_card(self, card):
         if isinstance(card, Timebox):
