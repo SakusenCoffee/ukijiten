@@ -1,11 +1,14 @@
 """Anki collection operations used only inside the dedicated Anki application."""
 import base64
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import re
 
+from anki.consts import REVLOG_RESCHED
 from anki.import_export_pb2 import ImportAnkiPackageOptions, ImportAnkiPackageRequest
 from anki.scheduler_pb2 import CardAnswer
 from anki.search_pb2 import SearchNode
+from anki.utils import ids2str
 
 from anki_card_content import PLAY
 
@@ -117,11 +120,66 @@ class ReviewSession:
         queue = sched.get_queued_cards()
         info = sched.congratulations_info()
         description = self.col._backend.strip_html(text=info.deck_description, mode=StripHtmlMode.NORMAL)
-        return dict(counts=[queue.new_count, queue.learning_count, queue.review_count],
+        counts = [queue.new_count, queue.learning_count, queue.review_count]
+        return dict(counts=counts, summary=self.deck_summary(selected, counts),
                     description=description, available=bool(queue.cards),
                     buried=info.have_sched_buried or info.have_user_buried,
                     filtered=info.is_filtered_deck, limit=info.new_remaining or info.review_remaining,
                     nextLearn=info.secs_until_next_learn if info.learn_remaining else None)
+
+    def deck_summary(self, deck, counts):
+        """Read the overview only when opened. The scheduler owns today's queue."""
+        ids = ids2str(self.col.decks.deck_and_child_ids(deck['id']))
+        total, mature, young, unseen, buried, suspended = self.col.db.first(f"""
+            SELECT count(*),
+                   count(*) FILTER (WHERE queue = 2 AND ivl >= 21),
+                   count(*) FILTER (WHERE queue IN (1, 3) OR (queue = 2 AND ivl < 21)),
+                   count(*) FILTER (WHERE queue = 0),
+                   count(*) FILTER (WHERE queue IN (-2, -3)),
+                   count(*) FILTER (WHERE queue = -1)
+              FROM cards WHERE did IN {ids}
+        """)
+        values = dict(new=counts[0], learning=counts[1], review=counts[2],
+                      mature=mature, young=young, learned=mature + young,
+                      unseen=unseen, buried=buried, suspended=suspended, total=total)
+        # The two percentage columns include and exclude suspended cards.
+        active = total - suspended
+        rows = {key: [value, f'{value / total:.0%}' if total else '0%',
+                      f'{value / active:.0%}' if active else '0%']
+                for key, value in values.items()}
+        rows['suspended'][2] = 'ignored'
+        rows['total'][1:] = ['100%', '100%']
+
+        # Use Anki's study-day boundary, including the hours after midnight
+        # that still belong to the previous day. Revlog IDs are milliseconds.
+        cutoff = datetime.fromtimestamp(self.col.sched.day_cutoff)
+        today = cutoff - timedelta(days=1)
+        monday = today - timedelta(days=today.weekday())
+        elapsed, week = self.col.db.first(f"""
+            SELECT coalesce(sum(r.time), 0),
+                   coalesce(sum(r.time) FILTER (WHERE r.id >= ?), 0)
+              FROM cards c JOIN revlog r ON r.cid = c.id
+             WHERE c.did IN {ids} AND r.type < ? AND r.id < ?
+        """, int(monday.timestamp() * 1000), REVLOG_RESCHED, int(cutoff.timestamp() * 1000))
+        days, finish = self.completion_estimate(deck, unseen)
+        return dict(rows=rows, days=days, finish=finish, totalMs=elapsed, weekMs=week)
+
+    def completion_estimate(self, deck, unseen):
+        """Estimate when the last new card will be introduced, without rescheduling."""
+        limit = deck.get('newLimit')
+        override = deck.get('newLimitToday')
+        if override and override['today'] == self.col.sched.today:
+            limit = override['limit']
+        if limit is None:
+            preset = self.col.decks.config_dict_for_deck_id(deck['id'])
+            limit = preset.get('new', {}).get('perDay', 0)
+        if unseen and not limit:
+            return None, None
+        days = (unseen + limit - 1) // limit if unseen else 0
+        today = date.today()
+        if days > (date.max - today).days:
+            return days, None
+        return days, (today + timedelta(days=days)).strftime('%d.%m.%Y')
 
     def start(self, deck):
         self.select(deck)

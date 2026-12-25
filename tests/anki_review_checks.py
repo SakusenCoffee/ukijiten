@@ -266,9 +266,27 @@ def check_deck_options(window, js, wait_until):
     """Use the bundled editor and Anki scheduler, never a desktop collection."""
     from anki.collection import Collection
     from anki_options_view import DeckOptionsView
+    from PySide6.QtCore import QCoreApplication, QEvent, QPointF
+    from PySide6.QtGui import QMouseEvent
 
     def click(selector):
         js(f'document.querySelector({json.dumps(selector)}).click()')
+
+    def hover(selector):
+        # Wayland does not allow QTest to warp the desktop cursor.
+        x, y = json.loads(js("""JSON.stringify((element=>{
+            const r=element.getBoundingClientRect();
+            return [r.left+r.width/2, r.top+r.height/2];
+        })(document.querySelector(%s)))""" % json.dumps(selector)))
+        target = window.web.focusProxy()
+        point = QPointF(x, y) * window.web.zoomFactor()
+        QCoreApplication.sendEvent(target, QMouseEvent(
+            QEvent.Type.MouseMove, point, target.mapToGlobal(point),
+            Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+    def gears():
+        return js("""[...document.querySelectorAll('.anki-gear')].filter(
+            g=>getComputedStyle(g).visibility==='visible').map(g=>g.parentElement.title).join()""")
 
     def editor(script):
         value = []
@@ -302,9 +320,24 @@ def check_deck_options(window, js, wait_until):
             row = f'.anki-option[title="{selected}"]'
             click(row)
             wait_until(lambda: pane.deck == selected and pane.mode == 'home')
+            QTest.qWait(250)
+            hover('.anki-head h2')
+            wait_until(lambda: gears() == selected)
+            position = "document.querySelector('.anki-option .anki-due').getBoundingClientRect().right"
+            right = js(position)
+            hover('.anki-option[aria-selected=false]')
+            wait_until(lambda: gears() == 'Grammar,Words')
+            assert js(position) == right
+            hover('.anki-head h2')
+            wait_until(lambda: gears() == selected)
             click(row)
             wait_until(lambda: pane.mode == 'overview' and not pane.busy)
             assert pane.overview['counts'] == [1, 0, 0]
+            wait_until(lambda: js("document.getElementById('anki-overview-title').innerText") == selected)
+            assert js("document.querySelector('.anki-breakdown [data-stat=unseen]').innerText.split(/\\s+/).join()") == 'Unseen:,1,100%,100%'
+            assert js("document.querySelector('.anki-estimate td').textContent") == '1 day'
+            assert js("document.querySelector('.anki-study-times strong').textContent") == '0 min'
+            assert js("document.getElementById('anki-overview-study').innerText") == 'Study Now'
             assert not pane.card and not pane.reviewer.reviewed
             click('#anki-overview-options')
             wait_until(loaded, 18)

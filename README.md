@@ -128,11 +128,13 @@ Each Ukijiten learner has a private Anki profile. The review pane starts the off
 
 You can also use **Import deck…** to open an `.apkg` package. Once your cards are local, you can review offline. Signing out keeps the collection on this device. Use a different Ukijiten profile for a different collection.
 
-![Anki deck list with New, Learn and Due counts and a gear on each row](docs/screenshots/anki-decks.png)
+![Anki deck list with Mining selected and the pointer over Kanji. Both rows show a gear.](docs/screenshots/anki-decks.png)
+
+The [deck overview](docs/screenshots/anki-overview.png) includes subdecks. The first percentage column counts all cards. The second excludes suspended cards. **Done in** estimates when you will see the last new card at the current daily limit. **Total** and **Past Total** both show all-time study time. **Past Week** starts at Monday's study-day rollover.
 
 **Anki settings** opens from the sliders above the deck list. Set **Next day starts at** to the hour when a new study day begins. This is Anki's collection setting and syncs with your other Anki clients. The choice of two or four answer buttons stays local to this profile.
 
-**Deck options** opens from the gear beside each deck. The list slides left to make room for Anki's [deck editor](https://docs.ankiweb.net/manual/deck-options). On narrow panes the editor fills the pane. Editing a shared preset affects every deck using it. Clone the preset for separate settings, or choose **This deck** or **Today only** for a daily limit.
+To open **Deck options**, hover over a deck or select it, then click the gear that appears on its row. The list slides left to make room for Anki's [deck editor](https://docs.ankiweb.net/manual/deck-options). On narrow panes the editor fills the pane. Editing a shared preset affects every deck using it. Clone the preset for separate settings, or choose **This deck** or **Today only** for a daily limit.
 
 ![Anki deck options beside the selected deck in the Tavern theme](docs/screenshots/anki-options.png)
 

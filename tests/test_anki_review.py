@@ -1,5 +1,6 @@
 """Use Anki's actual scheduler and private test files. Never open desktop data."""
 import base64
+from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -213,9 +214,66 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(info['available'])
         self.assertFalse(info['filtered'])
         self.assertEqual(info['counts'], list(self.col.sched.counts()))
+        report = info['summary']
+        self.assertEqual(report['rows']['new'], [2, '100%', '100%'])
+        self.assertEqual(report['rows']['unseen'], [2, '100%', '100%'])
+        self.assertEqual(report['days'], 1)
+        self.assertEqual(report['finish'], (date.today() + timedelta(days=1)).strftime('%d.%m.%Y'))
         self.assertEqual(self.col.db.scalar('select count(*) from revlog'), 0)
         with self.assertRaises(ValueError):
             self.session.overview('Missing')
+
+    def test_summary_counts_card_states_and_review_time_in_this_deck_tree_only(self):
+        # 21 days separates mature from young. Include both learning queues
+        # and both kinds of buried card in a subdeck.
+        cards = []
+        for i, (queue, interval) in enumerate([(2, 21), (2, 20), (1, 0), (3, 1),
+                                               (0, 0), (-2, 0), (-3, 0), (-1, 0)]):
+            card = self.add(str(i), deck='JP::Words' if i else 'JP')
+            card.type = 2 if queue == 2 else 1 if queue in (1, 3) else 0
+            card.queue, card.ivl = queue, interval
+            cards.append(card)
+        self.col.update_cards(cards)
+        other = self.add(deck='Another')
+        today = datetime.fromtimestamp(self.col.sched.day_cutoff) - timedelta(days=1)
+        monday = int((today - timedelta(days=today.weekday())).timestamp() * 1000)
+        for when, cid, ms, kind in [(monday-1, cards[0].id, 1000, 1), (monday, cards[1].id, 2100, 2),
+                                    (monday+1, other.id, 8000, 1), (monday+2, cards[1].id, 4000, 4)]:
+            self.col.db.execute("""INSERT INTO revlog(id, cid, usn, ease, ivl, lastIvl, factor, time, type)
+                                   VALUES (?, ?, -1, 3, 12, 8, 2000, ?, ?)""", when, cid, ms, kind)
+        before = self.col.db.all('select * from cards order by id')
+        report = self.session.overview('JP')['summary']
+        rows = report['rows']
+        self.assertEqual(rows['total'], [8, '100%', '100%'])
+        self.assertEqual(rows['mature'], [1, '12%', '14%'])
+        self.assertEqual(rows['young'], [3, '38%', '43%'])
+        self.assertEqual(rows['learned'], [4, '50%', '57%'])
+        self.assertEqual(rows['unseen'], [1, '12%', '14%'])
+        self.assertEqual(rows['buried'], [2, '25%', '29%'])
+        self.assertEqual(rows['suspended'], [1, '12%', 'ignored'])
+        self.assertEqual((report['totalMs'], report['weekMs']), (3100, 2100))
+        self.assertEqual(self.col.db.all('select * from cards order by id'), before)
+        self.assertEqual(self.col.db.scalar('select count(*) from revlog'), 4)
+
+    def test_summary_respects_limits_and_handles_empty_or_suspended_decks(self):
+        did = self.col.decks.id('JP')
+        empty = self.session.overview('JP')
+        self.assertFalse(empty['available'])
+        self.assertEqual(empty['summary']['rows']['total'][0], 0)
+        card = self.add()
+        self.col.sched.suspend_cards([card.id])
+        rows = self.session.overview('JP')['summary']['rows']
+        self.assertEqual(rows['suspended'], [1, '100%', 'ignored'])
+        self.assertEqual(rows['learned'], [0, '0%', '0%'])
+        deck = self.col.decks.get(did)
+        self.assertEqual(self.session.completion_estimate(deck, 1158)[0], 58)
+        deck['newLimit'] = 10
+        deck['newLimitToday'] = {'today': self.col.sched.today - 1, 'limit': 5}
+        self.assertEqual(self.session.completion_estimate(deck, 25)[0], 3)
+        deck['newLimitToday']['today'] = self.col.sched.today
+        self.assertEqual(self.session.completion_estimate(deck, 25)[0], 5)
+        deck['newLimitToday']['limit'] = 0
+        self.assertEqual(self.session.completion_estimate(deck, 25), (None, None))
 
     def test_settings_change_only_the_requested_preference(self):
         from unittest.mock import Mock

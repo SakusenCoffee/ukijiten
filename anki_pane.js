@@ -70,6 +70,7 @@ const ankiGlyphs = {
   login:'M10 4h9a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-9 M3 12h12m-5-5 5 5-5 5',
   logout:'M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h9 M9 12h12m-5-5 5 5-5 5',
   import:'M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6',
+  browse:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
   settings:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
   gear:'M9.4 3.8 10 2h4l.6 1.8 2 .9 1.8-.8 2.8 2.9-.8 1.7.8 2 1.8.6v3.8l-1.8.6-.8 2 .8 1.7-2.8 2.9-1.8-.8-2 .9L14 24h-4l-.6-1.8-2-.9-1.8.8-2.8-2.9.8-1.7-.8-2-1.8-.6v-3.8l1.8-.6.8-2-.8-1.7 2.8-2.9 1.8.8z M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
   close:'M5 5l14 14M19 5 5 19',
@@ -77,6 +78,25 @@ const ankiGlyphs = {
 };
 function ankiGlyph(name) {
   return '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + ankiGlyphs[name] + '"/></svg>';
+}
+
+function ankiOverviewTable() {
+  const groups = [
+    ['New','Learning','Review'], ['Mature','Young'],
+    ['Learned','Unseen','Buried','Suspended'], ['Total']
+  ];
+  return '<table class="anki-breakdown" aria-label="Deck progress">' +
+    groups.map(group => '<tbody>' + group.map(label =>
+      '<tr data-stat="'+label.toLowerCase()+'"><th scope="row">'+label+':</th><td></td>'+
+      '<td title="Of all cards"></td><td title="Excluding suspended cards"></td></tr>'
+    ).join('')+'</tbody>').join('') +
+    '<tbody class="anki-estimate" title="Estimated time to introduce the remaining new cards at the daily limit">'+
+      '<tr><th scope="row">Done in:</th><td></td><td>on:</td><td></td></tr></tbody></table>';
+}
+
+function ankiStudyTime(ms) {
+  const hours = ms > 3600000;
+  return Number((ms / (hours ? 3600000 : 60000)).toFixed(2)) + (hours ? ' hrs' : ' min');
 }
 
 function showAnkiPane() {
@@ -96,6 +116,8 @@ function showAnkiPane() {
       '</div>',
       '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks" hidden>'+ankiGlyph('refresh')+'</button>',
       '<button id="anki-settings" title="Anki settings" aria-label="Anki settings" aria-expanded="false" aria-controls="anki-preferences" hidden>'+ankiGlyph('settings')+'</button>',
+      '<button id="anki-overview-browse" title="Browse" aria-label="Browse" hidden>'+ankiGlyph('browse')+'<span>Browse</span></button>',
+      '<button id="anki-overview-options" title="Deck options" aria-label="Deck options" hidden>'+ankiGlyph('gear')+'</button>',
       '<button id="anki-sync" hidden>'+ankiGlyph('sync')+'<span>Sync</span></button>',
       '<button id="anki-logout" title="Sign out of AnkiWeb" aria-label="Sign out of AnkiWeb" aria-expanded="false" aria-controls="anki-signout" hidden>'+ankiGlyph('logout')+'</button>',
     '</div>',
@@ -135,15 +157,19 @@ function showAnkiPane() {
       '<form id="anki-filtered" hidden></form>',
     '</section>',
     '</div>',
-    '<section class="anki-overview" hidden>',
-      '<header><h3></h3><button id="anki-overview-options" title="Deck options" aria-label="Deck options">'+ankiGlyph('gear')+'</button></header>',
+    '<section class="anki-overview" aria-labelledby="anki-overview-title" hidden>',
+      '<h3 id="anki-overview-title"></h3>',
       '<p class="anki-description"></p>',
-      '<dl><dt>New</dt><dd class="anki-new"></dd><dt>Learning</dt><dd class="anki-learn"></dd><dt>To review</dt><dd class="anki-due"></dd></dl>',
+      ankiOverviewTable(),
       '<p class="anki-availability"></p>',
+      '<button id="anki-overview-study">Study Now</button>',
       '<div class="anki-deck-actions">',
         '<button id="anki-unbury">Unbury</button><button id="anki-rebuild">Rebuild</button>',
-        '<button id="anki-empty">Empty</button><button id="anki-overview-browse">Browse</button>',
-        '<button id="anki-overview-study" class="anki-primary">Study now</button>',
+        '<button id="anki-empty">Empty</button>',
+      '</div>',
+      '<div class="anki-study-times" role="group" aria-label="Study time">',
+        '<div>Total<strong></strong></div><div>Past Total<strong></strong></div>',
+        '<div>Past Week<strong></strong></div>',
       '</div>',
     '</section>',
     '<div id="anki-prompt" hidden></div>',
@@ -249,18 +275,38 @@ function showAnkiPane() {
   }
   function showOverview() {
     const data = state.overview;
-    text($('.anki-overview h3'),state.deck);
+    const {rows, days, finish, totalMs, weekMs} = data.summary;
+    text($('#anki-overview-title'),state.deck);
     text($('.anki-description'),data.description || '');
     $('.anki-description').hidden = !data.description;
-    overview.querySelectorAll('dd').forEach((dd,i) => text(dd,String(data.counts[i])));
+    const table = $('.anki-breakdown');
+    table.hidden = !rows.total[0];
+    table.tBodies[0].hidden = !data.counts.some(Boolean);
+    for (const row of table.querySelectorAll('[data-stat]')) {
+      rows[row.dataset.stat].forEach((value,i) => text(row.cells[i+1], String(value)));
+    }
+    const estimate = $('.anki-estimate');
+    estimate.hidden = days == null || !finish;
+    if (!estimate.hidden) {
+      text(estimate.rows[0].cells[1],days+(days===1 ? ' day' : ' days'));
+      text(estimate.rows[0].cells[3],finish);
+    }
+    // The reference Study Time Stats layout uses the all-time range in both
+    // Total columns. Both values come from the same aggregate.
+    const times = $('.anki-study-times');
+    times.hidden = table.hidden;
+    times.querySelectorAll('strong').forEach((node,i) => text(node,ankiStudyTime(i===2?weekMs:totalMs)));
     let message = '';
-    if (!data.available) {
+    if (table.hidden) message = 'No cards found.';
+    else if (!data.available) {
       if (data.nextLearn != null) message = 'Next learning card in '+Math.max(1,Math.ceil(data.nextLearn/60))+' min';
       else message = data.limit ? 'Daily limit reached' : 'No cards due';
     }
     text($('.anki-availability'),message);
     $('.anki-availability').hidden = !message;
+    $('#anki-overview-study').hidden = !data.available;
     $('#anki-overview-study').disabled = state.busy || !data.available;
+    overview.querySelector('.anki-deck-actions').hidden = !data.buried && !data.filtered;
     $('#anki-unbury').hidden = !data.buried;
     $('#anki-empty').hidden = $('#anki-rebuild').hidden = !data.filtered;
   }
@@ -648,6 +694,7 @@ function showAnkiPane() {
     options.inert = !editing;
     prompt.hidden = !state.prompt;
     overview.hidden = mode!=='overview';
+    $('#anki-overview-browse').hidden = $('#anki-overview-options').hidden = overview.hidden;
     $('.anki-timebox').hidden = mode !== 'timebox';
     if (state.timebox) {
       const {cards,minutes} = state.timebox;

@@ -195,6 +195,10 @@
   text-shadow:none;
 }
 #inline-settings #uki-anki .anki-gear svg {width:16px;height:16px;overflow:visible}
+#inline-settings #uki-anki .anki-option:not(:hover):not([aria-selected=true]) .anki-gear {
+  visibility:hidden;
+  opacity:0;
+}
 #inline-settings #uki-anki .anki-gear:is(:hover,:focus-visible),
 #inline-settings #uki-anki[data-mode=options] [aria-selected=true] .anki-gear {
   color:var(--anki-ink)!important;
@@ -222,13 +226,13 @@
     border-left:1px solid var(--anki-line);
   }
 }
-#uki-anki .anki-options-heading, #uki-anki .anki-overview header {
+#uki-anki .anki-options-heading {
   display:flex;
   gap:14px;
   justify-content:space-between;
   align-items:center;
 }
-#inline-settings #uki-anki :is(.anki-options-heading,.anki-overview) h3 {
+#inline-settings #uki-anki .anki-options-heading h3 {
   font-size:clamp(17px,2cqw,21px);
   overflow:hidden;
   white-space:nowrap;
@@ -239,26 +243,101 @@
 #anki-options-surface {flex:1;min-height:100px;min-width:0}
 #anki-prompt {flex:1;min-height:200px;min-width:0}
 #uki-anki .anki-overview {
-  width:min(100%,480px);
-  margin:clamp(4px,7cqh,65px) auto;
-}
-#uki-anki .anki-overview dl {
-  display:grid;
-  grid-template-columns:1fr auto;
-  gap:10px 20px;
-  padding:20px 0;
-  border-block:1px solid var(--anki-line);
-  font-size:16px;
+  flex:none;
+  width:min(100%,600px);
+  margin:clamp(0px,1.5cqh,16px) auto 16px;
+  text-align:center;
+  font-size:clamp(12px,4.4cqw,15px);
   font-variant-numeric:tabular-nums;
 }
-#uki-anki .anki-overview dd {margin:0;text-align:right;font-weight:600}
+#inline-settings #uki-anki #anki-overview-title {
+  margin:0 0 1em;
+  color:inherit;
+  font:700 1.17em/1.3 var(--font);
+  overflow-wrap:anywhere;
+}
 #uki-anki .anki-overview p {
   white-space:pre-line;
   color:var(--anki-quiet);
   overflow-wrap:anywhere;
   margin:12px 0;
 }
-#uki-anki .anki-overview .anki-deck-actions {margin-top:20px}
+#uki-anki .anki-breakdown {
+  width:min(100%,22.3em);
+  margin:0 auto;
+  border-collapse:collapse;
+  color:inherit;
+  font:inherit;
+  line-height:1.65;
+}
+#uki-anki .anki-breakdown :is(th,td) {
+  font-weight:400;
+  padding:0;
+  text-align:right;
+}
+#uki-anki .anki-breakdown th {text-align:left;width:26%}
+#uki-anki .anki-breakdown td:nth-child(2) {width:22%}
+#uki-anki .anki-breakdown td:nth-child(3) {padding-left:11.3%;text-align:left}
+#uki-anki .anki-breakdown tbody + tbody {border-top:1px solid color-mix(in srgb,currentColor 60%,transparent)}
+#uki-anki .anki-breakdown tbody + tbody tr:first-child > * {padding-top:.56em}
+#uki-anki .anki-breakdown tbody:not(:last-child) tr:last-child > * {padding-bottom:.56em}
+#uki-anki .anki-breakdown [data-stat] td:nth-child(n+3) {
+  color:color-mix(in srgb,currentColor 64%,transparent);
+}
+#uki-anki .anki-breakdown :is([data-stat=new],[data-stat=mature],[data-stat=young]) td:first-of-type {
+  color:light-dark(#134bc1,#538aff);
+}
+#uki-anki .anki-breakdown :is([data-stat=learning],[data-stat=unseen]) td:first-of-type {
+  color:light-dark(#aa1414,#ff5757);
+}
+#uki-anki .anki-breakdown :is([data-stat=review],[data-stat=learned]) td:first-of-type {
+  color:light-dark(#107636,#37c363);
+}
+#uki-anki .anki-breakdown :is([data-stat=buried],[data-stat=suspended]) td:first-of-type {
+  color:light-dark(#8b5800,#f4ac0a);
+}
+#uki-anki .anki-breakdown :is(tbody:first-child,[data-stat=total],.anki-estimate) td:first-of-type,
+#uki-anki .anki-breakdown .anki-estimate td:last-child {font-weight:700}
+#inline-settings #uki-anki #anki-overview-study {
+  margin-top:10px;
+  padding:7px 11px;
+  color:white!important;
+  background:#294fca!important;
+  border:none!important;
+  border-radius:99px;
+  box-shadow:0 1px 2px #0003;
+  text-shadow:none;
+  font-weight:500;
+}
+#inline-settings #uki-anki #anki-overview-study:hover {filter:brightness(1.13)}
+#uki-anki .anki-overview .anki-deck-actions {justify-content:center;margin-top:12px}
+#uki-anki #anki-overview-browse svg {display:none}
+#uki-anki .anki-study-times {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  margin-top:2.4em;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+#uki-anki .anki-study-times strong {display:block;color:light-dark(#166659,#76bfb4)}
+@container anki-page (max-width:286px) {
+  #uki-anki .anki-breakdown td:nth-child(3) {padding-left:3%}
+  #uki-anki #anki-overview-browse svg {display:block}
+  #inline-settings #uki-anki #anki-overview-browse {padding:5px;width:33px}
+  #uki-anki #anki-overview-browse span {display:none}
+  #uki-anki .anki-study-times {grid-template-columns:1fr;gap:4px;margin-top:1.5em}
+  #uki-anki .anki-study-times div {display:flex;justify-content:space-between;gap:5px}
+}
+@container anki-page (max-width:242px) {
+  #uki-anki .anki-breakdown, #uki-anki .anki-breakdown tbody {display:block}
+  #uki-anki .anki-breakdown tr {display:grid;grid-template-columns:1fr .75fr 1.25fr}
+  #uki-anki .anki-breakdown th {width:auto;grid-column:1/-1}
+  #uki-anki .anki-breakdown td:nth-child(2) {width:auto;text-align:left}
+  #uki-anki .anki-breakdown td:nth-child(3) {padding:0;text-align:center}
+  #uki-anki .anki-breakdown tbody + tbody tr:first-child td {padding-top:0}
+  #uki-anki .anki-breakdown tbody:not(:last-child) tr:last-child th {padding-bottom:0}
+  #uki-anki .anki-breakdown td {overflow-wrap:anywhere}
+}
 #uki-anki .anki-remaining {font-variant-numeric:tabular-nums;font-size:13px;color:var(--anki-quiet)}
 #uki-anki #anki-preferences {
   display:flex;
