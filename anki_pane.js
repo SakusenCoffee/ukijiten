@@ -402,6 +402,7 @@ function showAnkiPane() {
     }
   }
   function populate(names) {
+    const restoreFocus = decks.contains(document.activeElement);
     rows.clear();
     const fragment = document.createDocumentFragment();
     for (const name of names) {
@@ -427,6 +428,7 @@ function showAnkiPane() {
     decks.replaceChildren(fragment);
     const option = rows.get(state.deck);
     choose(option);
+    if (restoreFocus) option?.focus({preventScroll:true});
     option?.scrollIntoView({block:'nearest'});
   }
   decks.onclick = event => {
@@ -783,6 +785,16 @@ function showAnkiPane() {
     if (before !== mode) {
       area.scrollTop = 0;
       lastLayout = '';
+      // Hiding the deck grid drops focus onto the document. Keep Space and
+      // Escape in Anki without taking focus from another split pane.
+      if (!lookupPaneFrame || document.hasFocus()) {
+        if (mode === 'overview') {
+          const target = state.overview.available ? $('#anki-overview-study') : pane;
+          target.focus({preventScroll:true});
+        } else if (home && before === 'overview') {
+          rows.get(selected)?.focus({preventScroll:true});
+        }
+      }
       if (hasCard && !state.typing && !lookupPaneFrame) pane.focus({preventScroll:true});
       if (before && !busy && ![mode,before].includes('options')) animatePaneContent(pane);
     }

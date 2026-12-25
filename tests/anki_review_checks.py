@@ -339,6 +339,12 @@ def check_deck_options(window, js, wait_until):
             assert js("document.querySelector('.anki-study-times strong').textContent") == '0 min'
             assert js("document.getElementById('anki-overview-study').innerText") == 'Study Now'
             assert not pane.card and not pane.reviewer.reviewed
+            assert js("document.activeElement.id") == 'anki-overview-study'
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Escape)
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            wait_until(lambda: js("document.activeElement.title") == selected)
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Return)
+            wait_until(lambda: js("document.activeElement.id") == 'anki-overview-study')
             click('#anki-overview-options')
             wait_until(loaded, 18)
             assert not pane.view.isWindow() and pane.view.profile_private.isOffTheRecord()
@@ -370,8 +376,11 @@ def check_deck_options(window, js, wait_until):
             js("""(()=>{const f=document.querySelector('[data-pref=rollover]');
                 f.value='2';f.dispatchEvent(new Event('change',{bubbles:true}))})()""")
             wait_until(lambda: pane.preferences['rollover'] == 2 and not pane.busy)
-            click('#anki-study')
+            click(row)
+            wait_until(lambda: js("document.activeElement.id") == 'anki-overview-study')
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Space)
             wait_until(lambda: pane.card_ready and pane.positioned)
+            assert not pane.back and not pane.reviewer.reviewed
             click('#anki-flip')
             wait_until(lambda: pane.back and pane.card_ready)
             assert js("document.querySelectorAll('.anki-ratings button').length") == 4

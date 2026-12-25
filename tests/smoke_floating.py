@@ -414,10 +414,13 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.getElementById('stats-refresh').textContent.trim()") == 'Refresh'
         original_refresh=floating.refresh_configured
         floating.refresh_configured=lambda *args:'Anki updated · Mokuro WebDAV updated'
-        js("document.getElementById('stats-refresh').click()")
-        wait_until(lambda:window.stats_refresh_future is not None)
-        wait_until(lambda:window.stats_refresh_future is None)
-        wait_until(lambda:js("document.querySelector('.stats-import-notice').textContent.includes('Mokuro WebDAV updated')"))
+        # Qt can dispatch both the start and the completion before the next
+        # poll. Observe submission to the real worker and its finished state.
+        pool=window.stats_import_pool
+        with patch.object(pool,'submit',wraps=pool.submit) as submit:
+            js("document.getElementById('stats-refresh').click()")
+            wait_until(lambda:submit.called and window.stats_refresh_future is None)
+        wait_until(lambda:js("document.querySelector('.stats-import-notice')?.textContent.includes('Mokuro WebDAV updated')"))
         assert not js("document.getElementById('stats-refresh').disabled")
         assert not js("!!document.querySelector('.stats-heading h2')")
         assert window.stats_notice_timer.isActive()
@@ -520,9 +523,11 @@ with tempfile.TemporaryDirectory() as directory:
         history.write_text('Date,Log Name,Language,Characters,Duration\n2026-11-01,Imported book,Japanese,100,5\n')
         original_picker=floating.QFileDialog.getOpenFileNames
         floating.QFileDialog.getOpenFileNames=lambda *args:([str(history)],'')
-        js("document.getElementById('stats-settings').click();document.querySelector('[data-add-source=files]').click();document.querySelector('.stats-track-files input').click();document.getElementById('stats-source-import').click()")
-        wait_until(lambda:window.stats_import_future is not None)
-        wait_until(lambda:window.stats_import_future is None)
+        js("document.getElementById('stats-settings').click();document.querySelector('[data-add-source=files]').click()")
+        wait_until(lambda:js("!!document.querySelector('#stats-source-import:enabled')"))
+        with patch.object(pool,'submit',wraps=pool.submit) as submit:
+            js("document.querySelector('.stats-track-files input').click();document.getElementById('stats-source-import').click()")
+            wait_until(lambda:submit.called and window.stats_import_future is None)
         wait_until(lambda:js("readingStats.total===106"))
         wait_until(lambda:str(history) in window.source_settings.values['files']['paths'])
         js("document.querySelector('.stats-top button').click()")

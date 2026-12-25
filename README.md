@@ -140,7 +140,8 @@ To open **Deck options**, hover over a deck or select it, then click the gear th
 
 Anki chooses the next card, calculates intervals and records each rating. The scheduler uses FSRS when enabled in the collection.
 
-- **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **R** replays audio.
+- In the overview, **Space** starts studying and **Escape** returns to the selected deck.
+- On a card, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **R** replays audio.
 - By default, **1** is **Fail** (Again) and **2** is **Pass** (Good). Turn on **Four answer buttons** to use **1–4** for Again, Hard, Good and Easy.
 - After setting question or answer times in Deck options, use **Auto Advance** or **Shift+A** during review. Leaving the pane stops Auto Advance.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
