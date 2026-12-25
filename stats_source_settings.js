@@ -260,7 +260,7 @@ function statsSourceSubtitle(source) {
   }
   if (!conf.enabled) return 'Disabled';
   if (source==='anki') {
-    const sourceName = {connect:'AnkiConnect', private:'Ukijiten', collection:'Collections'}[conf.backend];
+    const sourceName = {connect:'AnkiConnect', private:'UkiAnki', collection:'Collections'}[conf.backend];
     return conf.decks.length ? conf.decks.length+(conf.decks.length===1?' deck':' decks')+' · '+sourceName : 'Choose decks';
   }
   if (source==='gsm') return readingStats.texthooker_status || 'Live text';
@@ -312,7 +312,7 @@ function renderStatsSourceSettings() {
     </div>
     <h2>Profile settings</h2>
     `;
-  heading.querySelector('.dictionary-back-icon').onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);restoreWidgetPosition();};
+  heading.querySelector('.dictionary-back-icon').onclick=()=>{statsSettingsDraft=null;updateReadingStats(readingStats);};
   const form=document.createElement('div');
   form.id='stats-connections';
   form.className='stats-source-settings';
@@ -585,7 +585,7 @@ function renderStatsSourceSettings() {
     if(source==='anki') {
       const row=document.createElement('label');row.className='stats-source-field';const caption=document.createElement('span');caption.textContent='Connection';
       const backend=document.createElement('select');backend.id='stats-anki-backend';
-      for(const [value,label] of [['private','Ukijiten (this profile)'],['connect','AnkiConnect'],['collection','Collection files (desktop or sync server)']]){const option=document.createElement('option');option.value=value;option.textContent=label;backend.append(option);}
+      for(const [value,label] of [['private','UkiAnki (this profile)'],['connect','AnkiConnect'],['collection','Collection files (desktop or sync server)']]){const option=document.createElement('option');option.value=value;option.textContent=label;backend.append(option);}
       backend.value=conf.backend;
       backend.onchange=()=>{
         conf.backend=backend.value;

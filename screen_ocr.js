@@ -70,53 +70,9 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   const title = document.createElement('h2');
   title.textContent = 'OCR Capture';
 
-  const tabs = document.createElement('div');
-  tabs.className = 'capture-tabs';
-  tabs.setAttribute('role', 'tablist');
-  tabs.setAttribute('aria-label', 'OCR Capture and Games');
-  const panes = new Map();
-  for (const [id, label] of [['ocr', 'OCR Capture'], ['games', 'Games']]) {
-    const tab = document.createElement('button');
-    tab.type = 'button';
-    tab.id = 'capture-tab-' + id;
-    tab.textContent = label;
-    tab.setAttribute('role', 'tab');
-    tab.setAttribute('aria-controls', 'capture-pane-' + id);
-    tab.onclick = () => select(id);
-    tab.onkeydown = event => {
-      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-      event.preventDefault();
-      select(id === 'ocr' ? 'games' : 'ocr');
-      panes.get(screenOcrTab).tab.focus();
-    };
-    tabs.append(tab);
-    const pane = document.createElement('section');
-    pane.id = 'capture-pane-' + id;
-    pane.setAttribute('role', 'tabpanel');
-    pane.setAttribute('aria-labelledby', tab.id);
-    panes.set(id, {tab, pane});
-  }
-  let syncMangaSection = () => {};
-  function select(id, openGameId = '') {
-    if (id !== screenOcrTab) animatePaneContent(panes.get(id).pane);
-    if (id !== screenOcrTab) discardLibraryEdit?.(true);
-    if (id !== 'ocr' && screenOcrState?.selecting) app.screen_ocr_action('preview_done');
-    screenOcrTab = id;
-    for (const [key, {tab, pane}] of panes) {
-      tab.setAttribute('aria-selected', String(key === id));
-      tab.tabIndex = key === id ? 0 : -1;
-      pane.hidden = key !== id;
-    }
-    title.textContent = id === 'games' ? 'Games' : 'OCR Capture';
-    area.scrollTop = 0;
-    if (id === 'games') loadCaptureLibrary(panes.get(id).pane, openGameId);
-    syncMangaSection();
-  }
-  top.append(title, activity, tabs);
-  page.append(top, ...Array.from(panes.values(), item => item.pane));
-  select(initial?.tab ?? screenOcrTab, initial?.gameId);
-
-  const pane = panes.get('ocr').pane;
+  top.append(title, activity);
+  page.append(top);
+  screenOcrTab = initial?.tab === 'games' ? 'games' : 'ocr';
   const dashboard = document.createElement('div');
   dashboard.className = 'capture-dashboard';
   const controls = document.createElement('section');
@@ -232,7 +188,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   const overlayActions = document.createElement('span');
   overlayActions.className = 'capture-overlay-actions';
   overlayActions.append(overlayToggle);
-  const optionsLabel = state.local_overlay ? 'Popup settings' : 'Yomitan options';
+  const optionsLabel = state.local_overlay ? 'UkiYomi' : 'Yomitan options';
   button(overlayActions, 'capture-yomitan-settings', optionsLabel, () => app.screen_ocr_action('yomitan'))
     .setAttribute('aria-label', optionsLabel);
   const align = button(overlayActions, 'capture-obs-align', 'Match monitor', () => save({obs_align: !screenOcrState.settings.obs_align}));
@@ -383,11 +339,42 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   controls.querySelector('#capture-game-window-section').append(overlayRow, status, previewHost, sourceFields);
   const sidebar = document.createElement('div');
   sidebar.className = 'capture-sidebar';
-  sidebar.append(reading, captureGameCard(id => select('games', id)));
+  const card = captureGameCard(id => select('games', id));
+  const changeGame = card.querySelector('#capture-change-game');
+  changeGame.onclick = () => select(screenOcrTab === 'games' ? 'ocr' : 'games');
+  sidebar.append(reading, card);
   const configuration = document.createElement('div');
   configuration.className = 'capture-configuration';
-  dashboard.append(sidebar, configuration);
-  pane.append(dashboard);
+  configuration.id = 'capture-pane-ocr';
+  const library = document.createElement('section');
+  library.id = 'capture-pane-games';
+  library.setAttribute('aria-label', 'Game library');
+  library.returnToControls = () => select('ocr');
+  dashboard.append(sidebar, configuration, library);
+  page.append(dashboard);
+
+  function select(id, openGameId = '') {
+    const changed = id !== screenOcrTab;
+    const choosing = id === 'games';
+    discardLibraryEdit?.(true);
+    if (choosing && screenOcrState?.selecting) app.screen_ocr_action('preview_done');
+    if (choosing && screenOcrState?.gamepad?.listening) gamepad.command({action:'cancel'});
+    screenOcrTab = id;
+    configuration.hidden = choosing;
+    library.hidden = !choosing;
+    changeGame.setAttribute('aria-expanded', String(choosing));
+    changeGame.textContent = choosing ? 'Back to controls' : 'Change game';
+    if (choosing) loadCaptureLibrary(library, openGameId);
+    else {
+      library.stopCovers?.();
+      library.markSelection = null;
+      library.replaceChildren();
+      if (changed) changeGame.focus({preventScroll:true});
+    }
+    syncMangaSection();
+    area.scrollTop = 0;
+    if (changed) animatePaneContent(choosing ? library : configuration);
+  }
 
   const output = document.createElement('div');
   output.id = 'capture-result';
@@ -442,7 +429,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   const gamepad = captureGamepadSettings(state.local_overlay);
   gamepad.command({action:'refresh', silent:true});
   const mangaHost = document.createElement('div');
-  syncMangaSection = () => {
+  const syncMangaSection = () => {
     if (screenOcrTab === 'ocr' && captureSection === 'manga') {
       if (!mangaHost.firstElementChild) mangaHost.append(createMangaOcr(mangaOcrState));
     } else {
@@ -476,6 +463,7 @@ function openScreenOcr(state, games, transcript, manga, locks, initial = null) {
   updateCaptureGames(games);
   captureGameCommand('profile_catalog');
   updateScreenOcr(state);
+  select(screenOcrTab, initial?.gameId);
 }
 
 function captureGamepadSettings(local) {
@@ -777,6 +765,7 @@ function leaveCapturePane() {
     app?.screen_ocr_action('leave');
     captureTranscript = [];
     captureGamesState = screenOcrState = mangaOcrState = null;
+    document.getElementById('capture-pane-games')?.stopCovers?.();
     captureGameReplies.clear();
   }
 }

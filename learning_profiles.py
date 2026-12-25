@@ -85,22 +85,3 @@ class LearningProfiles:
         finally:
             temporary.unlink(missing_ok=True)
         self.active, self.names = active, names
-
-
-def widget_layout(value):
-    """None follows available services. An explicitly empty layout stays empty."""
-    if value is None:
-        return None
-    if not isinstance(value, list) or len(value) > 64:
-        raise ValueError('Invalid widget layout.')
-    result, seen = [], set()
-    for item in value:
-        if not isinstance(item, dict):
-            raise ValueError('Invalid widget.')
-        key, width = item.get('id'), item.get('width')
-        if (not isinstance(key, str) or not re.fullmatch(r'[a-z][a-zA-Z0-9_-]{0,48}', key)
-                or key in seen or type(width) is not int or width not in (1, 2, 4)):
-            raise ValueError('Invalid widget layout.')
-        result.append({'id': key, 'width': width})
-        seen.add(key)
-    return result

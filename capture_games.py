@@ -433,13 +433,15 @@ class CaptureGames(QObject):
                 image = image or match['image']
                 reports.append({'name': 'GSM', 'days': match['days']})
             games.append({'id': identifier, 'title': profile['title'], 'image': image,
+                          'aliases': match.get('aliases', []) or profile.get('match_aliases', []),
                           'local_id': identifier, 'reports': reports})
             details[identifier] = match or {}
         for game in gsm_games:
             games.append({'id': 'gsm:' + game['id'], 'title': game['title'], 'image': game['image'],
+                          'aliases': game['aliases'],
                           'reports': [{'name': 'GSM', 'days': game['days']}]})
             details['gsm:' + game['id']] = game
-        # The Profile widget needs only activity. A request from a split pane
+        # Profile needs only activity. A request from a split pane
         # must not disturb the open Games editor or load covers and metadata.
         if not summaries:
             self.library_details = details
@@ -527,9 +529,9 @@ class CaptureGames(QObject):
         self.store.save_capture_games(self.profiles, self.choice)
         self.notify()
 
-    def activate(self, identifier):
+    def activate(self, identifier, *, manual=False):
         self.active = identifier
-        self.ocr.set_game_source(profile_source(identifier))
+        self.ocr.set_game_source(profile_source(identifier), manual=manual)
 
     def detected_title(self, title, gsm_path=''):
         source = self.ocr.settings['obs_source'] if self.ocr.settings['source'] == 'obs' else ''
@@ -582,9 +584,8 @@ class CaptureGames(QObject):
 
     def apply_obs_profile(self, identifier):
         if identifier in self.gsm_profiles:
-            self.select_gsm_profile(identifier)
-        elif self.choice != identifier or self.active != identifier:
-            self.choice = identifier
+            self.select_gsm_profile(identifier, manual=False)
+        elif self.active != identifier:
             self.activate(identifier)
             self.save()
         else:
@@ -592,7 +593,8 @@ class CaptureGames(QObject):
 
     def match_obs_profile(self):
         detection = self.obs_detection
-        if not detection or self.ocr.settings['source'] != 'obs' or self.ocr.settings['obs_source'] != detection[0]:
+        if (self.choice != 'auto' or not detection or self.ocr.settings['source'] != 'obs'
+                or self.ocr.settings['obs_source'] != detection[0]):
             self.notify()
             return
         names = obs_profile_names(*detection)
@@ -608,7 +610,7 @@ class CaptureGames(QObject):
         def resolved(info, error):
             if self.obs_lookup is detection:
                 self.obs_lookup = None
-            if (not info or error or self.obs_detection is not detection or self.choice
+            if (not info or error or self.obs_detection is not detection or self.choice != 'auto' or self.active
                     or self.ocr.settings['source'] != 'obs' or self.ocr.settings['obs_source'] != detection[0]):
                 return
             existing = self.find_obs_profile(game_names(info))
@@ -690,15 +692,22 @@ class CaptureGames(QObject):
                 self.notify()
         self.background(lambda: gsm_gallery(path, include_images=False), loaded)
 
-    def select_gsm_profile(self, choice):
-        game = self.gsm_profiles[choice]
-        identifier = uuid4().hex
-        profile = {'title': game['title'], 'description': game_description(game.get('description', '')),
-                   'release': game.get('release', ''), 'provider': 'GSM', 'url': '', 'cover': '',
-                   'match': game_key(game['title']), 'gsm_ids': [game['id']]}
-        self.profiles[identifier] = profile
-        self.choice = identifier
-        self.activate(identifier)
+    def select_gsm_profile(self, choice, *, manual=True):
+        # The gallery and the lightweight catalogue can finish in either order.
+        game = self.gsm_profiles.get(choice) or self.library_details.get(choice)
+        if not game or game['id'] in self.hidden_gsm:
+            raise ValueError('Game profile not found.')
+        identifier = next((key for key, profile in self.profiles.items()
+                           if game['id'] in profile.get('gsm_ids', [])), None)
+        if not identifier:
+            identifier = uuid4().hex
+            self.profiles[identifier] = {
+                'title': game['title'], 'description': game_description(game.get('description', '')),
+                'release': game.get('release', ''), 'provider': 'GSM', 'url': '', 'cover': '',
+                'match': game_key(game['title']), 'gsm_ids': [game['id']]}
+        if manual:
+            self.choice = identifier
+        self.activate(identifier, manual=manual)
         self.save()
 
     def delete_library_game(self, identifier, delete_stats, path, token):
@@ -901,19 +910,22 @@ class CaptureGames(QObject):
             self.background(lambda: steam_details(request['url']), lambda value, error: self.respond(token, info=value, error=error))
         elif action == 'select':
             choice = request['id']
-            if choice in self.gsm_profiles:
+            if not isinstance(choice, str):
+                raise ValueError('Invalid game profile.')
+            if choice.startswith('gsm:'):
                 self.select_gsm_profile(choice)
                 self.respond(token)
                 return
             if choice not in ('auto', '') and choice not in self.profiles:
                 raise ValueError('Game profile not found.')
-            if choice != self.choice and self.ocr.pause_stats_for_profile_change():
-                self.ocr.notify()
             self.choice = choice
-            if choice == 'auto':
+            if choice == 'auto' and self.obs_detection:
+                self.store.save_capture_games(self.profiles, self.choice)
+                self.match_obs_profile()
+            elif choice == 'auto':
                 self.use_detected()
             else:
-                self.activate(choice)
+                self.activate(choice, manual=True)
                 self.save()
             self.respond(token)
         elif action == 'delete':
@@ -973,7 +985,7 @@ class CaptureGames(QObject):
         if not automatic:
             if identifier != self.active:
                 self.choice = identifier
-                self.activate(identifier)
+                self.activate(identifier, manual=True)
             elif self.choice == 'auto' and not item['match']:
                 item['match'] = game_key(self.detected)
         self.save()

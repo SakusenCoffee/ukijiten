@@ -226,15 +226,11 @@
 .stats-reading-pace { display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:12px;color:var(--muted);font-size:12px; }
 .stats-reading-pace strong { margin-inline-start:4px;color:var(--stats-accent);font-variant-numeric:tabular-nums; }
 
-/* The section index lives in the title so the charts can use the full pane. */
+/* Profile and service preferences */
 #reading-stats:has(.stats-dashboard,.stats-source-settings) { max-width:1150px; padding:clamp(14px,2.7cqw,34px); }
-#inline-settings #reading-stats :is(.profile-heading,.stats-options-heading,#profile-game-detail) h2 {
+#inline-settings #reading-stats :is(.stats-options-heading,#profile-game-detail) h2 {
   font-size:clamp(20px,2.55cqw,26px);letter-spacing:-.025em;margin:0;line-height:1.28;
 }
-#inline-settings #reading-stats .stats-dashboard .stats-toolbar { justify-content:space-between; margin-bottom:15px; }
-#reading-stats .stats-dashboard .stats-card { padding:13px 15px; min-width:0; gap:5px; border-radius:var(--ui-card-corner,12px); }
-#reading-stats .stats-dashboard .stats-card strong { font:650 clamp(18px,2.35cqw,26px)/1.25 var(--font); letter-spacing:-.025em; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-#reading-stats .stats-dashboard .stats-card small { font-size:11px; color:var(--muted); }
 #reading-stats .stats-dashboard .stats-surface { border-radius:var(--ui-card-corner,12px); padding:14px 18px; }
 #reading-stats .stats-dashboard .stats-section-head { min-height:30px; margin-bottom:10px; }
 #reading-stats .stats-dashboard .stats-section-head h3 { margin:0; }
@@ -271,19 +267,16 @@
 #reading-stats .stats-dashboard .stats-anki-deck { gap:3px; }
 #reading-stats .stats-dashboard .stats-anki-deck strong { color:var(--ui-active,#bed0f0); }
 #reading-stats .stats-dashboard .stats-anki-deck :is(small,span) { color:var(--muted); }
-#reading-stats .stats-dashboard .stats-source-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:13px 22px; }
+#reading-stats .stats-dashboard .stats-source-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:10px 20px; }
 #reading-stats .stats-dashboard .stats-source { margin-bottom:4px; }
 #reading-stats .stats-dashboard .stats-source span { color:var(--muted); }
-#reading-stats .stats-dashboard .stats-recent-row { padding-block:10px; }
 @media (prefers-reduced-motion:no-preference) {
   #reading-stats .stats-section-toggle::before { transition:transform .18s; }
   #reading-stats .stats-drawer { transition:grid-template-rows .2s ease,opacity .16s; }
   #reading-stats .stats-dashboard .stats-section-head { transition:margin .2s; }
 }
 @container (max-width:650px) {
-  #inline-settings #reading-stats .stats-toolbar .stats-actions button span { display:none; }
   #reading-stats .stats-dashboard .stats-surface { padding:12px; }
-  #reading-stats .stats-dashboard .stats-card { padding:10px 11px; }
   #reading-stats .stats-reading-pace > span:first-child { flex-basis:100%; }
 }
 @container (max-width:310px) {
@@ -413,17 +406,50 @@ html:is([data-pane-theme=parchment],[data-pane-theme=book]) #reading-stats #anki
   --heat1:#c7d4dd;--heat2:#8aaabf;--heat3:#4f7a9d;--heat4:#274665;
 }
 
-/* The Profile grid follows the available pane width, including in split view. */
-#inline-settings #reading-stats .stats-dashboard .stats-toolbar { flex-wrap:wrap; gap:10px; }
-.profile-heading,.widget-actions,.profile-form form,.widget-tools,.widget-values {
-  display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;
+/* Learner identity and one shared progress line. */
+#reading-stats:has(.stats-dashboard) { max-width:980px; }
+#inline-settings #reading-stats .stats-dashboard .stats-toolbar { flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:20px; }
+.profile-heading,.profile-form form {
+  display:flex;align-items:center;gap:8px;min-width:0;
 }
-.profile-heading { margin-right:auto;gap:16px; }
-#inline-settings #reading-stats :is(.widget-actions button,#profile-switch,.profile-form button,.profile-form input) {
-  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:35px;max-width:100%;
+.profile-form form { flex-wrap:wrap; }
+.profile-heading { margin-right:auto;gap:16px;max-width:100%; }
+.profile-avatar:empty,.profile-since:empty { display:none; }
+.profile-avatar .profile-badge {
+  width:clamp(54px,8cqw,74px);height:auto;aspect-ratio:1;border-radius:50%;
+  font-size:clamp(24px,3.5cqw,32px);background:hsl(var(--profile-hue) 34% 36%);
 }
-#inline-settings #reading-stats #profile-switch { padding:4px 10px 4px 5px; }
-#profile-switch span:last-child { max-width:min(38cqw,22em);text-overflow:ellipsis;white-space:nowrap;overflow:hidden; }
+.profile-identity { display:grid;justify-items:start;min-width:0;gap:3px; }
+#inline-settings #reading-stats .profile-identity h2 {
+  font:500 13px/1.3 var(--font);color:var(--ui-quiet,var(--muted));letter-spacing:0;
+}
+#inline-settings #reading-stats .profile-identity:has(#profile-switch[hidden]) h2 { font-size:22px;color:inherit; }
+.profile-since { font-size:12px;color:var(--ui-quiet,var(--muted)); }
+#inline-settings #reading-stats :is(#profile-switch,.profile-form button,.profile-form input) {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;max-width:100%;
+}
+html #inline-settings #reading-stats #profile-switch {
+  color:inherit!important;background:transparent!important;box-shadow:none;text-shadow:none;
+  padding:0 5px 0 0;border:0;font:650 clamp(21px,3cqw,26px)/1.2 var(--font);min-width:0;
+}
+html #inline-settings #reading-stats #profile-switch:is(:hover,:focus-visible,[aria-expanded=true]) { color:var(--ui-focus,var(--accent))!important; }
+#profile-switch span { min-width:0;max-width:min(56cqw,22em);text-overflow:ellipsis;white-space:nowrap;overflow:hidden; }
+.profile-summary {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);
+  padding:13px 0;margin:0 0 14px;row-gap:14px;
+}
+.profile-metric { display:grid;align-content:start;gap:3px;min-width:0;padding:0 12px 0 clamp(10px,2.4cqw,24px);border-left:1px solid var(--line); }
+.profile-metric:first-child { border-left:0;padding-left:0; }
+.profile-metric span { font-size:12px;font-weight:500; }
+.profile-metric strong { font:600 clamp(15px,2.1cqw,18px)/1.35 var(--font);font-variant-numeric:tabular-nums;overflow-wrap:anywhere; }
+.profile-metric small { font-size:11px;color:var(--ui-quiet,var(--muted)); }
+#reading-stats .stats-stream { display:grid;grid-template-columns:minmax(0,1fr);gap:10px; }
+#reading-stats .stats-stream > .stats-surface { container:activity / inline-size;margin:0; }
+#reading-stats .stats-dashboard .stats-anki-deck strong { font-size:16px; }
+#reading-stats .stats-dashboard .stats-recent-row { padding-block:8px; }
+#reading-stats .stats-dashboard .stats-section-head > span { color:var(--muted); }
+.profile-open-games { margin:10px 0 0; }
+.profile-games-list input { width:100%;padding:6px 8px;margin:0 0 8px; }
 #profile-switch::after {
   content:"";width:6px;height:6px;transform:translateY(-2px) rotate(45deg);
   border-bottom:1.5px solid;border-right:1.5px solid;margin-left:4px;
@@ -434,7 +460,7 @@ html:is([data-pane-theme=parchment],[data-pane-theme=book]) #reading-stats #anki
   background:hsl(var(--profile-hue,200) 35% 34%);color:#fff;border:1px solid #ffffff40;
   border-radius:7px;box-shadow:inset 0 1px 5px #ffffff10;
 }
-.profile-tiles,.widget-choices { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,134px),1fr));gap:9px; }
+.profile-tiles { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,134px),1fr));gap:9px; }
 #inline-settings #reading-stats .profile-tiles button {
   min-width:0;width:100%;display:flex;flex-direction:column;align-items:center;
   gap:9px;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere;padding:12px 6px;font-size:14px;
@@ -447,36 +473,6 @@ html:is([data-pane-theme=parchment],[data-pane-theme=book]) #reading-stats #anki
 .profile-form { margin-top:14px; }
 .profile-form input { width:min(100%,270px);padding:5px 9px; }
 .profile-error:not(:empty) { margin:10px 0;font-size:13px;color:var(--ui-fg,var(--text)); }
-.widget-choices { grid-template-columns:repeat(auto-fill,minmax(min(100%,175px),1fr)); }
-#inline-settings #reading-stats .widget-choices h3 { grid-column:1/-1;margin:0 0 2px; }
-.widget-choices + .widget-choices { margin-top:17px; }
-#inline-settings #reading-stats .widget-choices button { display:inline-flex;align-items:center;min-height:35px;justify-content:flex-start;gap:9px;text-align:left;line-height:1.25;padding:6px;white-space:normal; }
-#reading-stats :is(.widget-choices,.stats-section-toggle) .stats-service-icon { width:24px;height:24px;border-radius:6px; }
-#reading-stats .stats-stream {
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start;
-  gap:14px;min-width:0;
-}
-#reading-stats .stats-stream > [data-widget] { min-width:0;margin:0; }
-#reading-stats .stats-stream > [data-width="4"] { grid-column:1/-1; }
-#reading-stats .stats-stream > [data-width="2"] { grid-column:span 2; }
-#reading-stats .stats-stream > .stats-card { align-self:stretch; }
-#reading-stats .stats-stream > .stats-card small { margin-top:auto; }
-#reading-stats .stats-stream > .stats-surface { container:widget / inline-size; }
-.widget-tools { gap:4px;margin-bottom:10px; }
-#inline-settings #reading-stats .widget-tools button {
-  height:27px;min-width:26px;padding:0 5px;line-height:1;font-size:14px;
-}
-.widget-move { cursor:grab; }
-.widget-move:active { cursor:grabbing; }
-.widget-moving { opacity:.5; }
-.widget-drop { outline:2px solid var(--ui-active,var(--stats-accent));outline-offset:3px; }
-.widget-remove { margin-left:auto; }
-.widget-empty { padding:32px 0;text-align:center; }
-.widget-values { gap:12px 24px; }
-.widget-values span { display:grid;gap:2px;color:var(--muted);font-size:12px; }
-.widget-values strong { color:var(--text);font-size:18px;font-variant-numeric:tabular-nums; }
-.widget-connect { margin:4px 8px 4px 0; }
-.widget-games input { width:100%;padding:6px 8px;margin:0 0 8px; }
 .game-quick-list { display:grid;max-height:255px;overflow:auto;scrollbar-width:thin; }
 html #inline-settings #reading-stats .game-quick-list button.game-quick-row {
   width:100%;min-width:0;display:flex;align-items:center;text-align:left;gap:8px;
@@ -493,18 +489,14 @@ html #inline-settings #reading-stats .game-quick-list button.game-quick-row:is(:
 #profile-game-detail h2 { flex:auto;min-width:0;overflow-wrap:anywhere; }
 #reading-stats .stats-dashboard [hidden],#reading-stats .stats-dashboard[hidden] { display:none !important; }
 @container (max-width:850px) {
-  #reading-stats .stats-stream { grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
   #inline-settings #reading-stats .stats-toolbar .stats-actions button span { display:none; }
 }
-@container (max-width:640px) {
-  .profile-heading { flex:1 1 100%; }
-  .widget-tools { gap:3px; }
+@container (max-width:650px) {
+  .profile-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .profile-metric:nth-child(odd) { border-left:0;padding-left:0; }
+  .profile-heading { gap:12px; }
 }
-@container (max-width:340px) {
-  #reading-stats .stats-stream { grid-template-columns:minmax(0,1fr); }
-  #reading-stats .stats-stream>[data-width="2"] { grid-column:auto; }
-}
-@container widget (max-width:410px) {
+@container activity (max-width:410px) {
   #reading-stats .stats-dashboard .stats-recent-row { grid-template-columns:74px minmax(0,1fr) auto;gap:5px; }
   #reading-stats .stats-dashboard .stats-recent-row :is(.stats-kind,.stats-recent-characters small) { display:none; }
   #reading-stats .stats-dashboard .stats-recent-time { grid-column:3; }

@@ -1,4 +1,4 @@
-"""Exercise the real profile bridge, widget grid and game summaries in the Qt fixture."""
+"""Exercise the real profile bridge, learner summary and game summaries in the Qt fixture."""
 import json
 
 from PySide6.QtTest import QTest
@@ -41,7 +41,7 @@ def check_profiles(window, root, js, wait_until):
     assert not window.source_settings.values['anki']['enabled']
     assert window.dictionary_sources.public() == main_config
     assert window.profile_gsm_path() is False
-    wait("document.querySelector('.widget-game-count')?.textContent==='0 games'")
+    wait("document.querySelector('.profile-game-count')?.textContent==='0 games'")
     assert js("document.querySelector('.stats-card-characters strong').textContent==='0'")
     assert js('JSON.stringify([motion.navbar_layout,motion.avatar_enabled,motion.panel_color,paneTheme().key])') == shared
     assert list(window.db.execute('SELECT id,enabled FROM dictionaries ORDER BY id')) == dictionary_state
@@ -50,30 +50,13 @@ def check_profiles(window, root, js, wait_until):
     click('#profile-rename')
     submit('Chinese')
     wait("document.querySelector('#profile-switch').title==='Chinese' && document.querySelector('.profile-panel').hidden")
-    click('#stats-add-widget')
-    assert js("document.querySelectorAll('[data-add-widget] .stats-service-icon').length>=30")
-    QTest.qWait(235)
-    window.web.grab().save('/tmp/uki-widgets.png')
-    click('[data-add-widget=anilist]')
-    wait("!!document.querySelector('[data-widget=anilist] [data-connect=anilist]') && !widgetSavePending")
-    click('[data-widget=anilist] [data-connect=anilist]')
-    wait("document.querySelector('[data-source=anilist]')?.open")
-    click('.stats-options-heading .dictionary-back-icon')
-    wait("!!document.querySelector('[data-widget=anilist] [data-connect=anilist]')")
-    click('#stats-add-widget')
-    click('[data-add-widget=readingTime]')
-    wait("!!document.querySelector('[data-widget=readingTime]') && !widgetSavePending")
-    click('#stats-edit-widgets')
-    click('[data-widget=readingTime] .widget-width')
-    wait("document.querySelector('[data-widget=readingTime]').dataset.width==='2' && !widgetSavePending")
-    click('[data-widget=readingTime] [aria-label="Move earlier"]')
-    wait("document.querySelector('[data-widget=readingTime]').nextElementSibling?.dataset.widget==='anilist' && !widgetSavePending")
-    click('[data-widget=anilist] .widget-remove')
-    wait("!document.querySelector('[data-widget=anilist]') && !widgetSavePending")
-    click('#stats-edit-widgets')
-    saved = window.stats_store.preference('stats_widgets',None)
-    assert saved[-1] == {'id':'readingTime', 'width':2}
-    assert 'error' in json.loads(window.bridge.stats_save_widgets(json.dumps({'active':'main','widgets':[]})))
+    assert not js("!!document.querySelector('#stats-add-widget,#stats-edit-widgets,[data-widget],.widget-tools')")
+    assert js("document.querySelector('.profile-avatar').textContent==='C'")
+    assert js("document.querySelectorAll('.profile-summary .profile-metric').length===4")
+    assert js("parseFloat(getComputedStyle(document.querySelector('.profile-metric strong')).fontSize)<=18")
+    assert js("document.querySelector('#profile-games').hidden")
+    window.stats_store.set_preference('stats_widgets',[])
+    window.refresh_reading_stats()
     assert 'error' in json.loads(window.bridge.stats_add_entry(json.dumps(
         {'learner':'main','characters':100,'hours':0,'minutes':1})))
     assert not window.stats_store.summary()['total']
@@ -81,12 +64,13 @@ def check_profiles(window, root, js, wait_until):
     # A single game has one character record and one timer record for the day.
     game = 'fixture'
     window.capture_games.profiles[game] = {'title':'遊戲 Testing'}
+    window.capture_games.profiles['new-game'] = {'title':'Second game'}
     window.stats_store.save_capture_games(window.capture_games.profiles,'auto')
     source = 'Screen OCR · ' + game
     window.stats_store.record_game_ocr('test','學習中文',0,characters=4,source=source)
     window.stats_store.record_game_ocr('test','',120,source=source)
     window.refresh_reading_stats()
-    wait("readingStats.total===4 && document.querySelector('[data-widget=readingTime] strong').textContent==='2m'")
+    wait("readingStats.total===4 && document.querySelector('.stats-card-total strong').textContent==='2m'")
     wait("document.querySelector('.game-quick-row')?.textContent.includes('4 chars · 2m')")
     js("window.originalGameRow=document.querySelector('.game-quick-row')")
     window.stats_store.record_game_ocr('test','',60,source=source)
@@ -105,17 +89,16 @@ def check_profiles(window, root, js, wait_until):
     assert window.stats_store.summary()['total'] == main_total
     assert window.stats_dir == root and window.source_settings.public() == main_config
     assert window.stats_store.preference('stats_widgets',None) is None
-    assert not js("!!document.querySelector('[data-widget=readingTime]')")
     click('#profile-switch')
     click('[data-learner="'+second+'"]')
     wait("readingStats.total===4 && document.querySelector('#profile-switch')?.title==='Chinese'")
-    assert window.stats_store.preference('stats_widgets',None) == saved
+    assert window.stats_store.preference('stats_widgets',None) == []
     wait("document.querySelector('.game-quick-row')?.textContent.includes('遊戲 Testing')")
-    click('#stats-edit-widgets')
-    click('#stats-restore')
-    wait("!document.querySelector('[data-widget=readingTime]') && !widgetSavePending")
-    assert window.stats_store.preference('stats_widgets','missing') is None
-    click('#stats-edit-widgets')
+    assert js("document.querySelector('.profile-game-count').textContent") == '1 game'
+    window.stats_store.record_game_ocr('other','',60,source='Screen OCR · new-game')
+    window.refresh_reading_stats()
+    wait("document.querySelector('.profile-game-count')?.textContent==='2 games'")
+    assert js("document.querySelector('.profile-games-list').textContent.includes('Second game')")
     click('#profile-switch')
     click('[data-learner=main]')
     wait("readingStats.profiles.active==='main'")

@@ -22,7 +22,10 @@ function captureGameCard(openGame) {
   card.id = 'capture-game';
   card.className = 'stats-surface capture-game';
   card.innerHTML = `
-    <label class="capture-profile-select">Game profile<select aria-label="Game profile"></select></label>
+    <header class="capture-profile-heading">
+      <h3>Game profile</h3>
+      <button type="button" id="capture-change-game" aria-controls="capture-pane-games">Change game</button>
+    </header>
     <div class="capture-profile-summary">
       <img class="capture-cover" alt="" hidden>
       <div>
@@ -60,15 +63,6 @@ function captureGameCard(openGame) {
     else observer.disconnect();
   });
   observer.observe(description);
-  card.querySelector('select').onchange = event => {
-    const select = event.target;
-    captureGameCommand('select', {id: select.value}, result => {
-      if (result.error) {
-        select.value = captureGamesState.choice;
-        card.querySelector('.capture-profile-status').textContent = result.error;
-      }
-    });
-  };
   card.querySelector('.capture-game-title a').onclick = event => {
     event.preventDefault();
     if (captureGamesState.active) openGame(captureGamesState.active);
@@ -80,7 +74,8 @@ function resetProfileGames(state) {
   captureGameReplies.clear();
   discardLibraryEdit?.(true);
   const games = document.getElementById('capture-pane-games');
-  if (games) games.replaceChildren();
+  games?.stopCovers?.();
+  games?.replaceChildren();
   document.getElementById('capture-mining-history')?.showProfile(null);
   updateCaptureGames(state);
   if (!games) return;
@@ -94,35 +89,23 @@ function updateCaptureGames(state) {
   document.getElementById('capture-mining-history')?.showProfile(state.active);
   const card = document.getElementById('capture-game');
   if (!card) return;
-  const {profiles, choice, profile, active, detected} = state;
-  const select = card.querySelector('select');
-  const libraryKey = JSON.stringify(profiles.map(game => [game.id, game.title]));
-  if (select.libraryKey !== libraryKey) {
-    select.libraryKey = libraryKey;
-    select.replaceChildren(new Option('Auto detect', 'auto'), new Option('Unassigned', ''));
-    if (profiles.length) {
-      const library = document.createElement('optgroup');
-      library.label = 'Game library';
-      for (const game of profiles) library.append(new Option(game.title, game.id));
-      select.append(library);
-    }
-  }
-  const auto = detected ? `Auto detect · ${detected}` : 'Auto detect';
-  if (select.options[0].text !== auto) select.options[0].text = auto;
-  if (select.value !== choice) select.value = choice;
-  card.querySelector('.capture-profile-status').textContent = '';
+  const {choice, profile, active, detected} = state;
+  const status = card.querySelector('.capture-profile-status');
+  const hint = choice === 'auto' ? (detected && !active ? 'Auto detect · ' + detected : 'Auto detect') : '';
+  if (status.textContent !== hint) status.textContent = hint;
+  document.getElementById('capture-pane-games')?.markSelection?.();
   const cover = card.querySelector('img');
   cover.hidden = !profile.image;
-  if (profile.image) cover.src = profile.image;
-  else cover.removeAttribute('src');
+  if (!profile.image) cover.removeAttribute('src');
+  else if (cover.getAttribute('src') !== profile.image) cover.src = profile.image;
   const title = card.querySelector('.capture-game-title a');
   title.textContent = profile.title || '';
   title.hidden = !active;
   const placeholder = card.querySelector('.capture-game-title span');
-  placeholder.textContent = profile.title || 'No game selected';
+  placeholder.textContent = profile.title || (choice === '' ? 'Unassigned' : 'No game selected');
   placeholder.hidden = !!active;
   const release = card.querySelector('.capture-game-release');
-  release.textContent = [profile.release, profile.provider].filter(Boolean).join(' · ');
+  release.textContent = [profile.release?.split('T')[0], profile.provider].filter(Boolean).join(' · ');
   release.hidden = !release.textContent;
   card.setDescription(active, profile.description);
   renderCaptureProfileStats(card, state.reports || []);
@@ -155,50 +138,82 @@ function setLibraryThumbnail(tile, game, image) {
   if (!image || tile.querySelector('img')) return;
   const cover = document.createElement('img');
   cover.alt = '';
-  cover.src = image;
   cover.loading = 'lazy';
+  cover.decoding = 'async';
+  cover.onerror = () => { cover.remove(); game.image = ''; };
+  cover.src = image;
   game.image = image;
-  tile.classList.remove('capture-cover-missing');
-  tile.prepend(cover);
+  tile.querySelector('.game-library-art').append(cover);
 }
 
 function loadCaptureLibrary(pane, openGameId = '') {
+  pane.stopCovers?.();
   const gallery = document.createElement('div');
-  const actions = document.createElement('div');
-  actions.className = 'game-library-actions';
-  const add = document.createElement('button');
-  add.type = 'button';
-  add.textContent = 'Add game…';
-  add.onclick = () => captureGameSearch('', null, null, () => loadCaptureLibrary(pane));
-  actions.append(add);
-  const status = document.createElement('p');
-  status.className = 'stats-setting-note';
-  status.setAttribute('role', 'status');
-  status.textContent = 'Loading games…';
-  gallery.append(actions, status);
+  gallery.className = 'game-library';
+  gallery.innerHTML = [
+    '<header class="game-library-actions"><h3>Games <span></span></h3>',
+    '<button type="button" data-choice="auto" title="Match the current window or OBS source">Auto detect</button>',
+    '<button type="button" data-choice="" title="Keep reading without associating a game">Unassigned</button>',
+    '<button type="button" class="game-library-add">+ Add game</button></header>',
+    '<div class="game-library-filters"><input type="search" placeholder="Search games" aria-label="Search games">',
+    '<select aria-label="Sort games"><option value="recent">Recently played</option>',
+    '<option value="title">Title A–Z</option><option value="characters">Characters read</option>',
+    '<option value="time">Reading time</option></select></div>',
+    '<p class="stats-setting-note" role="status">Loading games…</p>',
+    '<div class="capture-library-grid"></div>'
+  ].join('');
   pane.replaceChildren(gallery);
+  const grid = gallery.querySelector('.capture-library-grid');
+  const search = gallery.querySelector('input');
+  const sort = gallery.querySelector('select');
+  const status = gallery.querySelector('[role=status]');
+  const count = gallery.querySelector('h3 span');
+  const modes = gallery.querySelectorAll('[data-choice]');
+  let switching = false;
+  const choose = id => {
+    if (switching) return;
+    switching = true;
+    captureGameCommand('select', {id}, result => {
+      if (!gallery.isConnected) return;
+      switching = false;
+      if (result.error) {
+        status.hidden = false;
+        status.textContent = result.error;
+        status.scrollIntoView({block:'nearest'});
+      } else pane.returnToControls();
+    });
+  };
+  for (const button of modes) button.onclick = () => choose(button.dataset.choice);
+  gallery.querySelector('.game-library-add').onclick = () => captureGameSearch('', null, null, pane.returnToControls);
+  pane.markSelection = () => {
+    for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.choice === captureGamesState.choice));
+    for (const tile of grid.querySelectorAll('[data-game-id]')) {
+      tile.setAttribute('aria-current', String(tile.dataset.gameId === captureGamesState.active));
+    }
+  };
+  pane.markSelection();
   captureGameCommand('library', {}, result => {
     if (!gallery.isConnected) return;
     const games = result.games || [];
-    status.textContent = result.error || (games.length ? '' : 'No games yet.');
-    status.hidden = !status.textContent;
-    if (!games.length) return;
-    const grid = document.createElement('div');
     const missing = new Map();
+    const visible = new Set();
     let loadingCover = false;
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        const game = missing.get(entry.target);
-        if (!game) continue;
+        if (!missing.has(entry.target)) continue;
         if (entry.isIntersecting) visible.add(entry.target);
         else visible.delete(entry.target);
       }
       loadCover();
     }, {root: pane.closest('#inline-settings')});
-    const visible = new Set();
+    pane.stopCovers = () => {
+      observer.disconnect();
+      visible.clear();
+      missing.clear();
+      pane.stopCovers = pane.markSelection = null;
+    };
     function loadCover() {
-      if (!grid.isConnected) { observer.disconnect(); return; }
-      if (loadingCover || gallery.hidden) return;
+      if (!grid.isConnected || gallery.hidden || loadingCover) return;
       const tile = visible.values().next().value;
       if (!tile) return;
       const game = missing.get(tile);
@@ -213,27 +228,62 @@ function loadCaptureLibrary(pane, openGameId = '') {
         loadCover();
       });
     }
-    grid.className = 'capture-library-grid';
-    for (const game of games) {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.title = game.title;
-      if (game.image) {
-        setLibraryThumbnail(tile, game, game.image);
-      } else {
-        tile.classList.add('capture-cover-missing');
+    const normalize = title => title.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const collator = new Intl.Collator(undefined, {numeric: true, sensitivity:'base'});
+    const entries = games.map(game => {
+      const days = combinedGameDays(game.reports);
+      const characters = days.reduce((sum, row) => sum + row.characters, 0);
+      const time = days.reduce((sum, row) => sum + (row.seconds || 0), 0);
+      const recent = days[0]?.day || '';
+      const names = [game.title, ...(game.aliases || [])].filter(Boolean).map(normalize);
+      const item = document.createElement('article');
+      item.className = 'game-library-item';
+      item.innerHTML = [
+        '<button type="button" class="game-library-choose">',
+        '<span class="game-library-art"><span aria-hidden="true"></span></span>',
+        '<span class="capture-library-title"></span><small></small></button>',
+        '<button type="button" class="game-library-details">',
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">',
+        '<circle cx="12" cy="12" r="9"/><path d="M12 16v-5m0-3v-.2"/></svg></button>'
+      ].join('');
+      const tile = item.querySelector('.game-library-choose');
+      const details = item.querySelector('.game-library-details');
+      tile.dataset.gameId = game.id;
+      tile.title = game.title + (recent ? ' · Last played ' + recent : '');
+      tile.querySelector('.capture-library-title').textContent = game.title;
+      tile.querySelector('.game-library-art > span').textContent = Array.from(game.title.trim())[0] || '•';
+      tile.querySelector('small').textContent = days.length
+        ? [statsNumber(characters) + ' chars', time ? statsDuration(time) : ''].filter(Boolean).join(' · ')
+        : 'Not played yet';
+      tile.onclick = () => choose(game.id);
+      details.title = 'Stats and details · ' + game.title;
+      details.setAttribute('aria-label', details.title);
+      details.onclick = () => showCaptureGameStats(pane, gallery, tile, game);
+      if (game.image) setLibraryThumbnail(tile, game, game.image);
+      else {
         missing.set(tile, game);
         observer.observe(tile);
       }
-      const title = document.createElement('span');
-      title.className = 'capture-library-title';
-      title.textContent = game.title;
-      tile.append(title);
-      tile.onclick = () => showCaptureGameStats(pane, gallery, tile, game);
-      grid.append(tile);
-      if (game.id === openGameId) requestAnimationFrame(() => { if (tile.isConnected) tile.click(); });
-    }
-    gallery.append(grid);
+      return {game, names, item, details, recent, characters, time};
+    });
+    const render = () => {
+      const q = normalize(search.value);
+      const matches = entries.filter(entry => entry.names.some(name => name.includes(q)));
+      const by = sort.value;
+      matches.sort((a,b) => {
+        const rank = by === 'recent' ? b.recent.localeCompare(a.recent) : by === 'title' ? 0 : b[by] - a[by];
+        return rank || collator.compare(a.game.title,b.game.title);
+      });
+      grid.replaceChildren(...matches.map(entry => entry.item));
+      count.textContent = q ? matches.length + ' / ' + games.length : String(games.length);
+      status.textContent = result.error || (!games.length ? 'No games yet. Add a game to start tracking it.' :
+        matches.length ? '' : 'No games match your search.');
+      status.hidden = !status.textContent;
+      pane.markSelection();
+    };
+    search.oninput = sort.onchange = render;
+    render();
+    if (openGameId) entries.find(entry => entry.game.id === openGameId)?.details.click();
   });
 }
 
@@ -268,7 +318,7 @@ function showCaptureGameStats(pane, gallery, tile, game) {
     discardLibraryEdit?.(true);
     detail.remove();
     gallery.hidden = false;
-    tile.focus({preventScroll: true});
+    tile.closest('.game-library-item').querySelector('.game-library-details').focus({preventScroll: true});
     scroll.scrollTop = previousTop;
   };
   detail.querySelector('.game-hero h2').textContent = game.title;
@@ -286,7 +336,7 @@ function showCaptureGameStats(pane, gallery, tile, game) {
   const reference = hero.querySelector('.game-database-link');
   const search = document.createElement('button');
   search.type = 'button';
-  search.textContent = 'Change game…';
+  search.textContent = 'Find metadata…';
   search.onclick = () => captureGameSearch('', {game, pane});
   reference.after(search);
   search.after(edit);
@@ -301,7 +351,7 @@ function showCaptureGameStats(pane, gallery, tile, game) {
   gallery.hidden = true;
   pane.append(detail);
   scroll.scrollTop = 0;
-  if (tile.matches(':focus-visible')) back.focus({preventScroll: true});
+  if (tile.closest('.game-library-item').matches(':focus-within')) back.focus({preventScroll: true});
 
   captureGameCommand('details', {id: game.id, needs_cover: !game.image}, result => {
     const info = result.info || {};
@@ -310,7 +360,7 @@ function showCaptureGameStats(pane, gallery, tile, game) {
     if (!detail.isConnected) return;
     showCover(game.image);
     const metadata = hero.querySelector('.game-metadata');
-    for (const piece of [developer, release].filter(Boolean)) {
+    for (const piece of [developer, release?.split('T')[0]].filter(Boolean)) {
       const label = document.createElement('span');
       label.textContent = piece;
       metadata.append(label);

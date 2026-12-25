@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from import_assets import ingest
-from learning_profiles import LearningProfiles, widget_layout
+from learning_profiles import LearningProfiles
 from reading_stats import ReadingStats
 from stats_settings import StatsSettings
 
@@ -79,17 +79,7 @@ class LearningProfileTests(unittest.TestCase):
         self.assertEqual(self.profiles.public(),old)
         self.assertEqual(list(self.root.iterdir()),[self.profiles.path])
 
-    def test_layout_storage_distinguishes_default_empty_and_custom(self):
-        self.assertIsNone(widget_layout(None))
-        self.assertEqual(widget_layout([]),[])
-        cards = [{'id':'readingTime','width':1},{'id':'google_drive','width':2},{'id':'anki','width':4}]
-        self.assertEqual(widget_layout(cards),cards)
-        for invalid in (True,{},['reading'],cards*2,[{'id':'manual','width':True}],
-                        [{'id':'bad"markup','width':4}],[{'id':'unknown','width':3}]):
-            with self.subTest(layout=invalid), self.assertRaises(ValueError):
-                widget_layout(invalid)
-
-    def test_service_widgets_partition_effort_and_apply_metric_preferences(self):
+    def test_progress_ignores_retired_layout_and_applies_metric_preferences(self):
         store = ReadingStats(self.root/'reading-stats.sqlite3')
         self.addCleanup(store.db.close)
         store.record_game_ocr('game','学習中文',0,characters=4)
@@ -99,17 +89,12 @@ class LearningProfileTests(unittest.TestCase):
         row = ['gsm:2:1','2026-01-03','Imported',12,100,'import',0,0]
         ingest(store,'first','One','','gsm_history',[row])
         ingest(store,'second','Two','','gsm_history',[row])
-        self.assertFalse(store.summary()['service_totals'])
-        layout = [{'id':'ocr','width':2},{'id':'manual','width':2}]
-        summary = store.summary(widgets=layout)
-        services = summary['service_totals']
-        self.assertEqual(services['gsm_history']['characters'],12)
-        self.assertEqual(services['gsm']['characters'],2)
-        self.assertEqual(services['manual']['seconds'],300)
-        self.assertEqual(services['ocr']['seconds'],30)
-        self.assertEqual(sum(row['characters'] for row in services.values()),summary['total'])
+        store.set_preference('stats_widgets', [])
+        summary = store.summary()
+        self.assertEqual(summary['total'],28)
+        self.assertEqual(summary['reading_seconds'],430)
+        self.assertEqual(sum(row['characters'] for row in summary['sources']),summary['total'])
         store.set_preference('source_metrics',{'gsm':{'include_characters':False}})
-        services = store.summary(widgets=layout)['service_totals']
-        self.assertNotIn('gsm',services)
-        self.assertEqual(services['gsm_history']['characters'],0)
-        self.assertEqual(services['gsm_history']['seconds'],100)
+        summary = store.summary()
+        self.assertEqual(summary['total'],14)
+        self.assertEqual(summary['reading_seconds'],430)

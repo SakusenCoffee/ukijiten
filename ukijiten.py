@@ -18,7 +18,7 @@ from anki_insights import load_insights, kanji_options, clean_kanji_preferences
 from stats_refresh import fetch_webdav, refresh_configured
 from anime_watch import SERVICES as ANIME_SERVICES, import_watch_time
 from stats_settings import StatsSettings, source_metrics
-from learning_profiles import LearningProfiles, widget_layout
+from learning_profiles import LearningProfiles
 from anki_stats import available_decks, config_version
 import copy
 from import_assets import list_assets, import_path, remove as remove_import_asset
@@ -569,15 +569,15 @@ class Bridge(QObject):
                     return
                 request['path'] = path
             elif request['action'] == 'preview_cover_file':
-                self.capture_cover_picker = True
+                self.owner.capture_cover_picker = True
                 try:
-                    path, _ = QFileDialog.getOpenFileName(self, 'Choose a game cover', '',
+                    path, _ = QFileDialog.getOpenFileName(self.owner, 'Choose a game cover', '',
                         'Images (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.avif *.tif *.tiff);;All files (*)',
                         options=QFileDialog.Option.DontUseNativeDialog)
                 finally:
-                    self.capture_cover_picker = False
+                    self.owner.capture_cover_picker = False
                 if not path:
-                    self.capture_games.respond(request.get('token'))
+                    self.owner.capture_games.respond(request.get('token'))
                     return
                 request['path'] = path
             self.owner.capture_games.command(request)
@@ -641,18 +641,6 @@ class Bridge(QObject):
             self.owner.change_learning_profile(json.loads(payload))
             return json.dumps({'ok': True})
         except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
-            return json.dumps({'error': str(error)})
-
-    @Slot(str, result=str)
-    def stats_save_widgets(self, payload):
-        try:
-            request = json.loads(payload)
-            self.owner.require_profile(request['active'])
-            layout = widget_layout(request['widgets'])
-            self.owner.stats_store.set_preference('stats_widgets', layout)
-            self.owner.refresh_reading_stats()
-            return json.dumps({'ok': True})
-        except (ValueError, KeyError, TypeError, sqlite3.Error) as error:
             return json.dumps({'error': str(error)})
 
     @Slot(str, result=str)
@@ -2159,7 +2147,7 @@ class FloatingDictionary(QWidget):
         page_settings['split_orientation'] = self.settings['split_orientation']
         page_settings['animation'] = self.settings['animation']
         markup = markup.replace('INITIAL_SETTINGS', json.dumps(page_settings).replace('<', '\\u003c'))
-        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_services.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'stats_widgets.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
+        scripts = (ROOT / 'translation.js').read_text() + '\n' + (ROOT / 'stats_services.js').read_text() + '\n' + (ROOT / 'stats_source_settings.js').read_text() + '\n' + (ROOT / 'reading_stats.js').read_text() + '\n' + (ROOT / 'profile_page.js').read_text() + '\n' + (ROOT / 'reading_history.js').read_text() + '\n' + (ROOT / 'kanji_grid.js').read_text() + '\n' + (ROOT / 'anki_insights.js').read_text() + '\n' + (ROOT / 'dictionary_downloads.js').read_text() + '\n' + (ROOT / 'popup_settings.js').read_text() + '\nsetPopupPreferences(' + json.dumps(self.popup_config.values) + ');\n' + (ROOT / 'popup_scanner.js').read_text() + '\n' + (ROOT / 'character_links.js').read_text() + '\nbindCharacterLinks(document.getElementById("lookup-area"));'
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
@@ -2290,12 +2278,9 @@ class FloatingDictionary(QWidget):
             raise ValueError('The active profile changed. Reopen Profile and try again.')
 
     def reading_stats_payload(self):
-        widgets = self.stats_store.preference('stats_widgets', None)
-        data = self.stats_store.summary(widgets=widgets)
+        data = self.stats_store.summary()
         data['profiles'] = self.learning_profiles.public()
-        data['widgets'] = widgets
-        if widgets is None or any(item['id'] == 'games' for item in widgets):
-            data['profile_games'] = {key: game['title'] for key, game in self.capture_games.profiles.items()}
+        data['profile_games'] = {key: game['title'] for key, game in self.capture_games.profiles.items()}
         data['source_settings'] = self.source_settings.public()
         data['kanji_grid_options'] = self.kanji_grid_preferences()
         data['cloud_connections'] = connection_summary(self.stats_dir)

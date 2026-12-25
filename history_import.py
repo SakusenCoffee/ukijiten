@@ -12,7 +12,7 @@ from study_day import study_date
 
 
 def gsm_game_library(path, include_images=True):
-    """Read played titles and GSM's own daily totals without importing ledger entries."""
+    """Read the whole GSM library, including games without reading activity."""
     with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True)) as source:
         source.execute('BEGIN')
         days = defaultdict(dict)
@@ -38,11 +38,12 @@ def gsm_game_library(path, include_images=True):
         metadata = {}
         columns = {row[1] for row in source.execute('PRAGMA table_info(games)')}
         details = ', '.join(field if field in columns else "''" for field in ('description', 'release_date', 'vndb_id'))
-        image_column = 'image' if include_images else "''"
+        image_column = 'image' if include_images and 'image' in columns else "''"
         for identifier, original, romaji, english, scene, image, about, release, vndb in source.execute(f'''
                 SELECT id, title_original, title_romaji, title_english, obs_scene_name, {image_column}, {details} FROM games'''):
             title = original or english or romaji or scene
-            if title:
+            if title and identifier:
+                days.setdefault(identifier, {})
                 metadata[identifier] = {'title': title, 'aliases': [original, english, romaji, scene], 'image': image or '',
                                         'description': about or '', 'release': release or '', 'vndb_id': vndb or ''}
         games = []

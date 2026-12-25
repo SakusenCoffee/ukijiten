@@ -41,7 +41,9 @@ Use `tesseract --list-langs` to check for `jpn` and `jpn_vert`. Pasted images go
 
 ## Game capture
 
-1. Open **Screen OCR → Game**. Choose the game profile or leave detection on automatic.
+Use **Change game** to search the library by title or alias, sort by recent activity, title, characters or reading time, or add a game. The details button opens game information without switching. Selecting a game finishes recording the previous game’s activity first. A manual pause stays in effect.
+
+1. Open **Screen OCR → Game**. In **Game profile**, select **Change game**. Choose a cover to return to the capture controls, **Auto detect** to follow a window or OBS source, or **Unassigned** to record without a game.
 2. For desktop capture, select the monitor containing the game and grant screen sharing when prompted. For OBS, enable the OBS WebSocket server, enter its port and password, and choose the input that contains the game. The default port is `4455`.
 3. Use **Draw area…** to include the dialogue box. Exclude menus and animated UI where practical.
 4. Start capture. Check **Scanned text** for the recognized lines. Adjust **Scan scale** and **Ignore small text** if small kana disappear.

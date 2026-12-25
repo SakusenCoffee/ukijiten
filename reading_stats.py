@@ -313,26 +313,7 @@ class ReadingStats:
         try:return validate_cutoff(self.preference('day_cutoff_hour',0))
         except ValueError:return 0
 
-    def widget_totals(self, readings):
-        """Group the effective ledger, so two imports of one book still count once."""
-        assets = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='asset_rows'").fetchone()
-        imported_gsm = """EXISTS (SELECT 1 FROM asset_rows a JOIN import_assets i ON i.id=a.asset
-                                  WHERE a.key=r.key AND i.kind='gsm_history')""" if assets else '0'
-        groups = f"""CASE
-            WHEN key LIKE 'game-ocr:%' OR key LIKE 'manga-ocr:%' THEN 'ocr'
-            WHEN key LIKE 'mokuro-browser:%' THEN 'mokuro_browser'
-            WHEN key LIKE 'manga:%' THEN 'mokuro'
-            WHEN key LIKE 'gsm%' THEN CASE WHEN {imported_gsm} THEN 'gsm_history' ELSE 'gsm' END
-            WHEN key LIKE 'plain:%' THEN 'gsm'
-            WHEN source LIKE 'Ttsu · %' THEN 'ttsu'
-            WHEN kind='manual' THEN 'manual'
-            ELSE 'files' END"""
-        rows = self.db.execute(f"""SELECT {groups},SUM(characters),SUM(seconds),COUNT(DISTINCT day),MAX(day)
-            FROM {readings} AS r WHERE characters>0 OR seconds>0 GROUP BY 1""")
-        return {key: dict(characters=chars, seconds=seconds, days=days, last=last)
-                for key, chars, seconds, days, last in rows}
-
-    def summary(self, *, widgets=None):
+    def summary(self):
         cutoff=self.day_cutoff_hour()
         today=study_date(cutoff=cutoff)
         # Keep the original dates and timestamps intact. Only the reporting view
@@ -414,9 +395,7 @@ class ReadingStats:
                 'SELECT service,profile,label,seconds,updated FROM anime_watch_time ORDER BY service')
         }
         anime_seconds = sum(item['seconds'] for item in anime_sources.values() if item['included'])
-        services = {'gsm','gsm_history','mokuro','mokuro_browser','files','ttsu','ocr','manual'}
-        totals = self.widget_totals(readings) if any(w['id'] in services for w in widgets or ()) else {}
-        return {'service_totals': totals, 'scripts':script_totals(self.db,readings,total),'study_sources':study_sources,'today_day':today.isoformat(),'day_cutoff_hour':cutoff,'total': total, 'today': days.get(today.isoformat(), {}).get('characters', 0),
+        return {'scripts':script_totals(self.db,readings,total),'study_sources':study_sources,'today_day':today.isoformat(),'day_cutoff_hour':cutoff,'total': total, 'today': days.get(today.isoformat(), {}).get('characters', 0),
             'days': days, 'consistency_days': consistency_days, 'pace_days': pace_days, 'anki_days': anki_days, 'active_days': len(rows), 'streak': current, 'longest': longest,
             'seconds': reading_seconds + anki_seconds + anime_seconds, 'reading_seconds': reading_seconds, 'anki_seconds': anki_seconds, 'anki_decks': anki_decks, 'sources': sources,
             'anime_seconds': anime_seconds, 'anime_sources': anime_sources,

@@ -430,11 +430,19 @@ class ScreenOcr(QObject):
         self.transcript.clear()
         self.transcript_changed.emit(self.transcript_payload())
 
-    def set_game_source(self, source):
+    def set_game_source(self, source, *, manual=False):
         if source != self.game_source:
-            if not self.pause_stats_for_profile_change():
+            # A confirmed choice is enough to continue recording. Finish pending
+            # text and time on the old profile, then ignore frames still in flight.
+            if manual and self.reading_sample.isActive():
+                self.reading_sample.stop()
+                self.commit_reading_sample()
+            if manual or not self.pause_stats_for_profile_change():
                 self.count_reading_time(monotonic())
                 self.save_reading_time()
+            if manual and self.state in ('ready', 'running'):
+                self.scan_epoch += 1
+                self.send_settings()
             self.game_source = source
             self.reset_reading()
             self.notify()

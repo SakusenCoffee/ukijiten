@@ -80,7 +80,7 @@ MeikiOCR downloads model files on first use. Recognition runs locally. Native sc
 
 ### Games and OBS
 
-Open **Screen OCR → Game**. Choose the desktop capture source or **OBS**, then **Draw area…** around the dialogue and **Start capture**. For OBS, enter the local WebSocket port and password and select the source containing the game.
+Open **Screen OCR → Game**. Select **Change game** in **Game profile** and click a cover to send new reading activity to that game. Choose the desktop capture source or **OBS**, then **Draw area…** around the dialogue and **Start capture**. For OBS, enter the local WebSocket port and password and select the source containing the game.
 
 - Hold **Shift** over recognized text for a dictionary lookup with the built-in overlay. An existing compatible Yomitan overlay can also be used.
 - If **Scanned text** updates but the overlay is misplaced, use **Match game window…** to associate the source with the visible window. Cropped, scaled and composite OBS scenes may require adjustment.
@@ -161,16 +161,14 @@ Cards use Anki's rendered HTML, styles, template interactions and collection med
 
 ## Profile
 
-Select the profile name to switch learners, create a **New profile** or rename the current one. The **Main** profile keeps your existing progress. Each profile has its own reading history, game library, study sources and widget layout. Profiles are local and require no sign-in. Dictionary presets, card creation settings, themes and images stay the same when you switch.
+Select the profile name to switch learners, create a **New profile** or rename the current one. The **Main** profile keeps your existing progress. Each profile has its own reading history, game library and study sources. Profiles are local and require no sign-in. Dictionary presets, card creation settings, themes and images stay the same when you switch.
 
-Choose **Add widget** to show daily totals, reading speed, streaks, activity heatmaps, reviews or individual services. You can add a service before connecting it. Open its widget to connect or import data. The **Games** widget lists your games and opens each game's reading statistics.
-
-Choose **Edit** to move, resize or remove widgets. **Restore layout** returns to the default arrangement. Removing a widget keeps its history. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
+The summary below your name shows characters read, today’s count, total time and your streak. Open a section for more detail. **Games** appears once you have recorded game activity. Select a game to view its reading history. Use **Refresh** to update enabled sources or **Add entry** to log a reading session manually.
 
 Open **Profile settings → Add source** to import a file or connect a service. **Day starts at** sets the local hour when a new study day begins. Settings save automatically. Uploaded history keeps its original dates.
 
 - Reading sources include OCR, a Texthooker WebSocket, GSM databases, Mokuro, Mokuro Browser, Ttsu Reader and local files. For Mokuro WebDAV, **Test connection** checks access without saving the login or importing records.
-- For review statistics, add **Anki**, choose **Ukijiten (this profile)**, then **Load decks** and select the decks to count. AnkiConnect and other local collection files are optional sources. JPDB and Renshuu provide study activity. Reading speed excludes review time.
+- For review statistics, add **Anki**, choose **UkiAnki (this profile)**, then **Load decks** and select the decks to count. AnkiConnect and other local collection files are optional sources. JPDB and Renshuu provide study activity. Reading speed excludes review time.
 - Select **MyAnimeList** or **AniList** and enter a public username or profile URL to add anime watch time to **Total time**. Each refresh replaces that profile's previous total. Watch time stays separate from reading, reviews and streaks. If both accounts track the same shows, turn off **Include watch time in total** on one card.
 
 For an offline snapshot, **Choose file** accepts MyAnimeList statistics JSON with `anime_statistics.num_days_watched` or AniList JSON with `statistics.anime.minutesWatched`. List exports with episode counts alone lack runtimes. A MyAnimeList XML or XML.GZ export can fill in the username for a profile lookup. Click **Import** to request the watch time.

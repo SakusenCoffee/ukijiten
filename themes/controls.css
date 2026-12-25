@@ -106,11 +106,11 @@ html #inline-settings option { background:var(--ui-panel) !important;color:var(-
 
 /* Paint the background and foreground together, including controls that
    normally force transparent backgrounds on top of the user's artwork. */
-html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled) {
+html #inline-settings :is(.corner-icons,.image-picker-control) button:not(:disabled) {
   color:var(--ui-fg) !important;
   background:var(--ui-control) !important;
 }
-html #inline-settings :is(.capture-tabs,.corner-icons,.image-picker-control) button:not(:disabled):is(
+html #inline-settings :is(.corner-icons,.image-picker-control) button:not(:disabled):is(
   [aria-pressed=true],[aria-selected=true],.active,:hover,:focus-visible) {
   color:var(--ui-on) !important;
   background:var(--ui-selected) !important;

@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory() as directory:
     async_lookup.lookup=lambda query,cancelled,**kwargs:original_lookup(query,cancelled,path,**kwargs)
     original_hover=hover_lookup.hover_lookup
     hover_lookup.hover_lookup=lambda payload,cancelled,**kwargs:original_hover(payload,cancelled,path,**kwargs)
-    # Keep the Games widget away from the user's real collection.
+    # Keep game tests isolated from any local GSM collection.
     game_fixture=patch('capture_games.gsm_directory',return_value=root/'gsm')
     game_fixture.start()
     sources=floating.StatsSettings(root)
@@ -372,16 +372,16 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.stats_store.summary()['total']==3)
         js("document.getElementById('reading-stats-button').click()")
         wait_until(lambda:js("!!document.getElementById('reading-stats')"))
-        assert js("document.querySelector('.stats-card strong').textContent")=='3'
+        assert js("document.querySelector('.profile-metric strong').textContent")=='3'
         assert js("getComputedStyle(document.getElementById('inline-settings')).position")=='absolute'
         assert js("document.querySelectorAll('.stats-heatmap i').length")>=365
         feed_clients[0].sendTextMessage(json.dumps({'event':'text_v2_update','data':{'id':'stats-1','session_id':'test','text':'日本語を読む123','revision':1,'scene':'Test book'}}))
-        wait_until(lambda:js("document.querySelector('.stats-card strong').textContent==='6'"))
+        wait_until(lambda:js("document.querySelector('.profile-metric strong').textContent==='6'"))
         # Full history expands saved text, multi-selects lines and deletes only
         # after confirmation through the actual bridge, without feed replay.
         window.stats_store.record('history-ui:1','先生です','History fixture','2026-11-18T12:00:00-06:00')
         window.stats_store.record('history-ui:2','明日です','History fixture','2026-11-18T12:00:20-06:00')
-        window.refresh_reading_stats();wait_until(lambda:js("document.querySelector('.stats-card strong').textContent==='14'"))
+        window.refresh_reading_stats();wait_until(lambda:js("document.querySelector('.profile-metric strong').textContent==='14'"))
         js("document.getElementById('stats-history').click()")
         wait_until(lambda:js("!!document.getElementById('history-source')"))
         wait_until(lambda:js("[...document.querySelectorAll('#history-source option')].some(option=>option.value==='History fixture')"))
@@ -403,13 +403,13 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("document.querySelector('#history-results .stats-empty')?.textContent==='No reading records.'"))
         assert not window.stats_store.record('history-ui:1','先生です','History fixture',revision=50)
         js("window.confirm=window.originalConfirm;document.getElementById('history-back').click()")
-        wait_until(lambda:js("document.querySelector('.stats-card strong')?.textContent==='6'"))
+        wait_until(lambda:js("document.querySelector('.profile-metric strong')?.textContent==='6'"))
         js("document.getElementById('stats-history').click();returnToLookup()")
         assert js("readingStats===null && readingHistoryState===null && ankiInsightsData===null")
         window.refresh_reading_stats()
         assert js("readingStats===null")
         js("document.getElementById('reading-stats-button').click()")
-        wait_until(lambda:js("document.querySelector('.stats-card strong')?.textContent==='6'"))
+        wait_until(lambda:js("document.querySelector('.profile-metric strong')?.textContent==='6'"))
         # Refresh includes a responsive label and uses the actual bridge and worker.
         assert js("!!document.querySelector('#stats-refresh svg')")
         assert js("document.getElementById('stats-refresh').textContent.trim()") == 'Refresh'
@@ -516,7 +516,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert not js("!!document.getElementById('stats-import')")
         assert not js("!!document.getElementById('stats-capture')")
         assert js("document.querySelector('.stats-card-streak span').textContent")=='Streak'
-        assert js("(()=>{const c=document.querySelector('.stats-card').getBoundingClientRect(),t=document.querySelector('.stats-card-total').getBoundingClientRect();return Math.abs(c.x-t.x)<2 && t.y>c.y;})()")
+        assert js("(()=>{const c=document.querySelector('.profile-metric').getBoundingClientRect(),t=document.querySelector('.stats-card-total').getBoundingClientRect();return Math.abs(c.x-t.x)<2 && t.y>c.y;})()")
         js("document.getElementById('stats-settings').click();document.querySelector('[data-source=gsm] input[role=switch]').click();document.querySelector('.stats-options-heading .dictionary-back-icon').click()")
         wait_until(lambda:not window.stats_store.preference('capture',True))
         assert window.stats_feed.status=='Paused'
@@ -532,7 +532,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("readingStats.total===106"))
         wait_until(lambda:str(history) in window.source_settings.values['files']['paths'])
         js("document.querySelector('.stats-top button').click()")
-        wait_until(lambda:js("document.querySelector('.stats-card strong').textContent==='106'"))
+        wait_until(lambda:js("document.querySelector('.profile-metric strong').textContent==='106'"))
         assert window.stats_store.summary()['seconds']==300
         assert 'Imported 1 record' in js("document.querySelector('.stats-import-notice').textContent")
         floating.QFileDialog.getOpenFileNames=original_picker
@@ -1183,11 +1183,14 @@ with tempfile.TemporaryDirectory() as directory:
         for tab in ('window', 'manga', 'mining', 'scanned', 'gamepad', 'games'):
             js("document.getElementById('screen-ocr-button').click()")
             wait_until(lambda:js("!!document.querySelector('#inline-settings .capture-page')"))
-            tab_id = 'capture-tab-games' if tab == 'games' else f'capture-configuration-tab-{tab}'
-            if tab != 'games':
-                js("document.getElementById('capture-tab-ocr').click()")
-            js(f"document.getElementById('{tab_id}').click()")
-            assert js(f"document.getElementById('{tab_id}').getAttribute('aria-selected')") == 'true'
+            assert not js("!!document.querySelector('.capture-tabs,#capture-tab-games,#capture-tab-ocr')")
+            if tab == 'games':
+                from capture_checks import check_game_library
+                check_game_library(window, js, wait_until)
+            else:
+                tab_id = f'capture-configuration-tab-{tab}'
+                js(f"document.getElementById('{tab_id}').click()")
+                assert js(f"document.getElementById('{tab_id}').getAttribute('aria-selected')") == 'true'
             if tab == 'mining':
                 assert js("document.getElementById('capture-configuration-tab-mining').textContent") == 'Mined'
                 assert js("!document.getElementById('capture-configuration-mining').querySelector('textarea')")
@@ -1199,8 +1202,8 @@ with tempfile.TemporaryDirectory() as directory:
             wait_until(lambda:js("!!document.getElementById('appearance-settings-tabs')"))
             assert not js("!!document.querySelector('#inline-settings .capture-page')")
         js("document.getElementById('screen-ocr-button').click()")
-        wait_until(lambda:js("!!document.getElementById('capture-tab-ocr')"))
-        js("document.getElementById('capture-tab-ocr').click();document.getElementById('capture-configuration-tab-window').click()")
+        wait_until(lambda:js("!!document.getElementById('capture-configuration-tab-window')"))
+        js("document.getElementById('capture-configuration-tab-window').click()")
         assert js("""[...document.querySelectorAll('.capture-configuration-tabs button')]
             .slice(0,2).map(tab=>tab.textContent).join(',')==='Game,Screen'""")
         # Stats can be disabled before capture. Text and overlay lookups still work.

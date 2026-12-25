@@ -6,7 +6,7 @@ let statsNoticeTimer = null;
 let statsEntryDraft = null;
 let lastStatsPacket = null;
 function releaseReadingStats() {
-  releaseStatsWidgets();
+  releaseProfile();
   releaseReadingHistory();
   releaseAnkiInsights();
   readingStats = lastStatsPacket = statsEntryDraft = statsSettingsDraft = statsDeckRequest = null;
