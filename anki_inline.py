@@ -45,7 +45,7 @@ class _InlineSurface(QFrame):
             return
         night = appearance.get('night', True)
         panel = color(appearance, 'panel', '#1d1e24' if night else '#fffaf2')
-        fg = color(appearance, 'definition', '#f6f6fa' if night else '#251e19')
+        fg = color(appearance, 'text', '#f6f6fa' if night else '#251e19')
         accent = color(appearance, 'accent', '#a9b5f4' if night else '#624738')
         on = color(appearance, 'on', '#201822' if night else '#fffaf2')
         line = '#65' + fg[1:]

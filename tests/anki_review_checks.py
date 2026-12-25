@@ -20,6 +20,7 @@ def check_anki_review(window, js, wait_until):
                   ratings=[[r, '5d'] for r in ('again', 'hard', 'good', 'easy')])
     markup['front'] = (
         '<style>body.card,html,#qa,.lapis-card {background:#2c2c2c!important;color:#fff!important}'
+        '.front-vocab {color:#efba73} .front-sentence {color:#de9ac2}'
         '.card2 #qa ruby { color: rgb(10, 145, 84); }</style>'
         '<div class="lapis-card"><div id="click" class="tappable">'
         '<div class="front-vocab"><ruby>水<rt>みず</rt></ruby></div>'
@@ -161,7 +162,22 @@ def check_anki_review(window, js, wait_until):
         assert review.view.page().backgroundColor().alpha() == 0
         assert card_js('Array.from(document.querySelectorAll("html,body,#qa,.lapis-card"),n=>getComputedStyle(n).backgroundColor)') == [
             'rgba(0, 0, 0, 0)'] * 4
-        assert card_js('getComputedStyle(document.querySelector(".front-vocab")).color') == review.appearance['headword']
+        fields = """['.front-vocab','.front-sentence','ruby'].map(s=>getComputedStyle(document.querySelector(s)).color)"""
+        template_colors = ['rgb(239, 186, 115)', 'rgb(222, 154, 194)', 'rgb(10, 145, 84)']
+        assert card_js(fields) == template_colors
+        # A dictionary-only theme and personal entry overrides leave both
+        # the card and the app's deck controls alone.
+        previous = review.appearance.copy()
+        window.bridge.theme_command('select',json.dumps({'scope':'dictionary','name':'parchment'}))
+        wait_until(lambda: js("paneTheme('dictionary').theme==='parchment'"))
+        js("""applyEntryFonts({...motion, entry_override_theme:true, entry_override_headword:true,
+                              entry_color_headword:'#ffaa00', entry_override_definition:true,
+                              entry_color_definition:'#aabbcc'})""")
+        assert json.loads(js("JSON.stringify(ankiCardAppearance(document.querySelector('#uki-anki')))")) == previous
+        assert card_js(fields) == template_colors
+        js("applyEntryFonts(motion)")
+        window.bridge.theme_command('select',json.dumps({'scope':'dictionary','name':'follow'}))
+        wait_until(lambda: js("paneTheme('dictionary').theme===paneTheme().theme"))
         assert card_js("""(()=>{
             const box = document.querySelector('.lapis-card');
             box.style.setProperty('--font-serif','monospace');
@@ -211,8 +227,8 @@ def check_anki_review(window, js, wait_until):
             wait_until(lambda: ready() and enabled('anki-flip'))
             before = review.appearance.copy()
             window.bridge.theme_command('select',json.dumps({'name':'library'}))
-            wait_until(lambda: review.appearance['headword'] != before['headword'])
-            wait_until(lambda: card_js('getComputedStyle(document.body).color') == review.appearance['definition'])
+            wait_until(lambda: review.appearance['heading'] != before['heading'])
+            wait_until(lambda: card_js('getComputedStyle(document.body).color') == review.appearance['text'])
             assert card_js('document.querySelector("#typeans").value') == 'water r123'
             QTest.keyClick(review.view.focusProxy() or review.view, Qt.Key.Key_Return)
             wait_until(lambda: ready() and review.back)
@@ -220,7 +236,7 @@ def check_anki_review(window, js, wait_until):
             assert card_js('document.querySelector("#typedResponse .typeBad").textContent') == ' r123'
             assert card_js('document.querySelector("#typedCorrection").textContent') == 'water'
             window.bridge.theme_command('select',json.dumps({'name':'main'}))
-            wait_until(lambda: review.appearance['headword'] == before['headword'])
+            wait_until(lambda: review.appearance['heading'] == before['heading'])
             assert not state['reviews']
         js("document.getElementById('anki-query').value='absent';document.querySelector('.anki-search').requestSubmit()")
         wait_until(lambda: review.mode == 'empty' and enabled('anki-home'))

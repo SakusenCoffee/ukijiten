@@ -45,7 +45,7 @@ LOCAL_FETCH = b"""
 STYLE = """
 html:root, html:root body {
   background:transparent !important;
-  color:var(--uki-definition) !important;
+  color:var(--uki-text) !important;
   font:15px/1.45 var(--uki-font, sans-serif) !important;
   scrollbar-width:thin;
 }
@@ -60,7 +60,7 @@ html:root .deck-options-page .row-columns > .container {
 }
 html:root .deck-options-page h1 {
   font:600 1.16em/1.5 var(--uki-font, sans-serif) !important;
-  color:var(--uki-headword) !important;
+  color:var(--uki-heading) !important;
 }
 html:root .sticky-container {
   background:var(--uki-panel) !important;
@@ -87,12 +87,12 @@ html:root .deck-options-page li.active, html:root .deck-options-page li.active b
 }
 html:root .deck-options-page :is(input[type=number],input[type=text],textarea),
 html:root :is(.select-container, button.chevron) {
-  background-color:color-mix(in srgb,var(--uki-panel) 89%,var(--uki-definition)) !important;
-  color:var(--uki-definition) !important;
+  background-color:color-mix(in srgb,var(--uki-panel) 89%,var(--uki-text)) !important;
+  color:var(--uki-text) !important;
 }
 html:root .deck-options-page :is(input,textarea)::placeholder {
   opacity:1 !important;
-  color:color-mix(in srgb,var(--uki-definition) 66%,transparent) !important;
+  color:color-mix(in srgb,var(--uki-text) 66%,transparent) !important;
 }
 html:root .deck-options-page :is(input,textarea,select):focus-visible {
   outline:1px solid var(--uki-accent) !important;
@@ -103,8 +103,8 @@ html:root .deck-options-page input[type=range] {accent-color:var(--uki-accent)}
 html:root[data-xp] {
   --uki-font:Tahoma,"Microsoft Sans Serif","Liberation Sans",sans-serif !important;
   --uki-panel:#ece9d8 !important;
-  --uki-definition:#000 !important;
-  --uki-headword:#003399 !important;
+  --uki-text:#000 !important;
+  --uki-heading:#003399 !important;
 }
 html:root[data-xp],html:root[data-xp] body {font-size:12px !important}
 html:root[data-xp] :is(.deck-options-page,.sticky-container) :is(.btn,.label-button,button.chevron) {

@@ -32,42 +32,30 @@ def register_card_scheme():
         QWebEngineUrlScheme.registerScheme(scheme)
 
 
-# The note supplies layout, interactions and media. Keep the dictionary
-# visible through the page, including templates with !important night styles.
-# Limit the overrides to the page and text roles. In particular, image
-# occlusions, answer comparisons and hints need their own paint and visibility.
+# Keep the app background visible through cards with opaque night styles.
+# Supply readable base text and leave the template's field colors intact.
 CARD_STYLE = """
-@layer dictionary {
+@layer ukianki {
   html:root, body.card, body.card #qa, #qa .lapis-card, #qa .lapis-card :is(.main-def,.dh-left) {
     background:transparent !important;
     box-shadow:none !important;
     backdrop-filter:none !important;
   }
-  body.card, body.card #qa {
-    color:var(--uki-definition) !important;
-    --fg-color:var(--uki-definition) !important;
-    --fg-subtle:var(--uki-muted) !important;
-    --bg-color:var(--uki-panel) !important;
-    --bold:var(--uki-headword) !important;
-  }
+  body.card, body.card #qa { color:var(--uki-text) !important }
   #qa :is(.front-vocab,.vocab,.headword,.expression) {
-    color:var(--uki-headword) !important;
     font-family:var(--font-serif,var(--uki-font)),var(--uki-font) !important;
   }
   #qa :is(.front-sentence,.sentence,.sentence-vertical,.sentence-mobile,.example-sentence,.hint) {
-    color:var(--uki-example) !important;
     font-family:var(--sentence-font,var(--uki-font)),var(--uki-font) !important;
   }
-  #qa :is(.reading,.vocab rt,.front-vocab rt) { color:var(--uki-reading) !important }
-  #qa .pitch { color:var(--uki-pitch) !important }
   #qa .lapis-card .main-def { font-family:var(--dictionary-font,var(--uki-font)),var(--uki-font) !important }
   #qa #settings-menu #settings-button { min-width:28px; min-height:28px; color:var(--uki-muted) !important }
-  #qa #settings-panel { background:var(--uki-panel) !important;color:var(--uki-definition) !important }
+  #qa #settings-panel { background:var(--uki-panel) !important;color:var(--uki-text) !important }
 }
 body {font:20px/1.6 var(--uki-font);margin:12px;overflow-wrap:anywhere;text-align:center}
 body.nightMode {color-scheme:dark}
 hr {border:0;border-top:1px solid color-mix(in srgb,currentColor 26%,transparent)}
-a {color:var(--uki-reading)}
+a {color:var(--uki-accent)}
 input#typeans {color:inherit;background:transparent;border:1px solid var(--uki-muted);border-radius:5px}
 input#typeans:focus-visible {outline:2px solid var(--uki-accent)}
 """
@@ -77,7 +65,7 @@ def theme_script(appearance):
     # Install the same computed colors at first paint and on live theme
     # changes. CSS values never become executable markup or selectors.
     values = {key: appearance[key] for key in (
-        'font', 'headword', 'reading', 'definition', 'example', 'pitch', 'panel', 'muted', 'accent', 'on'
+        'font', 'text', 'heading', 'panel', 'muted', 'accent', 'on'
     ) if isinstance(appearance.get(key), str)}
     encoded = json.dumps(values).replace('<', r'\u003c')
     night = 'true' if appearance.get('night') else 'false'

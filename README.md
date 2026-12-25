@@ -157,7 +157,7 @@ To sync automatically when this profile opens and closes, enable the option unde
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 
-Cards use Anki's rendered HTML, styles, template interactions and collection media. Ukijiten applies the dictionary background and entry colors. The card view is isolated from dictionary commands, the AnkiWeb login and external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
+Cards use Anki's rendered HTML, styles, template interactions and collection media. UkiAnki uses the app background and controls, with field colors from the card template. Changing dictionary entry colors leaves UkiAnki alone. The card view is isolated from dictionary commands, the AnkiWeb login and external web resources. Templates that depend on desktop-only add-ons or remote scripts can behave differently.
 
 ## Profile
 

@@ -31,31 +31,26 @@ function reconnectAnkiPane() {
   document.getElementById('uki-anki')?.attach();
 }
 
-// Resolve the dictionary's actual entry styles. This also picks up Book's
-// serif type, custom entry colors, and a dictionary theme separate from the app.
-function ankiCardAppearance() {
-  const doc = window.top.document;
-  const sample = doc.createElement('div');
-  sample.className = 'dictionary';
-  sample.style.display = 'none';
-  sample.innerHTML = '<div class="entry"><h3></h3><div class="reading"></div>'+
-    '<div class="definition"><span class="example-sentence"></span></div><div class="pitch-row"></div></div>'+
-    '<span class="anki-panel-color" style="color:var(--ui-panel,light-dark(#fff,#202124))"></span>'+
-    '<span class="anki-muted-color" style="color:var(--muted)"></span>'+
-    '<span class="anki-on-color" style="color:var(--ui-on,#201822)"></span>'+
-    '<span class="anki-accent-color" style="color:var(--ui-active,var(--accent))"></span>';
-  doc.getElementById('lookup-area').append(sample);
-  const style = selector => window.top.getComputedStyle(sample.querySelector(selector));
+// Match the surrounding app controls. The dictionary's independent theme
+// and entry overrides are scoped outside of UkiAnki.
+function ankiCardAppearance(pane) {
+  const sample = document.createElement('div');
+  sample.hidden = true;
+  sample.innerHTML =
+    '<span style="color:var(--ui-heading,currentColor)"></span>'+
+    '<span style="color:var(--ui-panel,light-dark(#fff,#202124))"></span>'+
+    '<span style="color:var(--muted)"></span>'+
+    '<span style="color:var(--ui-on,#201822)"></span>'+
+    '<span style="color:var(--anki-accent)"></span>';
+  pane.append(sample);
   try {
-    const entry = style('.entry'), night = entry.colorScheme !== 'light';
-    const darkControls = entry.getPropertyValue('--ui-scheme').trim() !== 'light';
+    const style = getComputedStyle(pane), night = style.colorScheme !== 'light';
+    const darkControls = style.getPropertyValue('--ui-scheme').trim() !== 'light';
+    const [heading, panel, muted, on, accent] = Array.from(sample.children, el => getComputedStyle(el).color);
     return {
-      night, font:entry.fontFamily, xp:doc.documentElement.dataset.paneTheme==='xp',
-      headword:style('h3').color, reading:style('.reading').color, pitch:style('.pitch-row').color,
-      definition:style('.definition').color, example:style('.example-sentence').color,
-      panel:night === darkControls ? style('.anki-panel-color').color : night ? '#202124' : '#fff',
-      muted:style('.anki-muted-color').color, accent:style('.anki-accent-color').color,
-      on:style('.anki-on-color').color
+      night, font:style.fontFamily, xp:document.documentElement.dataset.paneTheme==='xp',
+      text:style.color, heading, muted, on, accent,
+      panel:night === darkControls ? panel : night ? '#202124' : '#fff'
     };
   } finally {
     sample.remove();
@@ -620,15 +615,15 @@ function showAnkiPane() {
     if (nextAppearance) return;
     nextAppearance = requestAnimationFrame(() => {
       nextAppearance = 0;
-      const appearance = ankiCardAppearance();
+      const appearance = ankiCardAppearance(pane);
       const signature = JSON.stringify(appearance);
       if (signature !== lastAppearance) send('appearance',appearance);
       lastAppearance = signature;
     });
   });
-  appearanceChanges.observe(window.top.document.documentElement,{attributes:true,
+  appearanceChanges.observe(document.documentElement,{attributes:true,
     attributeFilter:['style','data-contrast-scheme','data-pane-theme']});
-  appearanceChanges.observe(window.top.document.head,{subtree:true,childList:true});
+  appearanceChanges.observe(document.head,{subtree:true,childList:true});
   const changes = new MutationObserver(queueLayout);
   changes.observe(window.top.document.body,{childList:true});
   changes.observe(outerPanel,{childList:true,attributes:true,attributeFilter:['class','style']});
@@ -661,7 +656,7 @@ function showAnkiPane() {
     lastLayout = '';
     version = -1;
     highlight(true);
-    const appearance = ankiCardAppearance();
+    const appearance = ankiCardAppearance(pane);
     lastAppearance = JSON.stringify(appearance);
     send('attach',{appearance});
   };

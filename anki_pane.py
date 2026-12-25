@@ -797,7 +797,7 @@ class AnkiPane(QObject):
 
     def card_appearance(self):
         # Explicit Anki light/dark controls the template's night-mode classes.
-        # Keep Ukijiten's own dictionary palette and transparent background.
+        # Keep the app's transparent background and controls.
         theme = self.preferences.get('theme')
         return dict(self.appearance, night=theme == 2) if theme else self.appearance
 

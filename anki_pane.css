@@ -6,7 +6,7 @@
 }
 #uki-anki {
   --anki-accent:var(--ui-active,var(--accent));
-  --anki-ink:var(--ui-entry-definition,var(--text));
+  --anki-ink:var(--text);
   --anki-quiet:color-mix(in srgb,var(--anki-ink) 78%,transparent);
   --anki-line:color-mix(in srgb,currentColor 19%,transparent);
   display:flex;
