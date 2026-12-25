@@ -87,6 +87,7 @@ class Reviewer:
         self.connected = False
         self.sync_on_open = False
         self.reviewed = 0
+        self.history = {}
 
     def _listen(self, process, inbox, deck_progress):
         try:
@@ -198,6 +199,7 @@ class Reviewer:
             self.stop()
             raise ValueError(CLOSED)
         self.connected = message['connected']
+        self.history = message.get('history', {})
         if message.get('error'):
             raise ValueError(message['error'])
         return message['result']
@@ -215,6 +217,7 @@ class Reviewer:
         with self.lock:
             process = self.process
             self.process = None
+            self.history = {}
             if self.inbox is not None:
                 self.inbox.put(None)
                 self.deck_progress.put(None)
@@ -238,6 +241,11 @@ class Reviewer:
         if result and 'timebox' in result:
             return Timebox(**result['timebox'])
         return Card.from_anki(result)
+
+    def change_review(self, action, step):
+        result = self.request('change_review', action, step)
+        self.reviewed += result['delta']
+        return Card.from_anki(result['card'])
 
     def media(self, filename):
         if (not filename or filename in ('.', '..') or len(filename) > 255

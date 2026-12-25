@@ -69,11 +69,15 @@ class AnkiPane(QObject):
             deck=self.deck, finished=self.finished, pendingSync=self.pending_sync,
             query=self.query, index=self.index, total=self.total, audio=bool(self.audio_files()),
             back=self.back, reviewed=self.reviewer.reviewed, ready=self.card_ready,
+            history=self.review_history(),
             cardDeck=self.card.deck if self.card else '', typing=self.typing_answer(),
             preferences=self.preferences, overview=self.overview, options=self.options,
             discardPrompt=self.discard_prompt,
             timebox=self.timebox,
-            prompt=isinstance(self.view, (InlinePrompt, PackagePicker)), surfaceVersion=self.surface_version,
+            prompt=isinstance(self.view, (InlinePrompt, PackagePicker)),
+            # Resume sends progress before the replacement view exists. Its
+            # first real frame needs a fresh layout even at identical bounds.
+            surfaceVersion=self.surface_version if self.view is not None else None,
             remaining=self.card.remaining if self.card and self.mode == 'study' else [],
             timing=self.card.timing if self.card and self.mode == 'study' else {},
             serial=self.card.serial if self.card else 0, autoAdvance=self.auto_advance,
@@ -179,6 +183,13 @@ class AnkiPane(QObject):
         if not self.away():
             if isinstance(self.view, CardView) and not self.card:
                 self.release_view()
+            return
+        # A transparent dictionary still has an open review. Reopening the
+        # collection here would lose Anki's undo log, reshuffle some queues
+        # and reset interactive templates. Leaving the pane still unloads it.
+        if (self.token and not self.obscured and not self.window.panel_visible
+                and self.window.isVisible() and not self.window.isMinimized()
+                and (self.mode == 'study' or self.review_history())):
             return
         if self.syncing and isinstance(self.view, InlinePrompt) and not self.token:
             self.view.answer(self.view.spec['cancel'])
@@ -386,6 +397,8 @@ class AnkiPane(QObject):
             return
         if action == 'home':
             self.refresh()
+        elif action in ('undo', 'redo') and data.get('revision') == self.revision:
+            self.change_review(action)
         elif action == 'continue' and self.mode == 'timebox':
             self.timebox = None
             self.run(lambda: Card.from_anki(self.reviewer.request('start', self.deck)), self.study_card)
@@ -691,6 +704,8 @@ class AnkiPane(QObject):
         self.pending_sync = True
         if self.token and self.mode == 'home' and not self.busy:
             self.refresh()
+        else:
+            self.emit_state()
 
     def update_home(self, result):
         self.counts = result['decks']
@@ -831,6 +846,16 @@ class AnkiPane(QObject):
             return False
         if event.type() == QEvent.Type.InputMethod:
             self.composing = bool(event.preeditString())
+        if (event.type() == QEvent.Type.KeyPress and self.mode == 'study'
+                and event.key() == Qt.Key.Key_Z and event.modifiers() in (
+                    Qt.KeyboardModifier.ControlModifier,
+                    Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)):
+            # Let Chromium undo typing in the answer box and in custom fields.
+            if self.composing or self.typing_answer() or target.inputMethodQuery(Qt.InputMethodQuery.ImEnabled):
+                return False
+            if not event.isAutoRepeat():
+                self.change_review('redo' if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 'undo')
+            return True
         if (event.type() == QEvent.Type.KeyPress and self.back and self.mode == 'study'
                 and not self.busy and not self.composing):
             shortcut = QKeySequence(event.keyCombination()).toString().removeprefix('Num+')
@@ -932,11 +957,31 @@ class AnkiPane(QObject):
         action = conf.get('answerAction')
         if action == 0:
             serial = self.card.serial
-            self.run(lambda: Card.from_anki(self.reviewer.request('bury', serial)), self.study_card)
+            self.run(lambda: Card.from_anki(self.reviewer.request('bury', serial)), self.review_changed)
         elif action in (1, 2, 3):
             self.rate({1: 0, 2: 2, 3: 1}[action], automatic=True)
         else:
             self.show_status('Answer time elapsed.')
+
+    def review_history(self):
+        history = self.reviewer.history
+        if self.mode in ('study', 'home', 'timebox') and history.get('deck') == self.deck:
+            return history
+        return {}
+
+    def change_review(self, action):
+        history = self.review_history()
+        if self.busy or self.suspended or self.away() or not history.get(action):
+            return
+        self.stop_advancing()
+        self.finished = False
+        self.timebox = None
+        self.typed_answer = ''
+        self.run(lambda: self.reviewer.change_review(action, history['step']), self.review_changed)
+
+    def review_changed(self, card):
+        self.pending_sync = True
+        self.study_card(card)
 
     def rate(self, index, automatic=False):
         if (self.mode != 'study' or not self.back or type(index) is not int or
@@ -944,12 +989,7 @@ class AnkiPane(QObject):
                 not 0 <= index < len(self.card.ratings)):
             return
         serial = self.card.serial
-
-        def answered(card):
-            self.pending_sync = True
-            self.study_card(card)
-
-        self.run(lambda: self.reviewer.rate(serial, index), answered)
+        self.run(lambda: self.reviewer.rate(serial, index), self.review_changed)
 
     def audio_files(self, automatic=False):
         if not self.card:

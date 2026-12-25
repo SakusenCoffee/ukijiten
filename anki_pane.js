@@ -62,9 +62,12 @@ function ankiCardAppearance() {
   }
 }
 
+const ankiCommandKey = /Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl';
 const ankiGlyphs = {
   back:'M20 12H4m7-7-7 7 7 7',
   next:'M4 12h16m-7-7 7 7-7 7',
+  undo:'M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-2',
+  redo:'M16 4l5 5-5 5m5-5H10a6 6 0 0 0 0 12h2',
   refresh:'M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
   sync:'M7 20V4L2 9m5-5 5 5m5-5v16l-5-5m5 5 5-5',
   login:'M10 4h9a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-9 M3 12h12m-5-5 5 5-5 5',
@@ -113,12 +116,14 @@ function showAnkiPane() {
       '<button id="anki-pref-help-button" aria-label="Settings help" title="Settings help" aria-expanded="false" hidden>?</button>',
       '<div class="anki-actions" hidden>',
         '<button id="anki-import" title="Import an Anki deck (.apkg)">'+ankiGlyph('import')+'<span>Import deck…</span></button>',
-        '<button id="anki-login" class="anki-primary">'+ankiGlyph('login')+'<span>Log in to AnkiWeb</span></button>',
+        '<button id="anki-login" class="anki-primary" title="Log in to AnkiWeb" aria-label="Log in to AnkiWeb">'+ankiGlyph('login')+'<span>Log in to AnkiWeb</span></button>',
       '</div>',
       '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks" hidden>'+ankiGlyph('refresh')+'</button>',
       '<button id="anki-settings" title="Anki settings" aria-label="Anki settings" aria-expanded="false" aria-controls="anki-preferences" hidden>'+ankiGlyph('settings')+'</button>',
       '<button id="anki-overview-browse" title="Browse" aria-label="Browse" hidden>'+ankiGlyph('browse')+'<span>Browse</span></button>',
       '<button id="anki-overview-options" title="Deck options" aria-label="Deck options" hidden>'+ankiGlyph('gear')+'</button>',
+      '<button id="anki-undo" aria-label="Undo review" aria-keyshortcuts="Control+Z Meta+Z" hidden>'+ankiGlyph('undo')+'<span>Undo</span></button>',
+      '<button id="anki-redo" aria-label="Redo review" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" hidden>'+ankiGlyph('redo')+'<span>Redo</span></button>',
       '<button id="anki-sync" hidden>'+ankiGlyph('sync')+'<span>Sync</span></button>',
       '<button id="anki-logout" title="Sign out of AnkiWeb" aria-label="Sign out of AnkiWeb" aria-expanded="false" aria-controls="anki-signout" hidden>'+ankiGlyph('logout')+'</button>',
     '</div>',
@@ -493,7 +498,9 @@ function showAnkiPane() {
       } else act('home');
     }
   });
-  for (const name of ['import','flip','next','previous','play']) {
+  $('#anki-undo').title = 'Undo review ('+ankiCommandKey+'+Z)';
+  $('#anki-redo').title = 'Redo review ('+ankiCommandKey+'+Shift+Z)';
+  for (const name of ['import','flip','next','previous','play','undo','redo']) {
     $('#anki-'+name).onclick = () => act(name);
   }
   $('.anki-search').onsubmit = event => {
@@ -502,12 +509,20 @@ function showAnkiPane() {
     act('search',{query:queryField.value});
   };
   document.addEventListener('keydown', event => {
-    if (!card.isConnected || card.hidden || !state.ready || state.busy || event.isComposing ||
-        event.target.closest?.('input,textarea,select,dialog,[popover],[contenteditable=true]') ||
+    if (!card.isConnected || state.busy || event.isComposing || event.defaultPrevented ||
+        event.target.isContentEditable || event.target.closest?.('input,textarea,select,dialog,[popover]') ||
         (lookupPaneFrame && !lookupPaneFrame.checkVisibility()) ||
         document.querySelector('dialog[open],:popover-open')) return;
     if (!pane.contains(event.target) && event.target !== document.body) return;
     const key = event.key.toLowerCase(), plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (key === 'z' && (event.ctrlKey || event.metaKey) && !event.altKey) {
+      const control = $(event.shiftKey ? '#anki-redo' : '#anki-undo');
+      if (control.hidden || control.disabled || !$('#anki-signout').hidden) return;
+      event.preventDefault();
+      if (!event.repeat) control.click();
+      return;
+    }
+    if (card.hidden || !state.ready) return;
     const study = state.mode === 'study', config = state.preferences;
     let action, index;
     if (plain && event.shiftKey && key === 'a' && !auto.hidden && !state.typing) action = 'autoAdvance';
@@ -583,8 +598,7 @@ function showAnkiPane() {
           holes.push([b.left,b.top,b.right,b.bottom]);
         }
       }
-      data = {rect:bounds,clip:limits,holes,paneVisible,
-        active:!frame || lookupPaneFrame.parentNode.classList.contains('lookup-active-pane')};
+      data = {rect:bounds,clip:limits,holes,paneVisible,active:activePane()};
     }
     const signature = JSON.stringify(data);
     if (lastLayout !== signature) {
@@ -594,6 +608,9 @@ function showAnkiPane() {
   }
   function queueLayout() {
     if (!pendingLayout) pendingLayout = requestAnimationFrame(layout);
+  }
+  function activePane() {
+    return !lookupPaneFrame || lookupPaneFrame.parentNode.classList.contains('lookup-active-pane');
   }
   const geometry = new ResizeObserver(queueLayout);
   for (const node of [area, pane, card, editor, prompt, lookupPaneFrame]) if (node) geometry.observe(node);
@@ -681,7 +698,7 @@ function showAnkiPane() {
     const newCard = newSurface || next.serial !== state.serial || before !== next.mode;
     if (newSurface) lastLayout = '';
     state = next;
-    const {mode,busy,ready,back,connected} = state;
+    const {mode,busy,ready,back,connected,history={}} = state;
     const study = mode === 'study', browsing = mode === 'browse';
     const hasCard = study || browsing;
     const home = mode === 'home', offline = mode === 'offline', editing = mode === 'options';
@@ -746,6 +763,10 @@ function showAnkiPane() {
       if (node.closest('#anki-preferences') && state.saving) continue;
       node.disabled = busy && !(state.saving && node.id === 'anki-home');
     }
+    $('#anki-undo').hidden = $('#anki-redo').hidden =
+      !!state.prompt || !(study || history.undo || history.redo);
+    $('#anki-undo').disabled = busy || !history.undo;
+    $('#anki-redo').disabled = busy || !history.redo;
     preferences.display(state);
     showTiming(newCard);
     if (mode === 'overview') showOverview();
@@ -818,7 +839,12 @@ function showAnkiPane() {
           rows.get(selected)?.focus({preventScroll:true});
         }
       }
-      if (hasCard && !state.typing && !lookupPaneFrame) pane.focus({preventScroll:true});
+      // Hiding the native card after the last rating can send keyboard
+      // focus to the outer navbar. Keep Undo in the active review pane.
+      if (activePane() && ((hasCard && !state.typing) ||
+          (before === 'study' && (state.finished || mode === 'timebox')))) {
+        pane.focus({preventScroll:true});
+      }
       if (before && !busy && !config.reduceMotion && ![mode,before].includes('options')) animatePaneContent(pane);
     }
     queueLayout();

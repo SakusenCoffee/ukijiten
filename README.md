@@ -147,10 +147,13 @@ Anki chooses the next card, calculates intervals and records each rating. The sc
 - In the overview, **Space** starts studying and **Escape** returns to the selected deck.
 - On a card, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. With **Spacebar (or enter) also answers card** enabled, pressing either key again rates the card Good. **R** replays audio.
 - By default, **1** is **Fail** (Again) and **2** is **Pass** (Good). Turn on **Four answer buttons** to use **1–4** for Again, Hard, Good and Easy.
+- Choose **Undo** or press **Ctrl+Z** to return to the previous question, even after finishing the deck. **Redo** or **Ctrl+Shift+Z** restores that review. On Mac, use **Command** in place of **Ctrl**. While typing, the shortcuts edit your text. Use the toolbar buttons to change a review instead.
 - After setting question or answer times in Deck options, use **Auto Advance** or **Shift+A** during review. Leaving the pane stops Auto Advance.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.
 
-After about eight seconds away from the Anki pane, Ukijiten releases the idle Anki process. Active transfers and saves can finish. To sync automatically when this profile opens and closes, enable the option under **Anki settings → Syncing**. When you return to a review, Ukijiten then checks for changes from other devices before restoring your answer. If you already reviewed that card elsewhere, Anki selects the next card. You can keep studying offline if the server is unavailable.
+If the dictionary fades while you're studying, the question or answer, typed text and review history stay in place. Leaving the Anki pane or hiding the app for about eight seconds releases the idle Anki process. Active transfers and saves can finish. Undo is available for consecutive reviews in the open session. Syncing, closing the session or editing the collection can clear that history.
+
+To sync automatically when this profile opens and closes, enable the option under **Anki settings → Syncing**. When you return to a review after the session closes, Ukijiten then checks for changes from other devices before restoring your answer. If you already reviewed that card elsewhere, Anki selects the next card. You can keep studying offline if the server is unavailable.
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 

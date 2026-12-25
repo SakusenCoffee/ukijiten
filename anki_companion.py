@@ -273,7 +273,8 @@ class Companion:
             self.shutdown()
 
     def reply(self, result=None, error=''):
-        self.send(result=result, error=error, connected=bool(self.window.pm.sync_auth()))
+        self.send(result=result, error=error, connected=bool(self.window.pm.sync_auth()),
+                  history=self.session.history())
 
     def dispatch(self, request):
         if self.closing:
@@ -326,6 +327,7 @@ class Companion:
                 'preference': session.set_preference, 'overview': session.overview,
                 'options': self.editor.open, 'filtered': self.editor.update_filtered,
                 'rate': session.rate, 'bury': session.bury, 'search': session.search, 'browse': session.browse,
+                'change_review': session.change_review,
                 'import': session.import_deck,
                 'choices': session.choices, 'fields': session.fields,
                 'check_note': session.check_note, 'add_note': session.add_note,
@@ -367,6 +369,7 @@ class Companion:
             self.reply(error='Wait for the current sync to finish.')
             return
         self.session.clear()
+        self.session.reset_history()
         self.notice = ''
         self.syncing = True
         self.started = self.media_started = False

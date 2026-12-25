@@ -422,8 +422,10 @@
   #uki-anki .anki-workspace,#uki-anki .anki-options-pane {transition:none!important}
 }
 @container anki-page (max-width:505px) {
-  #uki-anki .anki-head #anki-import span {display:none}
-  #inline-settings #uki-anki .anki-head #anki-import {padding:5px;width:33px}
+  #uki-anki .anki-head :is(#anki-import,#anki-undo,#anki-redo) span {display:none}
+  #inline-settings #uki-anki .anki-head :is(#anki-import,#anki-undo,#anki-redo) {padding:5px;width:33px}
+  #uki-anki .anki-head:has(#anki-undo:not([hidden])) #anki-login span {display:none}
+  #inline-settings #uki-anki .anki-head:has(#anki-undo:not([hidden])) #anki-login {padding:5px;width:33px}
 }
 @container anki-page (max-width:410px) {
   #uki-anki .anki-search {order:2;flex-basis:100%}
@@ -440,7 +442,7 @@
 }
 @container anki-page (max-width:295px) {
   #inline-settings #uki-anki #anki-sync {padding:5px}
-  #uki-anki #anki-sync span, #uki-anki #anki-login svg {display:none}
+  #uki-anki #anki-sync span, #uki-anki .anki-head:has(#anki-undo[hidden]) #anki-login svg {display:none}
   #uki-anki .anki-controls {flex-wrap:wrap}
   #uki-anki .anki-ratings {grid-template-columns:repeat(2,minmax(0,1fr))}
 }

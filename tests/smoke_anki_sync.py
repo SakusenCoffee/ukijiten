@@ -302,7 +302,16 @@ def check_sync(root):
         card = second.start('Practice')
         assert len(card.ratings) == 4 and '<style>' in card.front
         second.request('reveal', card.serial)
-        assert second.rate(card.serial, 3).id != card.id
+        following = second.rate(card.serial, 3)
+        assert following.id != card.id
+        recovered = second.change_review('undo', second.history['step'])
+        assert recovered.id == card.id and second.reviewed == 0
+        again = second.change_review('redo', second.history['step'])
+        assert again.id == following.id and second.reviewed == 1
+        second.request('reveal', again.serial)
+        second.rate(again.serial, 0)
+        assert second.change_review('undo', second.history['step']).id == again.id
+        assert second.reviewed == 1 and second.history['redo']
         assert second.request('home')['pending']
         try:
             second.request('sync')
@@ -311,6 +320,7 @@ def check_sync(root):
         else:
             raise AssertionError('A failed connection was reported as a successful sync')
         assert second.connected and second.request('home')['pending']
+        assert not second.history
     with device(b, 'review') as (second, before):
         assert second.connected and before['pending']
         assert second.request('sync') == 'Synced'

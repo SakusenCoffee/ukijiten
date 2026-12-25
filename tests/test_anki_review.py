@@ -56,6 +56,78 @@ class CollectionTests(unittest.TestCase):
         self.assertTrue(self.session.home()['pending'])
         self.assertEqual(self.session.home()['decks']['JP'], (0, 0, 0))
 
+    def test_undo_and_redo_use_anki_history_even_after_the_last_card(self):
+        self.col.set_config('fsrs', True)
+        first, second = self.add(), self.add('水')
+        card = self.session.start('JP')
+        self.assertFalse(self.session.history())
+        serials = []
+        for expected in (first, second):
+            self.assertEqual(card['id'], str(expected.id))
+            serials.append(card['serial'])
+            self.session.reveal(card['serial'])
+            card = self.session.rate(card['serial'], 3)
+        self.assertIsNone(card)
+        self.assertEqual(self.session.home()['decks']['JP'], (0, 0, 0))
+        log = self.col.db.all('select * from revlog order by id')
+        stability = self.col.get_card(second.id).memory_state.stability
+        for expected, left in ((second, 1), (first, 0)):
+            step = self.session.history()['step']
+            change = self.session.change_review('undo', step)
+            self.assertEqual(change['delta'], -1)
+            self.assertEqual(change['card']['id'], str(expected.id))
+            self.assertNotIn(change['card']['serial'], serials)
+            self.assertFalse(self.session.revealed)
+            self.assertEqual(self.col.db.all('select * from revlog order by id'), log[:left])
+            with self.assertRaises(ValueError):
+                self.session.change_review('undo', step)
+        status = self.session.history()
+        self.assertFalse(status['undo'])
+        self.assertTrue(status['redo'])
+        # The next native undo would change the selected deck or delete a note.
+        with self.assertRaises(ValueError):
+            self.session.change_review('undo', status['step'])
+        self.assertEqual(self.col.note_count(), 2)
+        redone = self.session.change_review('redo', status['step'])
+        self.assertEqual(redone['delta'], 1)
+        self.assertEqual(redone['card']['id'], str(second.id))
+        self.assertIsNone(self.session.change_review('redo', self.session.history()['step'])['card'])
+        self.assertFalse(self.session.history()['redo'])
+        self.assertEqual(self.col.db.all('select * from revlog order by id'), log)
+        self.assertEqual(self.col.get_card(second.id).memory_state.stability, stability)
+
+    def test_review_undo_invalidates_stale_grades_and_leaves_mining_alone(self):
+        self.add()
+        original = self.session.start('JP')
+        self.session.reveal(original['serial'])
+        again = self.session.rate(original['serial'], 0)
+        self.session.reveal(again['serial'])
+        retry = self.session.change_review('undo', self.session.history()['step'])['card']
+        self.session.reveal(retry['serial'])
+        with self.assertRaises(ValueError):
+            self.session.rate(again['serial'], 3)
+        self.session.rate(retry['serial'], 3)
+        self.assertFalse(self.session.history()['redo'])
+        step = self.session.history()['step']
+        self.add('塩', 'salt')
+        with self.assertRaises(ValueError):
+            self.session.change_review('undo', step)
+        self.assertFalse(self.session.history())
+        self.assertEqual(self.col.note_count(), 2)
+        self.assertEqual(self.col.db.list('select ease from revlog'), [4])
+
+    def test_undoing_auto_bury_does_not_count_as_a_review(self):
+        self.add()
+        shown = self.session.start('JP')
+        self.session.reveal(shown['serial'])
+        self.assertIsNone(self.session.bury(shown['serial']))
+        restored = self.session.change_review('undo', self.session.history()['step'])
+        self.assertEqual(restored['delta'], 0)
+        self.assertEqual(restored['card']['id'], shown['id'])
+        self.assertEqual(self.session.change_review('redo', self.session.history()['step']),
+                         {'card': None, 'delta': 0})
+        self.assertFalse(self.col.db.list('select ease from revlog'))
+
     def test_card_timer_and_bury_use_current_preset_without_grading(self):
         first = self.add()
         second = self.add('水')

@@ -83,6 +83,19 @@ def check_anki_review(window, js, wait_until):
         wait_until(lambda: bool(values))
         return json.loads(values[0])
 
+    def fade_and_restore():
+        # Keep the same page and bounds. A resize or a new token would mask
+        # a missed placement when the idle timer releases the browser.
+        token, geometry = review.token, review.view.geometry()
+        js("setPanelVisible(false,true)")
+        wait_until(lambda: not window.panel_visible and not review.view.isVisible())
+        review.release_hidden()
+        assert review.view is None and review.suspended
+        js("showPanel()")
+        wait_until(ready)
+        assert review.token == token and review.view.geometry() == geometry
+        assert review.back and card_js('document.querySelector("#qa").textContent') == 'water'
+
     with (TemporaryDirectory() as root, patch.object(window, 'anki_directory', return_value=Path(root)),
           patch.object(Reviewer, 'request', request)):
         media = Path(root) / 'anki' / 'Ukijiten' / 'collection.media'
@@ -161,6 +174,7 @@ def check_anki_review(window, js, wait_until):
                    review.view.width() < window.web.width()*.65 and
                    js("!!ankiCell()?.frame?.contentDocument.getElementById('uki-anki')"))
         assert review.back and card_js('document.querySelector("#qa").textContent') == 'water'
+        fade_and_restore()
         click('settings')
         wait_until(lambda: not review.view.isVisible())
         click('anki-button')
@@ -172,10 +186,7 @@ def check_anki_review(window, js, wait_until):
         click('anki-button')
         wait_until(lambda: ready() and enabled('anki-flip'))
         assert review.back and review.view.width() > window.web.width()*.70
-        js("setPanelVisible(false,true)")
-        wait_until(lambda: not review.view.isVisible())
-        js("showPanel()")
-        wait_until(ready)
+        fade_and_restore()
 
         with patch.dict(markup, front='水 [[type:Meaning]]', back='[[type:Meaning]]'):
             js("document.querySelector('.anki-search').requestSubmit()")
@@ -208,6 +219,14 @@ def check_anki_review(window, js, wait_until):
         wait_until(lambda: enabled('anki-study'))
         click('anki-study')
         wait_until(lambda: ready() and review.mode == 'study' and enabled('anki-flip'))
+        assert card_js('(document.getElementById("click").click(),document.body.innerText.trim())') == '水を飲む。'
+        view = review.view
+        js("setPanelVisible(false,true)")
+        wait_until(lambda: not window.panel_visible and not view.isVisible())
+        review.release_hidden()
+        js("showPanel()")
+        wait_until(ready)
+        assert review.view is view and card_js('document.body.innerText.trim()') == '水を飲む。'
         # Anki can still be revealing the answer when the user switches back
         # to the dictionary. Keep the result without showing a stray card.
         try:
@@ -484,7 +503,7 @@ def check_deck_options(window, js, wait_until):
             assert pane.card.id == identity and pane.reviewer.reviewed == 0
             assert pane.preferences['fourButtons'] and pane.preferences['rollover'] == 2
             # Both focus targets must honor the profile's new shortcut, even
-            # after the private process restarts. Do not grade a real card.
+            # after the private process restarts.
             with patch.object(pane, 'rate') as rate:
                 target = pane.view.focusProxy() or pane.view
                 QTest.keyClick(target, Qt.Key.Key_3)
@@ -496,8 +515,43 @@ def check_deck_options(window, js, wait_until):
                     new KeyboardEvent('keydown',{key:'G',shiftKey:true,bubbles:true}))""")
                 wait_until(lambda: rate.called)
                 rate.assert_called_once_with(2)
-            click('#dictionary-home')
-            wait_until(lambda: not pane.token)
+            # Rate the only card in this fixture, then use the same shortcuts
+            # as Anki from the finished deck and the isolated question.
+            assert js("document.getElementById('anki-undo').disabled")
+            click('button[data-rating=easy]')
+            wait_until(lambda: pane.finished and not pane.busy and
+                       js("!!document.querySelector('#anki-undo:enabled:not([hidden])')"))
+            assert pane.reviewer.reviewed == 1
+            ctrl = Qt.KeyboardModifier.ControlModifier
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Z, ctrl)
+            wait_until(lambda: pane.card_ready and pane.positioned and not pane.busy)
+            assert pane.card.id == identity and not pane.back and not pane.reviewer.reviewed
+            QTest.keyClick(pane.view.focusProxy() or pane.view, Qt.Key.Key_Z,
+                           ctrl | Qt.KeyboardModifier.ShiftModifier)
+            wait_until(lambda: pane.finished and not pane.busy and pane.reviewer.reviewed == 1)
+            click('#anki-undo')
+            wait_until(lambda: pane.card_ready and pane.positioned and not pane.busy)
+            click('#anki-redo')
+            wait_until(lambda: pane.finished and not pane.busy and pane.reviewer.reviewed == 1)
+            click('#anki-undo')
+            wait_until(lambda: pane.card_ready and pane.positioned and not pane.busy)
+            assert pane.card.id == identity and not pane.reviewer.reviewed
+            # With a split, closing the native view must return keyboard
+            # focus to Anki so Ctrl+Z still works from the finished list.
+            token = pane.token
+            click('#lookup-split')
+            wait_until(lambda: pane.token != token and pane.card_ready and pane.positioned and
+                       js("!!ankiCell()?.frame?.contentDocument.getElementById('uki-anki')"))
+            pane.view.setFocus()
+            QTest.keyClick(pane.view.focusProxy() or pane.view, Qt.Key.Key_Z,
+                           ctrl | Qt.KeyboardModifier.ShiftModifier)
+            wait_until(lambda: pane.finished and not pane.busy and
+                       js("ankiCell().frame.contentDocument.activeElement.id === 'uki-anki'"))
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Z, ctrl)
+            wait_until(lambda: pane.card_ready and pane.positioned and not pane.busy)
+            assert pane.card.id == identity and not pane.reviewer.reviewed
+            js("setLookupPaneView(ankiCell().id,'dictionary');closeExtraLookups()")
+            wait_until(lambda: not pane.token and not js('motion.lookup_split'))
         finally:
             process = pane.reviewer.process
             window.release_anki_pane()

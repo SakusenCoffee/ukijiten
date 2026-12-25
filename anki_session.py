@@ -22,6 +22,8 @@ class ReviewSession:
         self.pm = profile_manager
         self.serial = 0
         self.custom = None
+        self.study_deck = ''
+        self.reset_history()
         self.clear()
 
     def clear(self):
@@ -77,6 +79,7 @@ class ReviewSession:
 
     def select(self, deck):
         self.clear()
+        self.reset_history()
         selected = self.col.decks.by_name(deck)
         if not selected:
             raise ValueError('Refresh the deck list and try again.')
@@ -160,8 +163,56 @@ class ReviewSession:
 
     def start(self, deck):
         self.select(deck)
+        self.study_deck = deck
         self.col.startTimebox()
         return self.next_card()
+
+    def reset_history(self):
+        # Anki owns the undo log, including FSRS, siblings and review times.
+        # We only track which consecutive steps belong to this study session
+        # and whether they contributed to the on-screen review count.
+        self.history_step = None
+        self.undoable = []
+        self.redoable = []
+
+    def history(self):
+        if self.history_step is None:
+            return {}
+        status = self.col.undo_status()
+        if status.last_step != self.history_step:
+            # For example, a dictionary lookup may have added a note.
+            self.reset_history()
+            return {}
+        return dict(deck=self.study_deck, step=self.history_step,
+                    undo=bool(self.undoable and status.undo), redo=bool(self.redoable and status.redo))
+
+    def record_review(self, operation, *, rated):
+        before = self.col.undo_status().last_step
+        if before != self.history_step:
+            self.reset_history()
+        operation()
+        status = self.col.undo_status()
+        if status.undo and status.last_step != before:
+            self.history_step = status.last_step
+            self.undoable.append(rated)
+            self.redoable.clear()
+
+    def change_review(self, action, step):
+        history = self.history()
+        if (action not in ('undo', 'redo') or not history.get(action)
+                or type(step) is not int or step != self.history_step):
+            raise ValueError('This review is no longer available.')
+        self.clear_card()
+        if action == 'undo':
+            result = self.col.undo()
+            self.redoable.append(self.undoable.pop())
+            delta = -int(self.redoable[-1])
+        else:
+            result = self.col.redo()
+            self.undoable.append(self.redoable.pop())
+            delta = int(self.undoable[-1])
+        self.history_step = result.new_status.last_step
+        return dict(delta=delta, card=self.next_card())
 
     def next_card(self):
         from anki.cards import Card
@@ -202,14 +253,14 @@ class ReviewSession:
             raise ValueError('Choose one of the four ratings.')
         card, shown = self.take_answer(serial)
         answer = self.col.sched.build_answer(card=card, states=shown.states, rating=grades[rating])
-        self.col.sched.answer_card(answer)
+        self.record_review(lambda: self.col.sched.answer_card(answer), rated=True)
         if elapsed := self.col.timeboxReached():
             return dict(timebox=dict(minutes=round(elapsed[0] / 60), cards=elapsed[1]))
         return self.next_card()
 
     def bury(self, serial):
         card, _ = self.take_answer(serial)
-        self.col.sched.bury_cards([card.id])
+        self.record_review(lambda: self.col.sched.bury_cards([card.id]), rated=False)
         return self.next_card()
 
     def take_answer(self, serial):

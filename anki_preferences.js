@@ -142,6 +142,7 @@ function ankiSettingsPage(root, send) {
     const keys = create(g,'div','anki-pref-keys');
     for (let i=1; i<=4; i++) field(keys,'answer'+i,{placeholder:'Off'});
     note(g,'Fail uses Again. Pass uses Good.','binary');
+    note(g,ankiCommandKey+'+Z undoes the last review. '+ankiCommandKey+'+Shift+Z redoes it.');
     g = group(right,'review');
     for (const key of ['playButtons','interrupt','remaining','intervals','spaceRates','latex']) field(g,key);
     const details = create(g, 'details', 'anki-pref-schemes');
