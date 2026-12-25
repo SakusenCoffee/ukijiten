@@ -65,7 +65,6 @@ function inkBounds(rects) {
 function alignGlyphs(win, lines, height) {
   const merged = new Map();
   if (!lines || !win.innerHeight) return merged;
-  const heightScale = height / win.innerHeight;
   const boxes = new Map();
   for (const element of win.document.querySelectorAll('.text-box[data-line-index]')) {
     if (!element.textContent.trim()) continue;
@@ -101,24 +100,30 @@ function alignGlyphs(win, lines, height) {
       if (actual !== value) break;
       const single = end === start + 1;
       const vertical = elements[start].style.writingMode === 'vertical-rl';
-      // Measure the proportions before correcting the viewport. This stays
-      // stable on repeated resize events, including a one-row-short window.
-      const top = parseFloat(elements[start].style.top);
+      // Retain the helper's advance proportions when a word was split.
+      // Percentages of a fractional-scale web viewport can drift by a
+      // physical pixel. Project directly into the scanner's display units.
+      const pos = vertical ? 'top' : 'left';
+      const extent = vertical ? 'height' : 'width';
+      const origin = parseFloat(elements[start].style[pos]);
       const last = elements[end-1].style;
-      const span = parseFloat(last.top) + parseFloat(last.height) - top;
+      const span = parseFloat(last[pos]) + parseFloat(last[extent]) - origin;
+      const left = box.x1 * win.innerWidth, top = box.y1 * height;
+      const w = (box.x3 - box.x1) * win.innerWidth, h = (box.y3 - box.y1) * height;
       for (let i = start; i < end; ++i) {
         const style = elements[i].style;
         if (single || vertical) {
-          style.left = box.x1 * 100 + '%';
-          style.width = (box.x3 - box.x1) * 100 + '%';
+          style.left = left + 'px';
+          style.width = w + 'px';
         }
         if (single || !vertical) {
-          style.top = box.y1 * 100 * heightScale + '%';
-          style.height = (box.y3 - box.y1) * 100 * heightScale + '%';
-        } else if (span > 0) {
-          const unit = (box.y3 - box.y1) / span;
-          style.top = (box.y1 + (parseFloat(style.top)-top)*unit) * 100 * heightScale + '%';
-          style.height = parseFloat(style.height) * unit * 100 * heightScale + '%';
+          style.top = top + 'px';
+          style.height = h + 'px';
+        }
+        if (!single && span > 0) {
+          const unit = (vertical ? h : w) / span;
+          style[pos] = ((vertical ? top : left) + (parseFloat(style[pos])-origin)*unit) + 'px';
+          style[extent] = parseFloat(style[extent])*unit + 'px';
         }
       }
       start = end;

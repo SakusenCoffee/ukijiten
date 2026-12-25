@@ -14,6 +14,9 @@ try {
     postMessage:message=>controls.push(message), requestAnimationFrame:fn=>{fn();},
   });
   const check = (ok,name) => { if (!ok) throw new Error(name); };
+  // Layout edges are quantized at subpixel precision before the device
+  // scale is removed, for example 223 can come back as 223.000016.
+  const near = (actual,expected) => Math.abs(actual-expected) < .04;
   const cursor = () => d.querySelector('img.ukijiten-input-cursor');
   const boxes = () => [...d.querySelectorAll('.ukijiten-word-outline')];
   const rect = (x,y,w,h) => ({x1:x/1000,y1:y/600,x3:(x+w)/1000,y3:(y+h)/600});
@@ -23,6 +26,9 @@ try {
   send('geometry',{scope:'test',region:[0,0,1,1]});
   const block = d.createElement('div');
   block.className = 'text-block-container';
+  // At fractional scaling the viewport rounds to integer CSS pixels, but
+  // the containing block retains a fractional width and height.
+  block.style.cssText = 'position:absolute;left:0;top:0;width:1000.25px;height:599.25px';
   d.body.append(block);
   const data = ['日本語の学校','漢字を読む'].map((text,line)=>{
     const top = 470+line*60;
@@ -49,16 +55,16 @@ try {
   check(boxes()[0].style.borderColor==='rgb(170, 51, 85)' && cursor().width===24,'cursor size and outline color');
   check(d.elementFromPoint(127,486)===block.children[1],'mouse still reaches the glyph under the cursor');
   send('move',{direction:'right'});
-  check(parseFloat(cursor().style.left)===191,'D-pad right skips an entire Japanese word');
+  check(near(parseFloat(cursor().style.left),191),'D-pad right skips an entire Japanese word');
   send('move',{direction:'right'});
   send('lookup');
-  check(controls.at(-1).x===223 && block.children[4].hasAttribute('data-gsm-yomitan-lookup-target'),
+  check(near(controls.at(-1).x,223) && block.children[4].hasAttribute('data-gsm-yomitan-lookup-target'),
     'lookup begins at the first glyph of the selected word');
   send('touch',{x:.08,y:.92});
-  check(parseFloat(cursor().style.left)===111 && Math.abs(parseFloat(cursor().style.top)-546)<.1,
+  check(near(parseFloat(cursor().style.left),111) && near(parseFloat(cursor().style.top),546),
     'touch selects the closest word');
   send('stick',{x:6,y:-2});
-  check(parseFloat(cursor().style.left)===117,'free stick movement');
+  check(near(parseFloat(cursor().style.left),117),'free stick movement');
   send('options',{...options,show_boxes:false,cursor_style:'arrow',cursor_size:48});
   check(!boxes().length && cursor().width===48 && !cursor().hidden,'change cursor without deactivating');
   send('options',options);
@@ -93,8 +99,8 @@ try {
   const latin = [...'amoon'].map((char,i)=>({text:char,
     bounding_rect:i ? rect(110+i*26,542,24,32) : rect(80,551,15,23)}));
   publish({type:'word_coordinates',data:[{text:span.textContent,words:latin}],navigation_region:[0,0,1,1]});
-  check(boxes().length===2 && boxes()[0].getBoundingClientRect().width===15 &&
-    boxes()[1].getBoundingClientRect().left===136,'keep the original spacing of merged glyphs');
+  check(boxes().length===2 && near(boxes()[0].getBoundingClientRect().width,15) &&
+    near(boxes()[1].getBoundingClientRect().left,136),'keep the original spacing of merged glyphs');
   send('move',{direction:'right'});
   send('lookup');
   check(!controls.at(-1).targetId && controls.at(-1).action==='lookup-point',
