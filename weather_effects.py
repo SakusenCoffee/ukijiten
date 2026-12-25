@@ -2,9 +2,9 @@
 from math import pi, sin
 from random import Random
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
-    QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient,
+    QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QRegion,
 )
 
 
@@ -46,9 +46,8 @@ def _snowflake(p, radius):
             p.rotate(60)
 
 
-def _petal(p):
+def _petal():
     # The cleft at the tip distinguishes cherry petals from leaves.
-    p.translate(5, 6)
     petal = QPainterPath(QPointF(0, 5))
     petal.cubicTo(-4.7, 1.2, -3.9, -4.9, -1, -5)
     petal.lineTo(0, -3.5)
@@ -58,7 +57,7 @@ def _petal(p):
     gradient.setColorAt(0, QColor('#fff1f4'))
     gradient.setColorAt(.5, QColor('#ffc6d8'))
     gradient.setColorAt(1, QColor('#ee759b'))
-    p.fillPath(petal, gradient)
+    return petal, gradient
 
 
 def _raindrop(p, length):
@@ -172,13 +171,27 @@ class Weather:
         if effect == 'snow':
             self.sprites = [_sprite(18, 18, lambda p: _snowflake(p, r)) for r in (1.1, 1.8, 2.6, 4.8)]
         elif effect == 'sakura':
-            self.petal = _sprite(10, 12, _petal)
+            self.petal, self.petal_fill = _petal()
         else:
             if effect == 'storm':
                 self.storm_seed = Random().getrandbits(32)
                 self.strike_key = None
                 self.strike_paths = ()
             self.sprites = [_sprite(12, 36, lambda p: _raindrop(p, length)) for length in (13, 22, 31)]
+
+    def petal_positions(self, bounds, t):
+        w, h = bounds.width(), bounds.height()
+        for x, y, z, phase in self.particles[:min(MAX_PETALS, 3+int(w*h/72000))]:
+            px = (x*w - t*(14+z*15) + 25*sin(t*.91 + phase)) % (w+22)
+            py = (y*h + t*(26+z*38) + 7*sin(t*1.1+phase)) % (h+22)
+            yield px-11, py-11, z, phase
+
+    def petal_region(self, bounds, t):
+        region = QRegion()
+        for x, y, _, _ in self.petal_positions(bounds, t):
+            # Include the antialiased edges at the widest point of a turn.
+            region |= QRect(round(bounds.x()+x)-11, round(bounds.y()+y)-11, 22, 22)
+        return region
 
     def paint(self, painter, bounds, seconds):
         painter.save()
@@ -192,14 +205,15 @@ class Weather:
                 py = (y*h + t*(26+60*z)) % (h+18)
                 painter.drawPixmap(QPointF(px-18, py-18), self.sprites[int(z**1.22*3.3)])
         elif self.effect == 'sakura':
-            for x, y, z, phase in self.particles[:min(MAX_PETALS, 3+int(area/72000))]:
-                px = (x*w - t*(14+z*15) + 25*sin(t*.91 + phase)) % (w+22)
-                py = (y*h + t*(26+z*38) + 7*sin(t*1.1+phase)) % (h+22)
+            # Subpixel coverage keeps the smallest petals visible as they turn edge-on.
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            for px, py, z, phase in self.petal_positions(bounds, t):
                 painter.save()
-                painter.translate(px-11, py-11)
+                painter.translate(px, py)
                 painter.rotate(30*sin(t+phase) + t*(31+z*45))
-                painter.scale((.38+z)*(.17+.83*abs(sin(t*1.9+phase))), .56+.65*z)
-                painter.drawPixmap(-5, -6, self.petal)
+                turn = (.17**2 + (1-.17**2)*sin(t*1.9+phase)**2)**.5
+                painter.scale((.38+z)*turn, .56+.65*z)
+                painter.fillPath(self.petal, self.petal_fill)
                 painter.restore()
         else:
             storm = self.effect == 'storm'

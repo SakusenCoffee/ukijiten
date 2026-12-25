@@ -9,7 +9,7 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 
 from PIL import Image
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QImage, QPainter, QRegion
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 
@@ -212,6 +212,26 @@ class AnimationTests(unittest.TestCase):
         bare = self.window.grab().toImage()
         self.assertEqual(both, bare)
         self.assertEqual(main_only, bare)
+
+    def test_sakura_tracks_frame_deadlines_and_repaints_both_petal_locations(self):
+        with patch('pane_animation.monotonic', return_value=10.0):
+            self.layer.change('effect', 'sakura')
+        self.assertEqual(self.layer.clock.timerType(), Qt.TimerType.PreciseTimer)
+        bounds = self.layer.pane_shapes()[2]
+        previous = self.layer.weather.petal_region(bounds, 0)
+        with patch.object(self.layer, 'update') as repaint:
+            for elapsed in (.017, .033, .05, .35):
+                with patch('pane_animation.monotonic', return_value=10+elapsed):
+                    self.layer.advance_weather()
+                self.assertAlmostEqual(self.layer.petal_time, elapsed)
+                self.assertIn(self.layer.clock.interval(), (16, 17))
+                current = self.layer.weather.petal_region(bounds, elapsed)
+                damage = repaint.call_args.args[0]
+                self.assertEqual(damage, previous | current)
+                self.assertFalse((QRegion(self.window.rect()) - damage).isEmpty())
+                previous = current
+        self.layer.change('effect','off')
+        self.assertFalse(self.layer.clock.isActive())
 
     def test_sakura_only_draws_small_petals_at_all_times(self):
         weather = Weather('sakura')

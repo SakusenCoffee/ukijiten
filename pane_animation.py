@@ -53,7 +53,7 @@ class PaneAnimation(QWidget):
         self.catalog = None
         self.current_file = ''
         self.clock = QTimer(self)
-        self.clock.timeout.connect(self.update)
+        self.clock.timeout.connect(self.advance_weather)
         self.rotate = QTimer(self, singleShot=True)
         self.rotate.timeout.connect(self.next_file)
         self.strength = float(owner.panel_visible)
@@ -177,12 +177,36 @@ class PaneAnimation(QWidget):
                 from weather_effects import Weather
                 self.weather = Weather(effect)
                 self.started = monotonic() - elapsed
-                self.clock.start(40 if effect in ('snow', 'sakura') else 33)
+                if effect == 'sakura':
+                    self.petal_time = elapsed
+                    self.next_petal = monotonic() + 1/60
+                    self.clock.setTimerType(Qt.TimerType.PreciseTimer)
+                    self.clock.start(17)
+                else:
+                    self.clock.setTimerType(Qt.TimerType.CoarseTimer)
+                    self.clock.start(40 if effect == 'snow' else 33)
         self.setGeometry(self.owner.rect())
         if self.isHidden():
             self.show()
             self.raise_()
         self.update()
+
+    def advance_weather(self):
+        if not self.weather or self.weather.effect != 'sakura':
+            self.update()
+            return
+        now = monotonic()
+        # Keep a steady cadence even on a busy UI thread. Skip missed frames.
+        self.next_petal += 1/60
+        if self.next_petal <= now:
+            self.next_petal = now + 1/60
+        self.clock.start(max(1, round(1000 * (self.next_petal - now))))
+        # Redraw only the previous and current petals over the web view. Use
+        # the same time for damage and painting, even if Qt merges updates.
+        bounds = self.pane_shapes()[2]
+        old = self.weather.petal_region(bounds, self.petal_time)
+        self.petal_time = now - self.started
+        self.update(old | self.weather.petal_region(bounds, self.petal_time))
 
     def stop_image(self):
         self.png_timer.stop()
@@ -299,14 +323,18 @@ class PaneAnimation(QWidget):
         self.still = pixmap
         return True
 
-    def paintEvent(self, event):
-        if self.source is None:
-            return
+    def pane_shapes(self):
         main = self.owner.pane_clip_path(self.owner.web)
         side = self.owner.pane_clip_path(self.owner.avatar) if self.settings['side'] and self.owner.avatar.isVisible() else None
         bounds = main.boundingRect()
         if side:
             bounds = bounds.united(side.boundingRect())
+        return main, side, bounds
+
+    def paintEvent(self, event):
+        if self.source is None:
+            return
+        main, side, bounds = self.pane_shapes()
         painter = QPainter(self)
         try:
             # Keep one coordinate system when the panes fade independently.
@@ -324,7 +352,8 @@ class PaneAnimation(QWidget):
         painter.setClipPath(shape)
         painter.setOpacity(strength*self.opacity()/100)
         if self.weather:
-            self.weather.paint(painter, bounds, monotonic()-self.started)
+            t = self.petal_time if self.weather.effect == 'sakura' else monotonic()-self.started
+            self.weather.paint(painter, bounds, t)
         else:
             frame = self.movie.currentPixmap() if self.movie else self.still
             if not frame or frame.isNull() or bounds.isEmpty():
