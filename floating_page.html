@@ -24,7 +24,7 @@
         <path d="M13.8 8.1 3.5 18.4a1.5 1.5 0 0 0 2.1 2.1L15.9 10.2M5.5 4.4a13 13 0 0 1 14.1 14.1l-3.7-8.3-2.1-2.1z"/>
       </svg>
     </button>
-    <button id="anki-button" type="button" title="Anki" aria-label="Anki" aria-pressed="false"><!-- ANKI_ICON --></button>
+    <button id="anki-button" type="button" title="UkiAnki" aria-label="UkiAnki" aria-pressed="false"><!-- ANKI_ICON --></button>
     </div>
     <div class="toolbar-right">
     <div class="toolbar-tools" id="toolbar-tools" >
@@ -366,7 +366,7 @@ function showSettings(values) {
   themeColors.type='button';
   themeColors.className='entry-theme-colors';
   themeColors.textContent='Theme colors';
-  themeColors.title='Use the Dictionary and Lookup popup palettes instead of saved entry colors';
+  themeColors.title='Use the Dictionary and UkiYomi palettes instead of saved entry colors';
   themeColors.onclick=()=>setPersonalColors(!motion.entry_override_theme);
   colorControls.prepend(verticalButton,themeColors);
   fontRow.append(fontLabel,fontSelect,colorControls);area.append(fontRow);
@@ -1075,6 +1075,7 @@ if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
   });
   app.stats_updated.connect(payload => updateLookupViews('receiveReadingStats', payload));
   app.anki_state.connect(payload => updateLookupViews('receiveAnkiState', JSON.parse(payload)));
+  app.word_target_changed.connect(target => updateLookupViews('setWordTarget', target));
   app.webdav_checked.connect((key, message) => updateLookupViews('webdavChecked',key,message));
   app.stats_insights.connect((request, payload) => updateLookupViews('ankiInsightsLoaded', request, JSON.parse(payload)));
   app.manga_area_preview.connect(image => updateLookupViews('showMangaAreaPreview', image));

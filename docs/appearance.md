@@ -42,7 +42,7 @@ Previously saved themes remain available in the dropdowns. To remove one, select
 
 ## Popup appearance
 
-Open **Dictionaries → Popup settings → Appearance**. The popup follows the dictionary theme and pane background by default. Choose a separate lookup theme or turn off **Match dictionary background** to use the popup’s own color, opacity, image dimming and blur. Any earlier custom values are retained. At 100% image dimming the image is hidden. Turn off **Match main blur** to adjust blur independently. The preview shows a sample entry using the current appearance.
+Open **Dictionaries → UkiYomi → Appearance**. The popup follows the dictionary theme and pane background by default. Choose a separate lookup theme or turn off **Match dictionary background** to use the popup’s own color, opacity, image dimming and blur. Any earlier custom values are retained. At 100% image dimming the image is hidden. Turn off **Match main blur** to adjust blur independently. The preview shows a sample entry using the current appearance.
 
 ## Entry color presets
 

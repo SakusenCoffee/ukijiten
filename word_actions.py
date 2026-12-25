@@ -89,7 +89,7 @@ class WordActions(QObject):
             return {'values': values, 'formats': formats}
         private = reviewer if values['anki_target'] == 'private' else None
         if action in ('choices', 'fields', 'add') and values['anki_target'] == 'private' and not private:
-            raise ValueError('The Ukijiten collection is unavailable.')
+            raise ValueError('The UkiAnki collection is unavailable.')
 
         def model_fields(model):
             if private:
@@ -151,11 +151,12 @@ class WordActions(QObject):
             if not (values['deck'] and values['model'] and values['fields']):
                 choices = audio.card_choices(anki, recent, values, private=private)
                 if not (choices['deck'] and choices['model']):
-                    raise ValueError('Choose a deck and note type in Dictionaries → Audio & Anki.')
+                    raise ValueError('Choose a deck and note type in Dictionaries → Audio & UkiAnki.')
                 fields = model_fields(choices['model'])
                 values.update(model=choices['model'], deck=choices['deck'], fields=audio.suggest_fields(fields))
             payload.update(audio.note_metadata(database, term, reading, values['fields']))
             result = audio.add_word(anki, values, payload, recording, private=private)
+            result['target'] = values['anki_target']
             if private:
                 result['reviewer'] = private
             if payload.get('context'):
@@ -181,7 +182,7 @@ class WordActions(QObject):
         except ValueError as exc:
             result = {'error': str(exc)[:300]}
         except (OSError, ImportError, RuntimeError, sqlite3.Error):
-            result = {'error': 'Audio or Anki is unavailable. Check Audio & Anki in Dictionaries.'}
+            result = {'error': 'Audio or Anki is unavailable. Check Audio & UkiAnki in Dictionaries.'}
         except (IndexError, TypeError, KeyError, AttributeError):
-            result = {'error': 'Check the source and field settings in Dictionaries → Audio & Anki.'}
+            result = {'error': 'Check the source and field settings in Dictionaries → Audio & UkiAnki.'}
         self.owner.bridge.word_reply.emit(token, json.dumps(result, ensure_ascii=False))

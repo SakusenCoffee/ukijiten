@@ -954,16 +954,24 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.getElementById('pane-background').hidden")
         assert js("document.querySelectorAll('.pane-background-previous').length")==0
         window.open_popup_settings()
-        assert js("document.querySelector('#inline-settings h2').textContent")=='Popup settings'
+        assert js("document.querySelector('#inline-settings h2').textContent")=='UkiYomi'
         assert js("getComputedStyle(document.getElementById('inline-settings')).position")=='absolute'
-        assert js("getComputedStyle(document.querySelector('#inline-settings button')).backgroundColor")=='rgba(0, 0, 0, 0)'
-        assert not js("!!document.querySelector('[data-section=popup-dictionaries]')")
+        assert js("document.querySelectorAll('#inline-settings .dictionary-settings-columns > .stats-surface').length")==2
+        assert js("!!document.querySelector('[data-section=popup-scanning][open] .popup-scan-grid')")
         window.web.grab().save('/tmp/native-popup-settings.png')
         assert js("getComputedStyle(document.getElementById('popup-dictionary-list')).display")!='none'
-        assert js("document.getElementById('popup-dictionary-list').closest('details')===null")
+        assert js("document.getElementById('popup-dictionary-list').closest('details').open")
+        original_disabled=set(window.popup_config.values['disabled_paths'])
+        js("document.getElementById('dictionary-popup-terms-unselect-all').click()")
+        wait_until(lambda:all(path in window.popup_config.values['disabled_paths'] for path in window.popup_config.values['dictionary_order']))
+        assert not js("!!document.querySelector('#popup-dictionary-list input:checked')")
+        js("document.getElementById('dictionary-popup-terms-select-all').click()")
+        wait_until(lambda:not window.popup_config.values['disabled_paths'])
+        if original_disabled:
+            window.popup_config.update('dictionary',{'paths':list(original_disabled),'enabled':False})
         original_order=window.db.execute('SELECT id,sort_order,enabled FROM dictionaries ORDER BY id').fetchall()
         expected=window.popup_config.values['dictionary_order'][1]
-        js("document.querySelector('.popup-order-buttons button:last-child').click()")
+        js("document.querySelector('#popup-dictionary-list .popup-order-buttons button:last-child').click()")
         wait_until(lambda:window.popup_config.values['dictionary_order'][0]==expected)
         assert window.db.execute('SELECT id,sort_order,enabled FROM dictionaries ORDER BY id').fetchall()==original_order
         js("document.getElementById('popup-hotkey-record').click();document.dispatchEvent(new MouseEvent('mousedown',{button:2,buttons:2,bubbles:true}))")
@@ -1439,7 +1447,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!!document.getElementById('dictionary-popup-settings')"))
         assert not js("!!document.getElementById('popup-settings')")
         js("document.getElementById('dictionary-popup-settings').click()")
-        wait_until(lambda:js("document.querySelectorAll('.metadata-selector').length===2"))
+        wait_until(lambda:js("document.querySelectorAll('#inline-settings[data-page=popup] .metadata-selector[data-kind]').length>=2"))
         assert js("document.querySelectorAll('#popup-dictionary-list > div').length")==3
         assert not js("document.getElementById('popup-dictionary-list').textContent.includes('NHK-pitch')")
         js("document.querySelector('[data-metadata-key=frequency_paths]').click();document.querySelector('[data-metadata-key=pitch_paths]').click()")
@@ -1635,7 +1643,7 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:js("!document.querySelector('.audio-folder').disabled"))
         assert js("""(() => {
             const headers = [...document.querySelectorAll('.dictionary-word-settings > details[open] > summary')];
-            return headers.map(el => el.textContent).join(',') === 'Audio,Anki' &&
+            return headers.map(el => el.textContent).join(',') === 'Audio,UkiAnki' &&
                 getComputedStyle(headers[0]).font === getComputedStyle(headers[1]).font &&
                 !!document.querySelector('.dictionary-word-settings .audio-fields');
         })()""")
@@ -1665,9 +1673,9 @@ with tempfile.TemporaryDirectory() as directory:
         js('motion.auto_fade=false;setWindowActive(true);showPanel()')
         QTest.qWait(600);window.web.repaint();window.web.grab().save('/tmp/ukijiten-ordered-pitch-row.png')
         window.open_popup_settings()
-        wait_until(lambda:js("!!document.querySelector('.settings-navigation')"))
-        assert js("document.querySelector('.settings-navigation').children[0].textContent")=='← Dictionaries'
-        assert js("document.querySelector('#inline-settings .settings-section > summary').textContent")=='Scanning'
+        wait_until(lambda:js("!!document.querySelector('.popup-heading')"))
+        assert js("document.querySelector('.popup-heading button').title")=='Back to Dictionaries'
+        assert js("document.querySelector('[data-section=popup-scanning] > summary').textContent")=='Scanning'
         js("for(const input of document.querySelectorAll('[data-metadata-key]'))if(!input.checked)input.click();for(const kind of ['frequency','pitch'])document.querySelector('.metadata-selector[data-kind='+kind+'] .metadata-source-row[data-path=\"extra.zip\"] button').click()")
         wait_until(lambda:window.popup_metadata_selection()[0][0]=='extra.zip' and window.popup_metadata_selection()[1][0]=='extra.zip')
         js('closeSettings()');window.hover_worker.submit(json.dumps([{'text':'先生','length':2}]))
@@ -2120,6 +2128,16 @@ with tempfile.TemporaryDirectory() as directory:
 
         window.open_manager()
         wait_until(lambda:js("document.querySelectorAll('[data-character-source]').length") == 2)
+        for previous, target in [('connect', 'private'), ('private', 'connect')]:
+            js("document.getElementById('dictionary-audio').click()")
+            wait_until(lambda:js("!!document.querySelector('.audio-anki-target:enabled')"))
+            assert js("document.querySelector('.audio-anki-target').value")==previous
+            assert js("document.querySelector('.audio-anki-target option').textContent")=='UkiAnki'
+            js(f"(()=>{{const s=document.querySelector('.audio-anki-target');s.value='{target}';s.dispatchEvent(new Event('change'));}})()")
+            wait_until(lambda:word_audio.load_preferences(root,False)['anki_target']==target)
+            js("closeSettings()")
+            window.open_manager()
+            wait_until(lambda:js("!!document.getElementById('dictionary-audio')"))
         assert js("!!document.getElementById('dictionary-import-status').previousElementSibling.querySelector('#dictionary-add')")
         assert not js("!!document.querySelector('#main-dictionary-list [data-id=\"'+"+str(window.db.execute('SELECT id FROM dictionaries WHERE path=?',(str(character_zip),)).fetchone()[0])+"+'\"]')")
         js("closeSettings();resetLookupGrid()")

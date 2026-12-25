@@ -126,7 +126,7 @@ def check_anki_review(window, js, wait_until):
         assert review.mode == 'home' and not window.has_owned_popup()
         assert js("document.getElementById('inline-settings')?.dataset.page==='anki'")
         assert js("document.getElementById('anki-button').getAttribute('aria-pressed')") == 'true'
-        assert js("document.querySelector('#uki-anki h2').textContent") == 'Anki'
+        assert js("document.querySelector('#uki-anki h2').textContent") == 'UkiAnki'
         assert js("!document.querySelector('#uki-anki :is(.anki-account,.stats-surface,#anki-filter)')")
         assert js("!document.querySelector('#uki-anki').innerText.includes('Fixture')")
         wait_until(lambda: js("document.querySelectorAll('#anki-decks .anki-due.anki-zero').length===2"))

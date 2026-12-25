@@ -42,13 +42,13 @@ function ankiSettingsPage(root, send) {
     byId('help').textContent = helpText[name];
   }
   const helpText = {
-    appearance:'Language and video driver changes take effect when Anki restarts. Light and dark modes control card templates. Your dictionary theme supplies the colors.',
+    appearance:'Language and video driver changes take effect when UkiAnki restarts. Light and dark modes control card templates. Your dictionary theme supplies the colors.',
     review:'Scheduling follows the collection when you sync. With two answer buttons, Fail is Again and Pass is Good. A timebox of zero lets you study without a time limit.',
     editing:'The default search runs within the deck you browse. Pasting preferences apply in Anki’s editor. Dictionary mining uses the deck and fields selected in Dictionaries.',
-    syncing:'The Anki collection in this profile is separate from Anki Desktop. Sync your other devices before switching between them. Sign out before changing servers.',
+    syncing:'The UkiAnki collection in this profile is separate from Anki Desktop. Sync your other devices before switching between them. Sign out before changing servers.',
     backups:'Anki backs up this profile locally. Keep a separate copy of your collection media. Syncing alone cannot recover a deleted collection.',
     services:'AnkiHub is a separate service. The account you connect here belongs to this Ukijiten profile.',
-    experiments:'Experimental features may change or disappear with an Anki update. Restart Anki to use a new editor setting.'
+    experiments:'Experimental features may change or disappear with an Anki update. Restart UkiAnki to use a new editor setting.'
   };
   function field(parent, key, options={}) {
     const value = page.values[key];
@@ -221,11 +221,11 @@ function ankiSettingsPage(root, send) {
     root.replaceChildren();
     const nav = create(root,'div','anki-pref-tabs');
     nav.setAttribute('role','tablist');
-    nav.setAttribute('aria-label','Anki settings');
+    nav.setAttribute('aria-label','UkiAnki settings');
     const body = create(root,'div','anki-pref-body');
     body.id = 'anki-pref-body';
     note(body,'','help').hidden = !showHelp;
-    note(body,'Some changes take effect the next time Anki starts.','restart').hidden = restart;
+    note(body,'Some changes take effect the next time UkiAnki starts.','restart').hidden = restart;
     const builders = {appearance:appear,review,editing,syncing,backups,services,experiments};
     for (const name of tabs) {
       const b = button(nav,'tab-'+name,page.labels[name],()=>tab(name));

@@ -4,7 +4,7 @@
 
 Click the speaker beside a headword. Right-click the speaker to see recordings grouped by source. Click a recording to hear it or use its star to select it for playback and Anki. Click the star again to return to the first available recording. The choice is temporary and specific to the word and reading in that view.
 
-Open **Dictionaries → Audio & Anki** to configure the following sources. The up and down arrows set the order of additional sources.
+Open **Dictionaries → Audio & UkiAnki** to configure the following sources. The up and down arrows set the order of additional sources.
 
 | Control | What it uses | Requires Anki running |
 | --- | --- | --- |
@@ -65,9 +65,9 @@ An **Audio file** URL should return audio bytes directly. The selected endpoint 
 
 ## Add a note in one click
 
-In **Dictionaries → Audio & Anki → Anki**, check **Add to**, deck, note type and fields. Clicking **+** checks whether Anki accepts the note, then adds it immediately. The resulting book icon opens the note in Ukijiten's **Browse** view.
+In **Dictionaries → Audio & UkiAnki → UkiAnki**, check **Add to**, deck, note type and fields. Clicking **+** checks whether Anki accepts the note, then adds it immediately. The resulting book icon opens the note in Ukijiten's **Browse** view.
 
-- **Ukijiten** is the default destination, including after an upgrade. To use your existing decks, [sign in and sync](../README.md#review-cards-in-anki) first. Notes and their audio are saved locally in the current learner's collection. Click **Sync** on the Anki page to send them to AnkiWeb.
+- **UkiAnki** is the initial destination. Ukijiten saves changes to **Add to** immediately and keeps your choice after a restart. To use your existing decks, [sign in and sync](../README.md#review-cards-in-ukianki) first. Notes and their audio are saved locally in the current learner's collection. Click **Sync** on the UkiAnki page to send them to AnkiWeb.
 - **AnkiConnect** sends new notes to a separate running Anki application with the add-on installed. To review those notes in Ukijiten, sync that collection to AnkiWeb and then sync here. The book icon always opens the local reviewer.
 
 ### Note settings

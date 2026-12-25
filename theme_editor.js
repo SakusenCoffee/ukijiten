@@ -101,7 +101,7 @@ function appendThemeSettings(before) {
     <div class="controls-row theme-quick" role="group" aria-label="Themes">
       <label class="theme-picker"><span>App</span><select data-scope="source" aria-label="App theme"></select></label>
       <label class="theme-picker"><span>Dictionary</span><select data-scope="dictionary" aria-label="Dictionary theme"></select></label>
-      <label class="theme-picker"><span>Lookup popup</span><select data-scope="popup" aria-label="Lookup popup theme"></select></label>
+      <label class="theme-picker"><span>UkiYomi</span><select data-scope="popup" aria-label="UkiYomi theme"></select></label>
       <button type="button" class="theme-reset" title="Restore Default">Reset</button>
       <button type="button" data-do="remove" hidden>Delete theme</button>
     </div>`);

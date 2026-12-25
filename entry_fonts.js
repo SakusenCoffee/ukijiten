@@ -1,4 +1,4 @@
-// Shared by the WebEngine popup and the script-free preview in Popup settings.
+// Shared by the WebEngine popup and the script-free preview in UkiYomi.
 let lastPopupAppearance;
 function paintPopup(doc, values) {
   if (doc === document) lastPopupAppearance = values;

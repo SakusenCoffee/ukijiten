@@ -345,7 +345,7 @@ class ReviewSession:
     def fields(self, name):
         model = self.col.models.by_name(name)
         if not model:
-            raise ValueError('Choose a note type in this collection under Dictionaries → Audio & Anki.')
+            raise ValueError('Choose a note type in this collection under Dictionaries → Audio & UkiAnki.')
         return self.col.models.field_names(model)
 
     def make_note(self, data):
@@ -353,10 +353,10 @@ class ReviewSession:
 
         deck = self.col.decks.by_name(data['deckName'])
         if not deck or deck.get('dyn'):
-            raise ValueError('Choose a regular deck in this collection under Dictionaries → Audio & Anki.')
+            raise ValueError('Choose a regular deck in this collection under Dictionaries → Audio & UkiAnki.')
         fields = self.fields(data['modelName'])
         if not data['fields'].keys() <= set(fields):
-            raise ValueError('Check the field mapping in Dictionaries → Audio & Anki.')
+            raise ValueError('Check the field mapping in Dictionaries → Audio & UkiAnki.')
         note = self.col.new_note(self.col.models.by_name(data['modelName']))
         for name, value in data['fields'].items():
             note[name] = value
@@ -369,7 +369,7 @@ class ReviewSession:
                 if scope != 'deck' or self.col.find_notes(self.col.build_search_string(
                         SearchNode(deck=deck['name']),
                         SearchNode(dupe=dict(notetype_id=note.mid, first_field=note.fields[0])))):
-                    raise ValueError('This note is already in Anki.')
+                    raise ValueError('This note is already in UkiAnki.')
         elif check != NoteFieldsCheckResult.NORMAL:
             raise ValueError('Check the first field and any cloze deletions in this note.')
         return note, deck['id']

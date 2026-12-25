@@ -107,9 +107,9 @@ async function invokeWordButton(button, action, data) {
     if (action === 'add') {
       button.dataset.note = reply.note;
       button.classList.replace('word-add', 'word-browse');
-      button.title = 'Browse in Anki';
+      button.title = 'Browse in UkiAnki';
       button.setAttribute('aria-label', button.title);
-      wordNotice('Added ' + data.term + ' to Anki');
+      wordNotice('Added ' + data.term + (reply.target === 'connect' ? ' via AnkiConnect' : ' to UkiAnki'));
     }
   } catch (error) {
     wordNotice(error.message);
@@ -231,11 +231,15 @@ document.addEventListener('scroll', event => {
   if (wordMenu && !wordMenu.contains(event.target)) closeWordMenu();
 }, true);
 
+function setWordTarget(target) {
+  document.querySelector('.audio-anki-target')?.setTarget(target);
+}
+
 function appendAudioSettings(page, navigation, area) {
   const card = document.createElement('section');
   card.className = 'stats-surface dictionary-source-settings dictionary-word-settings';
   const section = makeSettingsSection('Audio', 'main-audio');
-  const anki = makeSettingsSection('Anki', 'dictionary-anki');
+  const anki = makeSettingsSection('UkiAnki', 'dictionary-anki');
   section.className = anki.className = 'metadata-selector';
   section.innerHTML += '<div class="audio-main controls-row">' +
     '<label title="Ask the Anki add-on for recordings. Anki must be running."><input type="checkbox" class="audio-addon">Local Audio Server for Yomitan</label>' +
@@ -249,8 +253,8 @@ function appendAudioSettings(page, navigation, area) {
     '<button>Add</button><button type="reset">Cancel</button></form>' +
     '</div>';
   anki.innerHTML += '<div class="audio-settings">' +
-    '<div class="controls-row"><label>Add to<select class="audio-anki-target">' +
-    '<option value="private">Ukijiten</option><option value="connect">AnkiConnect</option></select></label>' +
+    '<div class="controls-row"><label>Add to<select class="audio-anki-target" disabled>' +
+    '<option value="private">UkiAnki</option><option value="connect">AnkiConnect</option></select></label>' +
     '<label><input type="checkbox" class="audio-follow">Use Yomitan settings</label>' +
     '<select class="audio-format" aria-label="Yomitan card format"></select>' +
     '<button type="button" class="audio-import">Load settings file…</button>' +
@@ -267,7 +271,7 @@ function appendAudioSettings(page, navigation, area) {
   const shortcut = document.createElement('button');
   shortcut.id = 'dictionary-audio';
   shortcut.innerHTML = dictionaryIcon('audio');
-  shortcut.append('Audio & Anki');
+  shortcut.append('Audio & UkiAnki');
   shortcut.onclick = () => {
     section.open = anki.open = true;
     if (shortcut.matches(':focus-visible')) section.querySelector('summary').focus({preventScroll:true});
@@ -284,6 +288,12 @@ function appendAudioSettings(page, navigation, area) {
   const note = text => { get('.audio-info').textContent = text; };
   const report = error => note(error.message);
   let values, profiles, imported, fetching = false;
+  let savedTarget;
+  destination.selectedIndex = -1;
+  destination.setTarget = target => {
+    savedTarget = destination.value = target;
+    if (values) renderNote();
+  };
   const save = () => app.save_word_preferences(JSON.stringify(values), error => {
     if (error) note(error);
   });
@@ -375,12 +385,16 @@ function appendAudioSettings(page, navigation, area) {
     fetching = true;
     try {
       const response = await wordRequest('settings');
-      values = response.values;
+      // The destination is shared with every pane and saved independently of
+      // the audio sources and Yomitan field mappings.
+      const {anki_target, ...settings} = response.values;
+      values = settings;
       profiles = response.formats;
       imported = null;
       addon.checked = values.addon;
       server.value = values.server;
-      destination.value = values.anki_target;
+      savedTarget = destination.value = savedTarget ?? anki_target;
+      destination.disabled = false;
       get('.audio-server').hidden = !addon.checked;
       follow.checked = values.follow && profiles.length > 0;
       follow.disabled = !profiles.length;
@@ -439,10 +453,15 @@ function appendAudioSettings(page, navigation, area) {
   };
   formats.onchange = loadFormat;
   destination.onchange = () => {
-    values.anki_target = destination.value;
-    renderNote();
-    save();
+    destination.disabled = true;
     note('');
+    app.save_word_preferences(JSON.stringify({anki_target: destination.value}), error => {
+      destination.disabled = false;
+      if (error) {
+        destination.value = savedTarget;
+        note(error);
+      }
+    });
   };
   follow.onchange = () => {
     if (follow.checked) {

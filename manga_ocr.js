@@ -288,7 +288,7 @@ function createMangaOcr(state) {
     overlayControl.disabled = !ready && !desktop;
     if (next.local_overlay) {
       field('[data-overlay-title]').textContent = 'Dictionary overlay';
-      field('[data-yomitan-options]').textContent = 'Popup settings';
+      field('[data-yomitan-options]').textContent = 'UkiYomi';
     }
     const align = field('[data-action=align_overlay]');
     align.hidden = desktop || !sharedWindow || !next.settings.yomitan || !next.can_align;

@@ -249,7 +249,6 @@ input::placeholder { color: var(--muted); }
 #inline-settings input[type=text], #inline-settings input[type=password], #inline-settings input[type=url] { width: min(280px, 40vw); padding:8px 10px; background:#202020; border:1px solid #444; border-radius:8px; font-size:13px; }
 #inline-settings select { max-width:260px; }
 
-#popup-dictionary-options[hidden] { display:none !important; }
 .popup-dictionary-label { display:flex; justify-content:space-between; align-items:center; gap:16px; min-width:0; }
 .popup-dictionary-label span { overflow-wrap:anywhere; }
 .popup-order-buttons { display:flex; gap:5px; }
@@ -495,14 +494,12 @@ input::placeholder { color: var(--muted); }
 #inline-settings:is([data-page=popup],[data-page=dictionaries]) .settings-color-controls { justify-content:flex-end; }
 #inline-settings:is([data-page=popup],[data-page=dictionaries]) .settings-row input[type=number] { text-align:right; }
 #inline-settings:is([data-page=popup],[data-page=dictionaries]) .metadata-selector { max-width:none; }
-#inline-settings[data-page=popup] :is([data-section=popup-scanning],[data-section=popup-popup]) .settings-row { grid-template-columns:minmax(0,1fr) minmax(0,min(260px,48%));max-width:600px; }
-.panel:not(.background-image-disabled):has(#pane-background:not([hidden])) #inline-settings[data-page=popup] {
-  background:rgb(12 14 20 / max(0, .76 - var(--panel-darkness)));
-}
-:root[data-contrast-scheme=light] .panel:not(.background-image-disabled):has(#pane-background:not([hidden])) #inline-settings[data-page=popup] {
-  background:rgb(250 249 245 / max(0, .8 - var(--panel-darkness)));
-}
-#inline-settings .popup-appearance { display:flex;flex-wrap:wrap;align-items:start;gap:18px 28px;max-width:950px; }
+#inline-settings .popup-heading { justify-content:flex-start; }
+#inline-settings .popup-heading button { display:grid;place-items:center;padding:6px; }
+.popup-scan-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));column-gap:24px; }
+#inline-settings .popup-scan-grid .settings-source-buttons { margin:0;justify-content:flex-end; }
+#inline-settings .popup-scan-grid #popup-hotkey-record { min-width:0;white-space:normal; }
+#inline-settings .popup-appearance { display:flex;flex-wrap:wrap;align-items:start;gap:18px 28px; }
 #inline-settings .popup-appearance > div { flex:1 1 310px;min-width:0; }
 #inline-settings .popup-sample iframe {
   display:block;width:100%;height:282px;border:0;border-radius:12px;pointer-events:none;
@@ -516,8 +513,6 @@ input::placeholder { color: var(--muted); }
 #inline-settings .popup-appearance :is(input[type=range],select) { min-width:0;width:100%; }
 #inline-settings[data-page=popup] [data-section=popup-popup] .settings-row > :is(input,select) { justify-self:end; }
 #inline-settings .popup-appearance input[type=color] { width:52px;height:28px;background:none;border:0; }
-#inline-settings[data-page=popup] :is([data-section=popup-scanning],[data-section=popup-popup]) .settings-row > :is(input,select,.settings-color-controls,.settings-source-buttons) { justify-self:start; }
-#inline-settings[data-page=popup] :is([data-section=popup-scanning],[data-section=popup-popup]) .settings-row input[type=number] { text-align:left; }
 
 #inline-settings .pane-corner-controls > label,
 #inline-settings .settings-image-rotation .settings-row {
@@ -997,8 +992,8 @@ body.navbar-dragging,body.navbar-dragging * { cursor:grabbing!important; }
 
 #inline-settings .dictionary-settings-dashboard { max-width:none; }
 #inline-settings .dictionary-settings-dashboard > header { margin-bottom:16px; }
-#inline-settings[data-page=dictionaries] .dictionary-settings-dashboard h2 { margin:0;font-size:24px;letter-spacing:0; }
-#inline-settings[data-page=dictionaries] .dictionary-settings-dashboard h3 { margin:0; }
+#inline-settings:is([data-page=dictionaries],[data-page=popup]) .dictionary-settings-dashboard h2 { margin:0;font-size:24px;letter-spacing:0; }
+#inline-settings:is([data-page=dictionaries],[data-page=popup]) .dictionary-settings-dashboard h3 { margin:0; }
 #inline-settings .dictionary-settings-dashboard .stats-surface { padding:clamp(12px,1.6cqw,18px);margin-bottom:14px; }
 .dictionary-tools,.dictionary-tools [role=group] { display:flex;align-items:center;flex-wrap:wrap;gap:7px; }
 .dictionary-tools { justify-content:space-between;gap:12px 20px;padding-bottom:13px;margin-bottom:12px;border-bottom:1px solid var(--line); }

@@ -57,6 +57,19 @@ class WordAudioTests(unittest.TestCase):
         self.assertFalse(saved['addon'])
         self.assertNotIn('sample-key', (self.root/'word-audio.json').read_text())
 
+    def test_destination_survives_other_settings_profile_changes_and_reloads(self):
+        self.assertEqual(self.prefs.pop('anki_target'), 'private')
+        for choice in ('connect', 'private', 'connect'):
+            audio.update_preferences(self.root, {'anki_target': choice}, self.config)
+            audio.update_preferences(self.root, self.prefs, self.config)
+            saved = audio.resolved_settings(self.root, {'backend':'private'}, self.profile)[0]
+            self.assertEqual(saved['anki_target'], choice)
+            self.assertEqual(saved['deck'], 'Words')
+            self.assertEqual(saved['sources'], self.prefs['sources'])
+        with self.assertRaises(ValueError):
+            audio.update_preferences(self.root, {'anki_target': 'unknown'}, self.config)
+        self.assertEqual(audio.load_preferences(self.root, False)['anki_target'], 'connect')
+
     def test_fragmented_settings_and_incomplete_last_record(self):
         path = self.root/'0001.log'
         data = journal({**self.profile, 'large': 'x'*98000}) + journal({'anki': {}}, 2)[:-20]

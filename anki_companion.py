@@ -390,7 +390,7 @@ class Companion:
 
         mw = self.window
         if self.syncing or bool(mw.pm.ankihub_token()) == login:
-            raise ValueError('Refresh Anki settings and try again.')
+            raise ValueError('Refresh UkiAnki settings and try again.')
         self.hub = self.syncing = True
         self.notice = ''
 

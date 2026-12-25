@@ -62,7 +62,7 @@ Ukijiten reads the collection locally and stores the selected dictionaries in it
 
 An edited preset shows **(unsaved changes)** until you save, revert or switch presets. In the **Dictionary preset** dropdown, use the pencil to rename a preset or **×** to remove it. Removing a preset leaves installed dictionaries in place.
 
-Configure nested lookups separately under **Dictionaries → Popup settings**. **Collapse defaults** controls which dictionary groups start closed.
+Configure nested lookups separately under **Dictionaries → UkiYomi**. **Collapse defaults** controls which dictionary groups start closed.
 
 ## Screen OCR
 
@@ -107,16 +107,16 @@ Use **Scan now**, a scan shortcut or **Auto scan**. No browser extension is requ
 The speaker and plus buttons appear beside words in dictionary results and lookup popups.
 
 - **Speaker** plays the first available recording. Right-click it to choose a speaker or source. Star a recording to use it for playback and the next note for that word.
-- **Dictionaries → Audio & Anki** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
-- **+** adds the note immediately to the current learner's Anki collection in Ukijiten. Click the resulting book icon to open the note in **Browse**. **Add to** in **Dictionaries → Audio & Anki** also offers AnkiConnect as an optional destination.
+- **Dictionaries → Audio & UkiAnki** accepts local folders, a Local Audio Server collection, direct audio URLs and Yomitan JSON audio sources. Local folders work independently of Anki.
+- **+** adds a note to the destination selected under **Dictionaries → Audio & UkiAnki → Add to**. Choose **UkiAnki** for the current learner’s collection or **AnkiConnect** for Anki Desktop. The app remembers this choice when you reopen it. Click the book icon to open **Browse** in UkiAnki.
 
 Ukijiten reads the active overlay's Yomitan term card format when available. Dictionary-specific Anki fields can use installed dictionaries even when they are disabled for search. Use **Load settings file…** to import the active profile from a Yomitan settings export. With the [compatible OCR helper](docs/ocr.md#overlay-selection), this also loads the Anki term formats and sentence rules into the overlay. Editing fields, tags, deck or note type saves a local override. Turn **Use Yomitan settings** back on to follow the overlay again.
 
 See [Audio sources and Anki fields](docs/audio.md) for the folder structure, add-on setup and supported field markers.
 
-### Review cards in Anki
+### Review cards in UkiAnki
 
-Select the **Anki** stars in the navbar. To review beside a dictionary, split the page or choose **Anki** from the view menu at the top right of a split pane.
+Select the **UkiAnki** stars in the navbar. To review beside a dictionary, split the page or choose **UkiAnki** from the view menu at the top right of a split pane.
 
 Each Ukijiten learner has a private Anki profile. The review pane starts the official Anki runtime on demand. You can keep Anki Desktop open independently. Both programs need to sync to exchange changes.
 
@@ -132,7 +132,7 @@ You can also use **Import deck…** to open an `.apkg` package. Once your cards 
 
 The [deck overview](docs/screenshots/anki-overview.png) includes subdecks. The first percentage column counts all cards. The second excludes suspended cards. **Done in** estimates when you will see the last new card at the current daily limit. **Total** and **Past Total** both show all-time study time. **Past Week** starts at Monday's study-day rollover.
 
-Select the sliders above the deck list to open **Anki settings**. The seven tabs cover Appearance, Review, Editing, Syncing, Backups, Third-Party Services and Experiments. Changes save as you go. Choose **?** for help with the current tab.
+Select the sliders above the deck list to open **UkiAnki settings**. The seven tabs cover Appearance, Review, Editing, Syncing, Backups, Third-Party Services and Experiments. Changes save as you go. Choose **?** for help with the current tab.
 
 Under **Review**, **Next day starts at** defaults to midnight (00:00) for a new Ukijiten collection. Existing collections keep their own hour. If your AnkiWeb collection uses 02:00, that time carries over when you download it. Changes to the hour sync with the collection. Answer keys and the choice of two or four buttons belong to this local profile.
 
@@ -153,7 +153,7 @@ Anki chooses the next card, calculates intervals and records each rating. The sc
 
 If the dictionary fades while you're studying, the question or answer, typed text and review history stay in place. Leaving the Anki pane or hiding the app for about eight seconds releases the idle Anki process. Active transfers and saves can finish. Undo is available for consecutive reviews in the open session. Syncing, closing the session or editing the collection can clear that history.
 
-To sync automatically when this profile opens and closes, enable the option under **Anki settings → Syncing**. When you return to a review after the session closes, Ukijiten then checks for changes from other devices before restoring your answer. If you already reviewed that card elsewhere, Anki selects the next card. You can keep studying offline if the server is unavailable.
+To sync automatically when this profile opens and closes, enable the option under **UkiAnki settings → Syncing**. When you return to a review after the session closes, Ukijiten then checks for changes from other devices before restoring your answer. If you already reviewed that card elsewhere, Anki selects the next card. You can keep studying offline if the server is unavailable.
 
 ![Reviewing a sample card for 浮く beside Japanese and English dictionary entries in the Tavern theme](docs/screenshots/anki.png)
 

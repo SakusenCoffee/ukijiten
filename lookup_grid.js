@@ -57,7 +57,7 @@ const lookupViewChoices = new Map([
   ['stats', {label:'Profile', icon:'reading-stats-button', render:'showReadingStats'}],
   ['translation', {label:'Translation', icon:'translation-button', render:'openTranslation'}],
   ['capture', {label:'Screen OCR', icon:'screen-ocr-button', render:'openScreenOcr'}],
-  ['anki', {label:'Anki', icon:'anki-button', render:'showAnkiPane'}],
+  ['anki', {label:'UkiAnki', icon:'anki-button', render:'showAnkiPane'}],
   ['dictionaries', {label:'Dictionary settings', icon:'dictionaries', render:'showDictionarySettings'}],
   ['settings', {label:'Settings', icon:'settings', render:'showSettings'}],
 ]);

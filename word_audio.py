@@ -105,6 +105,15 @@ def save_preferences(directory, data):
     return values
 
 
+def update_preferences(directory, changes, connection):
+    """Merge on the UI thread so a stale audio form cannot change the destination."""
+    if not isinstance(changes, dict) or ('anki_target' in changes and changes['anki_target'] not in ('private', 'connect')):
+        raise ValueError('Invalid audio or card destination settings.')
+    addon = connection.get('enabled') and connection.get('backend') == 'connect'
+    current = load_preferences(directory, addon)
+    return save_preferences(directory, {**current, **changes})
+
+
 def validate_endpoint(url):
     location = urlsplit(url)
     if location.scheme not in ('http', 'https') or not location.hostname:
@@ -417,7 +426,7 @@ def pitch_categories(entry):
 
 def make_note(settings, entry):
     if not settings['deck'] or not settings['model'] or not settings['fields']:
-        raise ValueError('Choose an Anki deck and note type in Dictionaries → Audio & Anki.')
+        raise ValueError('Choose an Anki deck and note type in Dictionaries → Audio & UkiAnki.')
     expression = html.escape(entry['term'])
     reading = html.escape(entry.get('reading') or entry['term'])
     glossary = html.escape(entry.get('glossary', '')).replace('\n', '<br>')

@@ -113,7 +113,7 @@ def available_decks(config):
     names = set()
     for source in collection_paths(config):
         if config['backend'] == 'private' and not Path(source).is_file():
-            raise ValueError('Open Anki in Ukijiten to sync or import your decks first.')
+            raise ValueError('Open UkiAnki to sync or import your decks first.')
         with closing(sqlite3.connect(Path(source).expanduser().resolve().as_uri() + '?mode=ro', uri=True)) as db:
             names.update(name.replace('\x1f', '::') for (name,) in db.execute('SELECT name FROM decks'))
     return sorted(names)

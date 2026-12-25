@@ -136,13 +136,23 @@ function enableDictionaryDragging(list, row, persist) {
   };
   row.ondragend = () => { list.draggedRow = null; };
 }
+function setPopupSources(area, paths, enabled) {
+  const changed = new Set(paths);
+  // A single archive can provide both words and characters.
+  for (const input of area.closest('.dictionary-settings-dashboard').querySelectorAll('[data-popup-source]')) {
+    if (changed.has(input.dataset.popupSource)) input.checked = enabled;
+  }
+  app.popup_preference('dictionary', JSON.stringify({paths, enabled}));
+}
+
 function appendCharacterSelectors(area,values,dictionaries,main){
   for(const [kind,title] of [['kanji','Kanji / Hanzi dictionaries'],['kanji_frequency','Kanji / Hanzi frequency']]){
     const candidates=dictionaries.filter(dictionary=>dictionary[kind]);if(!candidates.length&&!main)continue;
     const group=makeSettingsSection(main&&kind==='kanji'?'Kanji / Hanzi':title,(main?'dictionary-':'popup-')+kind);
     group.className='metadata-selector';group.dataset.kind=kind;
-    if (main) dictionaryBulkActions(group, kind, candidates.length,
-      enabled => app.dictionary_action('all', JSON.stringify({kind, enabled})));
+    dictionaryBulkActions(group, main ? kind : 'popup-'+kind, candidates.length,
+      enabled => main ? app.dictionary_action('all', JSON.stringify({kind, enabled}))
+        : setPopupSources(area, candidates.map(item => item.path), enabled));
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
     if (!candidates.length) {
       const empty = document.createElement('p');empty.className='settings-intro';empty.textContent='No sources installed.';list.append(empty);
@@ -154,7 +164,8 @@ function appendCharacterSelectors(area,values,dictionaries,main){
       const name=document.createElement('span');name.textContent=dictionary.title;
       const input=document.createElement('input');input.type='checkbox';input.checked=main?dictionary.enabled:!values.disabled_paths.includes(dictionary.path);
       input.setAttribute('aria-label','Enable '+dictionary.title);
-      input.onchange=()=>main?app.dictionary_action('toggle',JSON.stringify({id:dictionary.id,enabled:input.checked})):app.popup_preference('dictionary',JSON.stringify({path:dictionary.path,enabled:input.checked}));
+      if (!main) input.dataset.popupSource=dictionary.path;
+      input.onchange=()=>main?app.dictionary_action('toggle',JSON.stringify({id:dictionary.id,enabled:input.checked})):setPopupSources(area,[dictionary.path],input.checked);
       label.append(name,input);row.append(label);
       if(main){
         row.dataset.id = dictionary.id;
@@ -177,7 +188,7 @@ function appendMetadataSelectors(area,values,dictionaries,prefix,save) {
     group.className='metadata-selector';group.dataset.kind=capability;
     const list=document.createElement('div');list.className='metadata-source-list';group.append(list);
     const candidates=dictionaries.filter(dictionary=>dictionary[capability]).sort((a,b)=>(rank.get(a.path)??-1)-(rank.get(b.path)??-1));
-    if (prefix === 'main_') dictionaryBulkActions(group, capability, candidates.length, enabled => {
+    dictionaryBulkActions(group, prefix ? capability : 'popup-'+capability, candidates.length, enabled => {
       const inputs = [...list.querySelectorAll('input[data-metadata-key]')];
       inputs.forEach(input => input.checked = enabled);
       values[key] = enabled ? inputs.map(input => input.dataset.path) : [];
@@ -209,7 +220,6 @@ let cancelScanHotkeyCapture=()=>{};
 function setPopupPreferences(values) { Object.assign(settingsSectionState,values.section_states||{});scannerConfig = values; configureEntryContent(values); window.dispatchEvent(new Event('popup-preferences')); }
 function setupPopupAppearance(area, values, save) {
   const section = area.querySelector('[data-section=popup-popup]');
-  section.querySelector('summary').textContent = 'Appearance';
   const grid = document.createElement('div');
   grid.className = 'popup-appearance';
   const controls = document.createElement('div');
@@ -280,7 +290,6 @@ function setupPopupAppearance(area, values, save) {
     });
   }
   section.addEventListener('toggle',togglePreview);
-  if (!Object.hasOwn(settingsSectionState,'popup-popup')) section.open = true;
   if (section.open) togglePreview();
   theme.disabled = true;
   themeCommand('state').then(state => {
@@ -302,10 +311,46 @@ function setupPopupAppearance(area, values, save) {
 function showPopupSettings(values, dictionaries) {
   closeSettings();
   setPopupPreferences(values);
-  const area=createAppPage('Popup settings','popup');
-  const back=document.createElement('button');back.textContent='← Dictionaries';back.onclick=()=>app.dictionaries();const navigation=document.createElement('div');navigation.className='settings-navigation';navigation.append(back);area.append(navigation);
-  const title=document.createElement('h2');title.textContent='Popup settings';area.append(title);
-  function section(title){const h=document.createElement('h3');h.textContent=title;area.append(h);}
+  const area=createAppPage('UkiYomi','popup');
+  const page = document.createElement('div');
+  page.className = 'reading-stats dictionary-settings-dashboard';
+  area.append(page);
+  const heading = document.createElement('header');
+  heading.className = 'stats-section-head popup-heading';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.title = 'Back to Dictionaries';
+  back.setAttribute('aria-label',back.title);
+  back.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
+  back.onclick = () => app.dictionaries();
+  const title = document.createElement('h2');
+  title.textContent = 'UkiYomi';
+  heading.append(back, title);
+  const card = parent => {
+    const surface = document.createElement('section');
+    surface.className = 'stats-surface';
+    parent.append(surface);
+    return surface;
+  };
+  const section = (parent, title, key) => {
+    const group = makeSettingsSection(title,key);
+    group.className='metadata-selector';
+    if (!Object.hasOwn(settingsSectionState,key)) group.open=true;
+    parent.append(group);
+    return group;
+  };
+  page.append(heading);
+  const scanning = section(card(page),'Scanning','popup-scanning');
+  const scanGrid = document.createElement('div');
+  scanGrid.className = 'popup-scan-grid';
+  scanning.append(scanGrid);
+  const columns = document.createElement('div');
+  columns.className = 'dictionary-settings-columns';
+  page.append(columns);
+  const terms = section(card(columns),'Dictionaries','popup-terms');
+  const sources = card(columns);
+  sources.classList.add('dictionary-source-settings');
+  let group = scanGrid;
   function save(key,value){
     scannerConfig[key]=value;
     area.querySelector('.popup-sample')?.refresh();
@@ -327,10 +372,9 @@ function showPopupSettings(values, dictionaries) {
       input.onchange=null;
       label.append(output);
     }
-    area.append(label);
+    group.append(label);
     return input;
   }
-  section('Scanning');
   row('Enable hover scanning','enabled','checkbox');
   const hotkeyRow=document.createElement('div');hotkeyRow.className='settings-row';
   const hotkeyLabel=document.createElement('span');hotkeyLabel.textContent='Scan input';
@@ -360,9 +404,11 @@ function showPopupSettings(values, dictionaries) {
     document.addEventListener('keydown',down,true);document.addEventListener('keyup',up,true);document.addEventListener('mousedown',mouse,true);document.addEventListener('contextmenu',block,true);window.addEventListener('blur',cancel);
   };
   clear.onclick=()=>{cancelScanHotkeyCapture();save('scan_hotkey',[]);display();};
-  hotkeyButtons.append(record,clear);hotkeyRow.append(hotkeyLabel,hotkeyButtons);area.append(hotkeyRow);
+  hotkeyButtons.append(record,clear);hotkeyRow.append(hotkeyLabel,hotkeyButtons);group.append(hotkeyRow);
   row('Scan delay (ms)','scan_delay','number',0,2000);row('Scan length (characters)','scan_length','number',1,48);
-  section('Popup');
+  appendMetadataSelectors(sources,values,dictionaries,'',save);
+  appendCharacterSelectors(sources,values,dictionaries,false);
+  group=section(sources,'Appearance','popup-popup');
   row('Match dictionary background','match_pane','checkbox');
   row('Background color','background_color','color');
   row('Background opacity','opacity','range',0,100);
@@ -371,41 +417,33 @@ function showPopupSettings(values, dictionaries) {
   row('Image blur','image_blur','range',0,40);
   row('Width (px)','popup_width','number',280,1200);
   row('Height (px)','popup_height','number',180,1000);
-  appendMetadataSelectors(area,values,dictionaries,'',save);
-  section('Dictionaries');
-  const dictionaryOptions=document.createElement('div');dictionaryOptions.id='popup-dictionary-options';
-  area.append(dictionaryOptions);
-  const actions=document.createElement('div');actions.className='settings-source-buttons';dictionaryOptions.append(actions);
-  const list=document.createElement('div');list.id='popup-dictionary-list';dictionaryOptions.append(list);
+  const list=document.createElement('div');
+  list.id='popup-dictionary-list';
+  terms.append(list);
   const order=new Map((values.dictionary_order||[]).map((path,index)=>[path,index]));
-  dictionaries.sort((a,b)=>(order.get(a.path)??order.size)-(order.get(b.path)??order.size));
-  const toggles=[];
+  const words=dictionaries.filter(isWordDictionary).sort((a,b)=>(order.get(a.path)??order.size)-(order.get(b.path)??order.size));
+  dictionaryBulkActions(terms,'popup-terms',words.length,enabled=>setPopupSources(terms,words.map(item=>item.path),enabled));
+  if (!words.length) {
+    const empty=document.createElement('p');
+    empty.className='settings-intro';
+    empty.textContent='Add a dictionary in Dictionaries to use it here.';
+    list.append(empty);
+  }
   const persistOrder=()=>save('dictionary_order',[...list.children].map(row=>row.dataset.path)
     .concat(dictionaries.filter(item=>!isWordDictionary(item)).map(item=>item.path)));
-  let dragging=null;
-  for(const dictionary of dictionaries.filter(isWordDictionary)){
-    const row=document.createElement('div');row.className='settings-row popup-dictionary-row';row.dataset.path=dictionary.path;row.draggable=true;
+  for(const dictionary of words){
+    const row=document.createElement('div');row.className='settings-row popup-dictionary-row';row.dataset.path=dictionary.path;
     const label=document.createElement('label');label.className='popup-dictionary-label';
     const name=document.createElement('span');name.textContent=dictionary.title;
     const input=document.createElement('input');input.type='checkbox';input.checked=!values.disabled_paths.includes(dictionary.path);
-    input.onchange=()=>app.popup_preference('dictionary',JSON.stringify({path:dictionary.path,enabled:input.checked}));
-    label.append(name,input);row.append(label);toggles.push(input);
+    input.dataset.popupSource=dictionary.path;
+    input.onchange=()=>setPopupSources(terms,[dictionary.path],input.checked);
+    label.append(name,input);row.append(label);
     const moves=document.createElement('div');moves.className='popup-order-buttons';
-    for(const [text,direction] of [['↑',-1],['↓',1]]){
-      const button=document.createElement('button');button.textContent=text;button.title=direction<0?'Move dictionary up':'Move dictionary down';button.setAttribute('aria-label',button.title+' — '+dictionary.title);
-      button.onclick=()=>{if(direction<0&&row.previousElementSibling)list.insertBefore(row,row.previousElementSibling);if(direction>0&&row.nextElementSibling)list.insertBefore(row.nextElementSibling,row);persistOrder();};moves.append(button);
-    }
+    appendDictionaryMoves(moves,list,row,dictionary.title,persistOrder);
     row.append(moves);list.append(row);
-    row.ondragstart=event=>{dragging=row;event.dataTransfer.setData('text/plain',dictionary.path);event.dataTransfer.effectAllowed='move';};
-    row.ondragover=event=>{if(dragging&&dragging!==row)event.preventDefault();};
-    row.ondrop=event=>{event.preventDefault();if(dragging&&dragging!==row){const after=event.clientY>row.getBoundingClientRect().top+row.offsetHeight/2;list.insertBefore(dragging,after?row.nextSibling:row);persistOrder();}};
-    row.ondragend=()=>dragging=null;
+    enableDictionaryDragging(list,row,persistOrder);
   }
-  for(const [text,enabled] of [['Enable all',true],['Disable all',false]]){
-    const button=document.createElement('button');button.textContent=text;button.onclick=()=>{for(const input of toggles){input.checked=enabled;input.onchange();}};actions.append(button);
-  }
-  appendCharacterSelectors(area,values,dictionaries,false);
-  collapseSettingsSections(area,'popup');
   setupPopupAppearance(area,values,save);
 }
 
@@ -570,7 +608,7 @@ function showDictionarySettings(values,dictionaries,notice='',groups={names:['Ma
   tool(imports, 'add', 'add', 'Add ZIPs', () => app.dictionary_action('add','null'));
   tool(imports, 'download', 'download', 'Download', openDownloadDialog);
   tool(imports, 'import', 'import', 'Import from Yomitan', () => openCollectionDialog());
-  tool(navigation, 'popup-settings', 'popup', 'Popup settings', () => app.popup_settings());
+  tool(navigation, 'popup-settings', 'popup', 'UkiYomi', () => app.popup_settings());
   tool(navigation, 'collapse-settings', 'collapse', 'Collapse defaults', () => app.collapse_settings());
   card.prepend(tools);
   page.append(heading, card);

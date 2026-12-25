@@ -48,7 +48,7 @@ from capture_games import CaptureGames, profile_source
 from image_edit_library import ImageEditLibrary
 from popup_settings import PopupSettings, CONTENT_KEYS
 from word_actions import WordActions
-from word_audio import save_preferences as save_audio_preferences
+from word_audio import update_preferences as update_audio_preferences
 from theme_library import ThemeLibrary, avatar_style
 from PySide6.QtGui import QShortcut, QKeySequence
 from entry_fonts import font_choices, normalize_font, normalize_entry_order
@@ -300,6 +300,7 @@ class Bridge(QObject):
     capture_opened = Signal(str)
     capture_updated = Signal(str, str)
     word_reply = Signal(str, str)
+    word_target_changed = Signal(str)
     theme_changed = Signal(str)
     frame_changed = Signal(str)
     popup_content = Signal(str, str, bool, str)
@@ -405,7 +406,10 @@ class Bridge(QObject):
     @Slot(str, result=str)
     def save_word_preferences(self, raw):
         try:
-            save_audio_preferences(CONFIG_DIR, json.loads(raw))
+            changes = json.loads(raw)
+            saved = update_audio_preferences(CONFIG_DIR, changes, self.owner.dictionary_sources.values['anki'])
+            if 'anki_target' in changes:
+                self.word_target_changed.emit(saved['anki_target'])
         except (ValueError, TypeError, OSError) as error:
             return str(error)
         return ''
@@ -993,7 +997,8 @@ class Bridge(QObject):
         # Share the popup's styles without starting a second Qt WebChannel or lookup worker.
         head = (ROOT / 'popup_page.html').read_text().split('</style>', 1)[0]
         return head + popup_styles() + """</style></head><body>
-          <div id="popup-background"></div><header><span id="popup-title">Dictionary lookup</span>×</header>
+          <div id="popup-background"></div><header><span id="popup-title">UkiYomi</span>
+          <button type="button" id="close" tabindex="-1" aria-hidden="true">×</button></header>
           <main id="content"><article><small>JMdict</small><h2>読む</h2>
           <div class="reading">よむ</div><div class="definition">to read<blockquote>本を読む。</blockquote></div>
           </article></main></body></html>"""
@@ -1246,7 +1251,7 @@ class FloatingDictionary(QWidget):
         self.character_worker.ready.connect(self.show_character_results)
         QApplication.instance().aboutToQuit.connect(self.character_worker.shutdown)
         self.popup_history=[]
-        self.popup_title='Dictionary lookup'
+        self.popup_title='UkiYomi'
         self.metadata_cache=MetadataCache(database_path)
         for worker in (self.lookup_worker,self.secondary_worker,self.hover_worker):
             worker.metadata_cache=self.metadata_cache
@@ -2879,7 +2884,7 @@ class FloatingDictionary(QWidget):
             except (ValueError, TypeError): continue
             if definition is None: continue
             chunks.append(f'<article data-dictionary-id="{did}"><small>{html.escape(title)}</small><h2 data-headword="{html.escape(term,quote=True)}">{headword_markup(term)}</h2><div class="reading">{html.escape(reading)}</div>{pitches.get((term,reading), "")}<div class="definition">{definition}</div></article>')
-        self.show_popup_markup(''.join(chunks),'Dictionary lookup')
+        self.show_popup_markup(''.join(chunks),'UkiYomi')
 
     def show_popup_markup(self, markup, title):
         self.popup_requested=True

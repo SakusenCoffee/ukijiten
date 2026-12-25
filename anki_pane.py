@@ -252,7 +252,7 @@ class AnkiPane(QObject):
         def load_profile(message=''):
             nonlocal notice
             notice = message
-            self.run(lambda: request('home'), profile_loaded, 'Opening Anki…')
+            self.run(lambda: request('home'), profile_loaded, 'Opening UkiAnki…')
 
         def profile_loaded(home):
             self.update_home(home)

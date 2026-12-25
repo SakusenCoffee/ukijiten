@@ -103,23 +103,23 @@ function ankiStudyTime(ms) {
 }
 
 function showAnkiPane() {
-  const area = createAppPage('Anki','anki');
+  const area = createAppPage('UkiAnki','anki');
   const pane = document.createElement('section');
   area.append(pane);
   pane.id = 'uki-anki';
   pane.tabIndex = -1;
-  pane.setAttribute('aria-label','Anki');
+  pane.setAttribute('aria-label','UkiAnki');
   pane.innerHTML = [
     '<div class="anki-head">',
       '<button id="anki-home" title="Decks" aria-label="Decks" hidden>'+ankiGlyph('back')+'</button>',
-      '<h2>Anki</h2>',
+      '<h2>UkiAnki</h2>',
       '<button id="anki-pref-help-button" aria-label="Settings help" title="Settings help" aria-expanded="false" hidden>?</button>',
       '<div class="anki-actions" hidden>',
         '<button id="anki-import" title="Import an Anki deck (.apkg)">'+ankiGlyph('import')+'<span>Import deck…</span></button>',
         '<button id="anki-login" class="anki-primary" title="Log in to AnkiWeb" aria-label="Log in to AnkiWeb">'+ankiGlyph('login')+'<span>Log in to AnkiWeb</span></button>',
       '</div>',
       '<button id="anki-refresh" title="Refresh decks" aria-label="Refresh decks" hidden>'+ankiGlyph('refresh')+'</button>',
-      '<button id="anki-settings" title="Anki settings" aria-label="Anki settings" aria-expanded="false" aria-controls="anki-preferences" hidden>'+ankiGlyph('settings')+'</button>',
+      '<button id="anki-settings" title="UkiAnki settings" aria-label="UkiAnki settings" aria-expanded="false" aria-controls="anki-preferences" hidden>'+ankiGlyph('settings')+'</button>',
       '<button id="anki-overview-browse" title="Browse" aria-label="Browse" hidden>'+ankiGlyph('browse')+'<span>Browse</span></button>',
       '<button id="anki-overview-options" title="Deck options" aria-label="Deck options" hidden>'+ankiGlyph('gear')+'</button>',
       '<button id="anki-undo" aria-label="Undo review" aria-keyshortcuts="Control+Z Meta+Z" hidden>'+ankiGlyph('undo')+'<span>Undo</span></button>',
@@ -127,7 +127,7 @@ function showAnkiPane() {
       '<button id="anki-sync" hidden>'+ankiGlyph('sync')+'<span>Sync</span></button>',
       '<button id="anki-logout" title="Sign out of AnkiWeb" aria-label="Sign out of AnkiWeb" aria-expanded="false" aria-controls="anki-signout" hidden>'+ankiGlyph('logout')+'</button>',
     '</div>',
-    '<section id="anki-preferences" aria-label="Anki settings" hidden></section>',
+    '<section id="anki-preferences" aria-label="UkiAnki settings" hidden></section>',
     '<div id="anki-signout" role="group" aria-label="Sign out of AnkiWeb" hidden>',
       '<span></span><button id="anki-confirm-logout">Sign out</button><button id="anki-cancel-logout">Cancel</button>',
     '</div>',
@@ -194,7 +194,7 @@ function showAnkiPane() {
         '<form class="anki-search"><input type="search" id="anki-query" autocomplete="off" placeholder="Search cards" aria-label="Search cards"><button>Search</button></form>',
         '<span class="anki-position"></span>',
       '</div>',
-      '<div id="anki-card" aria-label="Anki card"></div>',
+      '<div id="anki-card" aria-label="UkiAnki card"></div>',
       '<div class="anki-empty" hidden>No matching cards</div>',
       '<div class="anki-controls">',
         '<button id="anki-previous" aria-label="Previous card" title="Previous card">'+ankiGlyph('back')+'</button>',
@@ -707,7 +707,7 @@ function showAnkiPane() {
     const welcome = home && !state.decks.length && state.deckVersion > 0;
     const settings = mode === 'settings';
     pane.dataset.mode = mode;
-    text($('.anki-head h2'), settings ? 'Anki settings' : 'Anki');
+    text($('.anki-head h2'), settings ? 'UkiAnki settings' : 'UkiAnki');
     $('#anki-pref-help-button').hidden = !settings || !state.settingsPage || !!state.prompt;
     const config = state.preferences;
     pane.style.zoom = String((config.uiScale || 100) / 100);

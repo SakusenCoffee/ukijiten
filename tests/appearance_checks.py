@@ -309,6 +309,8 @@ def check_appearance(window, root, js, wait_until):
         'model':'Test note','fields':{'Word':'{expression}','Sentence':'{sentence}'}}]}}
     export.write_text(json.dumps({'version':1,'options':{'profiles':[{'options':profile}]}}))
     window.open_manager()
+    wait("!!document.getElementById('dictionary-audio')")
+    js("document.getElementById('dictionary-audio').click()")
     wait("!!document.querySelector('.audio-settings:not([inert]) .audio-import')")
     with patch.object(window.screen_ocr,'yomitan_resources',return_value=root), \
             patch.object(QFileDialog,'getOpenFileName',return_value=(str(export),'')):

@@ -75,9 +75,9 @@ Frame capture and overlay placement are separate. The game can produce a valid p
 
 ### Overlay selection
 
-With the standard install Ukijiten uses its own dictionary popup, imported ZIPs and **Popup settings**. This mode does not require a second browser. An existing compatible Yomitan helper provides the external overlay and its own gesture settings. The helper is a separate installation. Use **Yomitan options** in that mode to manage the extension.
+With the standard install Ukijiten uses its own dictionary popup, imported ZIPs and **UkiYomi**. This mode does not require a second browser. An existing compatible Yomitan helper provides the external overlay and its own gesture settings. The helper is a separate installation. Use **Yomitan options** in that mode to manage the extension.
 
-To use your browser's Anki fields, open **Dictionaries → Audio & Anki → Load settings file…** and select the Yomitan settings export. The compatible helper applies the import to its active profile. Check the deck and fields under **Yomitan options → Anki**. See [Anki settings](audio.md) for the import scope.
+To use your browser's Anki fields, open **Dictionaries → Audio & UkiAnki → Load settings file…** and select the Yomitan settings export. The compatible helper applies the import to its active profile. Check the deck and fields under **Yomitan options → Anki**. See [UkiAnki settings](audio.md) for the import scope.
 
 For a note containing just the sentence around the selected word, use `{sentence}` or the `{cloze-prefix}`, `{cloze-body}` and `{cloze-suffix}` fields. The helper follows the profile's enabled punctuation when it separates OCR sentences. The full scan stays visible in **Scanned text**.
 

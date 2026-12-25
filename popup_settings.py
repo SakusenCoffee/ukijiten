@@ -66,8 +66,11 @@ class PopupSettings:
     def update(self,key,value):
         if key=='dictionary':
             disabled=set(self.values['disabled_paths'])
-            if value['enabled']:disabled.discard(value['path'])
-            else:disabled.add(value['path'])
+            paths=value.get('paths', [value.get('path')])
+            if not isinstance(paths,list) or not all(isinstance(path,str) for path in paths):
+                return
+            if value['enabled']:disabled.difference_update(paths)
+            else:disabled.update(paths)
             self.values['disabled_paths']=sorted(disabled)
         elif key in ('dictionary_order','scan_hotkey','frequency_paths','pitch_paths','main_frequency_paths','main_pitch_paths','frequency_order','pitch_order','main_frequency_order','main_pitch_order','main_collapsed_paths') and isinstance(value,list):
             self.values[key]=list(dict.fromkeys(v for v in value if isinstance(v,str)))
