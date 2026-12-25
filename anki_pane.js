@@ -32,7 +32,7 @@ function reconnectAnkiPane() {
 }
 
 // Resolve the dictionary's actual entry styles. This also picks up Book's
-// serif type, custom entry colors, and a dictionary theme separate from Main.
+// serif type, custom entry colors, and a dictionary theme separate from the app.
 function ankiCardAppearance() {
   const doc = window.top.document;
   const sample = doc.createElement('div');
@@ -154,6 +154,11 @@ function showAnkiPane() {
         '<button id="anki-options-close" title="Close deck options" aria-label="Close deck options">'+ankiGlyph('close')+'</button>',
       '</div>',
       '<div id="anki-options-surface"></div>',
+      '<div id="anki-discard" role="group" aria-labelledby="anki-discard-title" hidden>',
+        '<strong id="anki-discard-title"></strong>',
+        '<div><button id="anki-keep-options" class="anki-primary">Keep editing</button>',
+        '<button id="anki-discard-options">Discard changes</button></div>',
+      '</div>',
       '<form id="anki-filtered" hidden></form>',
     '</section>',
     '</div>',
@@ -317,6 +322,8 @@ function showAnkiPane() {
     $('#anki-'+action).onclick = () => act(action);
   }
   $('#anki-options-close').onclick = () => act('home');
+  $('#anki-keep-options').onclick = () => act('keepOptions');
+  $('#anki-discard-options').onclick = () => act('discardOptions');
   function buildFiltered(data) {
     // Filtered decks use a different form in Anki. Keep both searches and
     // the original enum values, including FSRS-only retrievability orders.
@@ -704,7 +711,15 @@ function showAnkiPane() {
            minutes+' '+(minutes===1?'minute':'minutes'));
     }
     filtered.hidden = !hasFilter;
-    editor.hidden = !editing || hasFilter;
+    const discard = $('#anki-discard'), asking = editing && !!state.discardPrompt;
+    const focusAnswer = asking && discard.hidden;
+    editor.hidden = !editing || hasFilter || asking;
+    discard.hidden = !asking;
+    $('.anki-home').inert = asking;
+    if (asking) {
+      text($('#anki-discard-title'),state.discardPrompt);
+      if (focusAnswer) $('#anki-keep-options').focus({preventScroll:true});
+    }
     if (editing) text($('.anki-options-heading h3'),state.deck);
     if (hasFilter && filtered.dataset.did !== state.options.id) buildFiltered(state.options);
     if (!editing) filtered.dataset.did = '';

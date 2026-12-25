@@ -1,7 +1,7 @@
 // The floating window and lookup popup share one set of appearance preferences.
 // Frames consume border-box space, so changing their width never scales text.
 let paneThemes = {};
-const plainFrame = {key:'main',name:'Main',theme:'main',enabled:false,width:1,sides:'1111',color:'#858ca3'};
+const plainFrame = {key:'main',name:'Default',theme:'main',enabled:false,width:1,sides:'1111',color:'#858ca3'};
 let lastPanelShape = '';
 let frameObserver;
 let panelPreviewTint = '';

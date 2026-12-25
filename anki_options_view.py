@@ -127,8 +127,15 @@ class _Page(QWebEnginePage):
 
     def javaScriptConfirm(self, origin, message):
         view = self.parent()
-        if view.suspended:
-            QTimer.singleShot(0, view, view.freeze)
+        if view.checking_close:
+            # Anki calls confirm() from deckOptionsPendingChanges(). Do not
+            # wait in a nested event loop here. It prevents WebChannel from
+            # detaching the editor when the learner returns to the dictionary.
+            # Keep the draft until an explicit discard in the outer pane.
+            view.checking_close = False
+            QTimer.singleShot(0, view, lambda: view.ask_discard(message))
+            return False
+        if view.suspended or view.stopped:
             return False
         return editor_confirmation(view, message, True)
 
@@ -265,10 +272,13 @@ class _EditorFiles(QWebEngineUrlSchemeHandler):
 
 
 class DeckOptionsView(PaneSurface):
+    discard_requested = Signal(str)
+
     def __init__(self, reviewer, did, appearance, parent):
         super().__init__(parent)
         self.appearance = appearance
         self.question = None
+        self.checking_close = False
         self.stopped = self.ready = self.saving = self.suspended = False
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet('QWebEngineView {background:transparent}')
@@ -318,14 +328,22 @@ class DeckOptionsView(PaneSurface):
         self.page().runJavaScript(theme_script(appearance))
 
     def request_close(self):
-        if self.saving or self.question:
+        if self.stopped or self.saving or self.question or self.checking_close:
             return
         if not self.ready:
             self.handler.closed.emit(self.handler.saved)
         else:
-            # The editor itself detects unchanged / reverted forms and asks
-            # before discarding any actual edits.
+            # Let Anki distinguish unsaved edits from a reverted form.
+            self.checking_close = True
             self.page().runJavaScript('anki.deckOptionsPendingChanges()')
+
+    def ask_discard(self, message):
+        if self.stopped:
+            return
+        if self.suspended:
+            self.freeze()
+        else:
+            self.discard_requested.emit(message)
 
     def suspend(self):
         self.suspended = True

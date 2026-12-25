@@ -13,6 +13,13 @@ class ThemesTest(unittest.TestCase):
         self.legacy = self.path/'style.css'
         self.library = ThemeLibrary(self.path, self.legacy)
 
+    def test_default_name_keeps_the_existing_theme_id_and_frame(self):
+        self.library.change('frame', {'key':'main', 'width':8})
+        restored = ThemeLibrary(self.path, self.legacy)
+        self.assertEqual(restored.choices()['themes']['main'], 'Default')
+        self.assertEqual(restored.frame()['name'], 'Default')
+        self.assertEqual(restored.frame()['width'], 8)
+
     def test_border_preferences_are_per_theme_and_preserve_disabled_sides(self):
         self.assertFalse(self.library.frame()['enabled'])
         self.library.change('select', {'name':'midnight'})
@@ -146,7 +153,7 @@ class ThemesTest(unittest.TestCase):
 
     def test_bad_theme_names_and_css_do_not_change_the_current_style(self):
         original = self.library.state()
-        for title in ('', '   ', 'a'*81, 'main', 'Tavern'):
+        for title in ('', '   ', 'a'*81, 'default', 'Tavern'):
             self.assertRaises(ValueError, self.library.change, 'save', {'name': title, 'values': original['current']})
         for source in (False, 'x' * 1048577):
             self.assertRaises(ValueError, self.library.change, 'apply', {'values': {'source':source}})

@@ -241,6 +241,13 @@
   line-height:1.5;
 }
 #anki-options-surface {flex:1;min-height:100px;min-width:0}
+#uki-anki #anki-discard {
+  flex:1;min-height:0;overflow:auto;
+  display:flex;flex-direction:column;align-items:center;justify-content:safe center;
+  gap:1.2em;padding:1.5em .5em;text-align:center;
+}
+#anki-discard strong {font-size:1.1em}
+#anki-discard > div {display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 #anki-prompt {flex:1;min-height:200px;min-width:0}
 #uki-anki .anki-overview {
   flex:none;

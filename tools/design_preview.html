@@ -140,7 +140,7 @@ const controls = [
     ['Blur',{value:5,max:24,unit:'px'}],['Opacity',{value:78,max:100,unit:'%'}]
   ]],
   ['Themes', [
-    ['Main',Object.keys(themes)],['Dictionary',['Match main',...Object.keys(themes)]],
+    ['App',Object.keys(themes)],['Dictionary',['Match app',...Object.keys(themes)]],
     ['Lookup popup',['Match dictionary',...Object.keys(themes)]],
     ['Animation',['Off','Snow','Sakura','Rain','Thunderstorm']],['Include side pane',true],
     ['Except when faded',true],['Border',false],['Width (px)',1],['Match sides',true]
@@ -170,7 +170,7 @@ const sections = controls.map(([name, fields], index) => {
     body.append(label);
     if (Array.isArray(initial)) {
       for (const item of initial) input.add(new Option(item));
-      if (name === 'Themes' && caption === 'Main') {
+      if (name === 'Themes' && caption === 'App') {
         input.id = 'pref-theme';
         input.onchange = () => setTheme(input.value);
       }

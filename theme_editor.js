@@ -99,10 +99,10 @@ function appendThemeSettings(before) {
   const section = makeSettingsSection('Themes','main-themes');
   section.insertAdjacentHTML('beforeend', `
     <div class="controls-row theme-quick" role="group" aria-label="Themes">
-      <label class="theme-picker"><span>Main</span><select data-scope="source" aria-label="Main theme"></select></label>
+      <label class="theme-picker"><span>App</span><select data-scope="source" aria-label="App theme"></select></label>
       <label class="theme-picker"><span>Dictionary</span><select data-scope="dictionary" aria-label="Dictionary theme"></select></label>
       <label class="theme-picker"><span>Lookup popup</span><select data-scope="popup" aria-label="Lookup popup theme"></select></label>
-      <button type="button" class="theme-reset" title="Restore Main">Reset</button>
+      <button type="button" class="theme-reset" title="Restore Default">Reset</button>
       <button type="button" data-do="remove" hidden>Delete theme</button>
     </div>`);
   before.before(section);
@@ -121,7 +121,7 @@ function appendThemeSettings(before) {
       const view = main ? state.current : state.current.views?.[scope];
       const preset = main ? active : view?.preset;
       select.replaceChildren(...Object.entries(state.themes).map(([id,title])=>new Option(title,id)));
-      if (!main) select.prepend(new Option(scope === 'popup' ? 'Match dictionary' : 'Match main','follow'));
+      if (!main) select.prepend(new Option(scope === 'popup' ? 'Match dictionary' : 'Match app','follow'));
       if (state.presets.length) {
         const group = document.createElement('optgroup');
         group.label = 'Saved themes';

@@ -41,6 +41,7 @@ class AnkiPane(QObject):
         self.overview = self.options = None
         self.timebox = None
         self.after_options = None
+        self.discard_prompt = ''
         self.return_to = 'home'
         self.suspended = self.obscured = self.saving_input = False
         self.typed_answer = ''
@@ -64,6 +65,7 @@ class AnkiPane(QObject):
             back=self.back, reviewed=self.reviewer.reviewed, ready=self.card_ready,
             cardDeck=self.card.deck if self.card else '', typing=self.typing_answer(),
             preferences=self.preferences, overview=self.overview, options=self.options,
+            discardPrompt=self.discard_prompt,
             timebox=self.timebox,
             prompt=isinstance(self.view, (InlinePrompt, PackagePicker)), surfaceVersion=self.surface_version,
             remaining=self.card.remaining if self.card and self.mode == 'study' else [],
@@ -146,6 +148,8 @@ class AnkiPane(QObject):
 
     def detach(self):
         self.token = ''
+        self.after_options = None
+        self.discard_prompt = ''
         self.stop_advancing()
         if self.syncing:
             self.window.sync_focus()
@@ -266,6 +270,7 @@ class AnkiPane(QObject):
         self.run(reopen, resumed, 'Opening Anki…')
 
     def release_view(self):
+        self.discard_prompt = ''
         self.card_ready = self.positioned = self.on_page = self.want_focus = False
         if self.view:
             self.surface_version += 1
@@ -315,10 +320,21 @@ class AnkiPane(QObject):
         if self.busy or self.suspended or isinstance(self.view, PackagePicker):
             return
         if self.mode == 'options':
+            if self.discard_prompt:
+                if action == 'discardOptions':
+                    self.options_closed(False)
+                elif action in ('keepOptions', 'home'):
+                    self.discard_prompt = ''
+                    self.after_options = None
+                    self.update_visibility()
+                    self.emit_state()
+                return
             if action == 'saveFiltered' and self.options.get('filtered'):
                 self.run(lambda: self.reviewer.request('filtered', data), self.filtered_saved, 'Rebuilding…')
                 return
             if action not in ('home', 'options', 'select', 'overview', 'study', 'browse'):
+                return
+            if isinstance(self.view, DeckOptionsView) and (self.view.checking_close or self.view.saving):
                 return
             self.after_options = (action, data)
             if isinstance(self.view, DeckOptionsView):
@@ -400,6 +416,15 @@ class AnkiPane(QObject):
             self.view.handler.failed.connect(self.show_status)
             self.view.handler.ready.connect(self.update_visibility)
             self.view.handler.busy.connect(self.editor_busy)
+            self.view.discard_requested.connect(self.confirm_discard)
+        self.emit_state()
+
+    def confirm_discard(self, message):
+        if self.sender() is not self.view or not self.after_options or self.away():
+            self.after_options = None
+            return
+        self.discard_prompt = message or 'Discard changes?'
+        self.view.set_present(False)
         self.emit_state()
 
     def editor_busy(self, busy):
@@ -469,7 +494,7 @@ class AnkiPane(QObject):
         visible = bool(self.positioned and not self.away() and not self.suspended
                        and (self.card or self.mode == 'options' or isinstance(self.view, (InlinePrompt, PackagePicker))))
         if isinstance(self.view, DeckOptionsView):
-            visible = visible and self.view.ready and not self.view.suspended
+            visible = visible and self.view.ready and not self.view.suspended and not self.discard_prompt
         duration = self.window.settings['fade_in_ms' if visible else 'fade_out_ms'] if animate else 0
         self.view.set_present(visible, duration)
         if visible:

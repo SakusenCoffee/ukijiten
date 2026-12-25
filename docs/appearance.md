@@ -2,24 +2,24 @@
 
 ## Themes
 
-Open **Settings → Themes**. **Main** keeps the standard appearance. The other built-in themes are CSS files in [themes](../themes). Each uses the common [control rules](../themes/controls.css). Switching themes preserves your layout, image choices, dictionary order and other preferences.
+Open **Settings → Themes**. **Default** keeps the standard appearance. The other built-in themes are CSS files in [themes](../themes). Each uses the common [control rules](../themes/controls.css). Switching themes preserves your layout, image choices, dictionary order and other preferences.
 
 | Theme | Appearance |
 | --- | --- |
-| Main | Standard controls and colors |
+| Default | Standard controls and colors |
 | Tavern | Dark wood tones, brass edges and cream text |
 | Book | Black ink, textured paper and an illustrated book cover and binding |
 | Parchment | Warm paper and dark brown ink |
 | Evergreen | Deep green surfaces and light accents |
 | Midnight | Cool dark surfaces and pale highlights |
 
-Choose a theme from each dropdown. For example, use **Tavern** for Main, **Parchment** for Dictionary and **Midnight** for Lookup popup. Use **Match main** for Dictionary and **Match dictionary** for Lookup popup to link all three. The external Yomitan overlay has its own appearance settings.
+Choose a theme from each dropdown. For example, use **Tavern** for App, **Parchment** for Dictionary and **Midnight** for Lookup popup. Use **Match app** for Dictionary and **Match dictionary** for Lookup popup to link all three. The external Yomitan overlay has its own appearance settings.
 
 ## Pane color and borders
 
 Each theme has a pane color. Changing themes preserves the opacity set under **Settings → Main pane**. At 0% the tint is invisible. The image and avatar settings are independent.
 
-**Settings → Themes → Border** is off initially for Main and on for other themes. The app remembers changes for each theme. The border takes up space inside the window so the controls, entries and scrollbars stay inside its edges.
+**Settings → Themes → Border** is off initially for Default and on for other themes. The app remembers changes for each theme. The border takes up space inside the window so the controls, entries and scrollbars stay inside its edges.
 
 - The four edge buttons toggle top, right, bottom and left. **Main pane → Radius** and the corner buttons shape the pane and its border together.
 - **Glow** uses the border color along enabled edges. Choose **Inward** (default), **Outward** or **Both** and adjust **Intensity** from 0 to 100%. An outward glow reserves a small transparent margin inside the window so the light fades out before it reaches the window edge. The margin stays fixed as you move the slider.
@@ -38,7 +38,7 @@ Open **Settings → Themes → Animation** above the border controls. Choose **F
 - **Include side pane** extends the same effect across the avatar. **Except when faded** hides it on both panes when the main pane fades. Both options start on. Turn the latter off to keep the effect on a visible avatar while the dictionary is faded.
 - Adjust **Opacity** to keep entries readable. Select **Off** to stop the effect. Playback also stops when the window is minimized or closed to the tray.
 
-Previously saved themes remain available in the dropdowns. To remove one, select it under **Main**, choose **Delete theme** and confirm. **Ctrl+Alt+0** returns to Main and switches off the animation while keeping saved themes and image files.
+Previously saved themes remain available in the dropdowns. To remove one, select it under **App**, choose **Delete theme** and confirm. **Ctrl+Alt+0** returns to Default and switches off the animation while keeping saved themes and image files.
 
 ## Popup appearance
 

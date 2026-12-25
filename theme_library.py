@@ -7,7 +7,7 @@ import tempfile
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(__file__).resolve().parent/'themes'
-THEMES = {'main': 'Main', 'library': 'Tavern', 'book': 'Book',
+THEMES = {'main': 'Default', 'library': 'Tavern', 'book': 'Book',
           'parchment': 'Parchment', 'evergreen': 'Evergreen', 'midnight': 'Midnight'}
 MAX_CSS = 1024 * 1024
 VIEWS = ('dictionary', 'popup')
@@ -79,7 +79,7 @@ def controls_css(name):
 
 
 def editor_source(name):
-    # Main uses the app stylesheet. Offer its editable palette without
+    # Default uses the app stylesheet. Offer its editable palette without
     # duplicating the entire page layout into the editor or lookup popup.
     if name == 'main':
         return (ROOT/'main.css').read_text(encoding='utf8')

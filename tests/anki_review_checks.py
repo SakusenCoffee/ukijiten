@@ -303,6 +303,9 @@ def check_deck_options(window, js, wait_until):
         folder.mkdir(parents=True)
         col = Collection(str(folder / 'collection.anki2'))
         col.set_config('fsrs', True)
+        preset = col.decks.get_config(1)
+        preset['autoplay'] = False
+        col.decks.update_config(preset)
         for name in ['Grammar', 'Words']:
             note = col.new_note(col.models.by_name('Basic'))
             note['Front'] = name
@@ -367,6 +370,41 @@ def check_deck_options(window, js, wait_until):
             click(row+' .anki-gear')
             wait_until(loaded)
             assert editor("document.querySelector('input[type=number]').value") == '7'
+            # Turning off "Don't play audio automatically" edits the preset.
+            # Closing it must not block navigation on the dictionary's channel.
+            audio = """[...document.querySelectorAll('input[type=checkbox]')].find(
+                i=>i.closest('.container')?.querySelector('h1')?.innerText.trim()==='Audio')"""
+            assert editor(audio+'.checked')
+            editor(audio+'.click()')
+            click('#anki-options-close')
+            wait_until(lambda: js("document.activeElement.id==='anki-keep-options'"))
+            assert pane.discard_prompt and not pane.view.isVisible()
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Escape)
+            wait_until(loaded)
+            assert not editor(audio+'.checked')
+            click('#anki-options-close')
+            wait_until(lambda: pane.discard_prompt)
+            click('#dictionary-home')
+            wait_until(lambda: not pane.token and not pane.view.isVisible())
+            old = pane.reviewer.process
+            pane.release_hidden()
+            wait_until(lambda: old.poll() is not None, 12)
+            click('#anki-button')
+            wait_until(loaded, 20)
+            assert not pane.discard_prompt and not editor(audio+'.checked')
+            editor("document.querySelector('button .save').click()")
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            click(row+' .anki-gear')
+            wait_until(loaded)
+            assert not editor(audio+'.checked')
+            editor(audio+'.click()')
+            click('#anki-options-close')
+            wait_until(lambda: js("document.getElementById('anki-discard-options')?.offsetWidth"))
+            click('#anki-discard-options')
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            click(row+' .anki-gear')
+            wait_until(loaded)
+            assert not editor(audio+'.checked')
             click('#anki-options-close')
             wait_until(lambda: pane.mode == 'home' and not pane.busy)
             click('#anki-settings')
