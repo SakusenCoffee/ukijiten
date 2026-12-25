@@ -34,6 +34,29 @@
       bands:[[0,.08,'#adb5c8'],[.96,1,'#111111']]},800);
     verify(resized.bands[0][1]===.1 && resized.bands[1][0]===.95 &&
       resized.blends[0][0]===.05 && resized.blends[0][1]===.1,'resizing preserves edge colors and blends');
+    const oldPaint = {bands:[[.00279642,.07701842,'#adb5c8']],blends:[]};
+    const fixed = [{x:16,width:68,extra:0},{x:90,width:32,extra:0}];
+    oldPaint.strip_widths = legacyStripWidths(oldPaint,fixed,[1449.6,238.5,496.5],6,1.25);
+    verify(Math.abs(oldPaint.strip_widths[0]-1129.6)<.001,'recover fractional-scale legacy strip width');
+    for (const width of [1449.6,983.2,1636.8,757.6,1164.8]) {
+      const end = resizePalette(oldPaint,width).bands[0][1]*width;
+      verify(Math.abs(end-87)<.001,'legacy title paint ends between the title and its neighbour');
+    }
+    const positions = {middle:.38};
+    const items = ['first','middle','last'].map((id,i)=>({
+      id,side:i===2?'right':'left',x:13+38*i,center:29+38*i,width:32,
+    }));
+    const packed = {strip_widths:[134,85,48],blends:[[48/134,86/134]],bands:[
+      [10/134,48/134,'#112233'],[48/134,86/134,'#445566'],[86/134,124/134,'#778899']]};
+    for (const width of [280, 1250, 165, 900]) {
+      const slack = width-134;
+      positionNavbarSlots(items,positions,width,slack);
+      const result = resizePalette(packed,width,{items,positions,slack,gap:6});
+      verify(result.bands.every(([a,b],i)=>Math.abs(a*width-(items[i].x+items[i].extra-3))<.001 &&
+        Math.abs((b-a)*width-38)<.001),'resize preserves paint around a freely positioned group');
+      verify(result.blends[0][0]===result.bands[1][0] && result.blends[0][1]===result.bands[1][1],
+        'the blend moves with its cells when gaps open');
+    }
     verify(defaultStyles.querySelector('[aria-pressed=true]').dataset.highlightStyle==='border','border by default');
     defaultStyles.querySelector('[data-highlight-style=bottom]').click();
     verify(el(icon).dataset.highlightStyle==='bottom' && el('settings').dataset.highlightStyle==='bottom','set default for all');

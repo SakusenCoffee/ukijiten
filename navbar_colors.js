@@ -239,6 +239,37 @@ function stripWidths(items,width,slack,gap) {
   if (left+right+2*margin>=width) return [width,0,0];
   return [width,left+margin,right+margin];
 }
+
+// Old strips saved only fractions. Recover the width at which a fixed cell
+// edge produced that exact fraction, even if the app reopened maximized.
+// When no edge matches, anchor the current appearance once.
+function legacyStripWidths(palette,items,widths,gap,scale=devicePixelRatio) {
+  const [width,left,right] = widths;
+  const distances = new Set();
+  for (const band of [...palette.bands,...palette.blends]) for (const edge of band.slice(0,2)) {
+    if (edge>0 && edge<1) distances.add(Math.min(edge,1-edge));
+  }
+  let best, error = Infinity;
+  for (const item of items) {
+    const start = item.x + item.extra;
+    const end = start + item.width;
+    const edge = end <= left ? end + gap/2 : start >= width-right ? width-start + gap/2 : 0;
+    if (!edge) continue;
+    for (const distance of distances) {
+      for (const pixels of [edge,Math.round(edge)]) {
+        // WebEngine reports a float-rounded CSS width on fractional displays.
+        const candidate = Math.fround(Math.round(pixels/distance*scale)/scale);
+        if (candidate<=left+right || candidate>100000 ||
+            Math.abs(pixels/candidate-distance)>1e-8) continue;
+        if (Math.abs(candidate-width)<error) {
+          best = candidate;
+          error = Math.abs(candidate-width);
+        }
+      }
+    }
+  }
+  return best ? [best,left,right] : widths;
+}
 function resizeColorPosition(x, widths, width) {
   if (!widths || width===widths[0]) return x;
   const [previous,left,right] = widths;
@@ -249,11 +280,48 @@ function resizeColorPosition(x, widths, width) {
   const factor = Math.max(0,Math.min(1,(oldX-left)/middle));
   return Number(((oldX+factor*(size-previous))/size).toFixed(8));
 }
-function resizePalette(palette,width) {
+// A manually placed group can have elastic gaps on both sides. Reconstruct
+// their edges at the saved width and only stretch the gaps between groups.
+function colorProjection(widths,width,slots) {
+  if (!widths || widths[0]===width) return x => x;
+  if (!slots?.items.length || widths[0] < width-slots.slack) {
+    return x => resizeColorPosition(x,widths,width);
+  }
+  const {items,positions,slack,gap} = slots;
+  const previous = widths[0];
+  const original = items.map(item => ({...item}));
+  positionNavbarSlots(original,positions,previous,previous-width+slack);
+  const edges = [[0,0]];
+  const margin = gap/2;
+  for (const [index,item] of items.entries()) {
+    for (const x of [item.x-margin, item.x+item.width+margin]) {
+      edges.push([x+original[index].extra, x+item.extra]);
+    }
+  }
+  edges.push([previous,width]);
+  return (fraction, isEnd = false) => {
+    // When two cells shared an edge before a gap opened, their starts and
+    // ends belong to opposite sides of the new gap.
+    const x = fraction*previous;
+    const tolerance = previous*colorEdgeTolerance;
+    let [start,left] = edges[0];
+    for (let i=1;i<edges.length;i++) {
+      const [end,right] = edges[i];
+      if (end > start && (x < end-tolerance || isEnd && x <= end+tolerance)) {
+        const offset = Math.max(0, Math.min(1,(x-start)/(end-start)));
+        return Number(((left + (right-left)*offset)/width).toFixed(8));
+      }
+      start = end;
+      left = right;
+    }
+    return 1;
+  };
+}
+function resizePalette(palette,width,slots) {
   const widths = palette.strip_widths;
   if (!widths || widths[0]===width) return palette;
-  const fit = x => resizeColorPosition(x,widths,width);
-  const project = ranges => ranges.map(([a,b,...rest])=>[fit(a),fit(b),...rest]);
+  const fit = colorProjection(widths,width,slots);
+  const project = ranges => ranges.map(([a,b,...rest])=>[fit(a),fit(b,true),...rest]).filter(([a,b])=>b>a);
   return {...palette,bands:project(palette.bands),blends:project(palette.blends)};
 }
 // Split even a solid band at the edges of a blend. Adjacent selections
@@ -422,15 +490,24 @@ function paintNavbarColors() {
     left:item.x+item.extra, width:item.width,
   }));
   const gap = parseFloat(getComputedStyle(navbar).columnGap)||0;
+  const widths = stripWidths(items,width,slack,gap);
+  if (app && !previewPalette && !palette.strip_widths && (palette.bands.length || palette.blends.length)) {
+    palette.strip_widths = legacyStripWidths(palette,items,widths,gap);
+    // This is a format upgrade, not a user edit. Keep the color undo stack.
+    app.preference('navbar_layout',JSON.stringify(motion.navbar_layout));
+  }
   if (show || palette.blends.length) {
     const standard = boxes.find(box=>box.button.matches('button:not(.brand)'))?.width || 32;
     colorUnits = navbarUnitGrid(boxes,width,standard+gap,gap);
     resolveNavbarColors(colorUnits,show);
   }
-  const visible = resizePalette(palette,width);
+  const slots = {items,slack,gap,positions:motion.navbar_layout.positions};
+  const visible = resizePalette(palette,width,slots);
   if (!show) return paintColorBands(visible,boxes,width);
   if (colorStrip && colorSelection && !colorSelection.highlight) {
-    for (const key of ['a','b']) colorSelection[key] = resizeColorPosition(colorSelection[key],colorStrip.widths,width);
+    const fit = colorProjection(colorStrip.widths,width,slots);
+    colorSelection.a = fit(colorSelection.a);
+    colorSelection.b = fit(colorSelection.b,true);
   }
   const viewport=colorTrack.parentElement;
   const panel = navbarColors.getBoundingClientRect();
@@ -465,7 +542,7 @@ function paintNavbarColors() {
   colorTrack.replaceChildren(cells);
   // A picker drag only changes paint. Reuse the measured buttons and cells
   // until the next layout instead of rebuilding the whole strip on each move.
-  colorStrip = {palette:visible, widths:stripWidths(items,width,slack,gap),
+  colorStrip = {palette:visible, widths,
     repaint:colors=>paintColorBands(colors,boxes,width,targets)};
   colorStrip.repaint(visible);
   highlightColorSelection();

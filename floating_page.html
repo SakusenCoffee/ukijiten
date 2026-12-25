@@ -1110,6 +1110,7 @@ function sendImageToOcr(file) {
 if (!lookupPaneFrame) new QWebChannel(qt.webChannelTransport, channel => {
   app = channel.objects.app;
   app.caption_action('state',setWindowMaximized);
+  if (!motion.navbar_layout.palette.strip_widths) document.fonts.ready.then(paintNavbarColors);
   connectEntryImages();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => connectThemes(), {once:true});
   else connectThemes();

@@ -81,6 +81,8 @@ Changes save automatically, even if you cancel a layout edit. **Undo** remembers
 
 **Grid** divides a standard button width into one, two, three or four cells. Wide labels span multiple units. You can paint empty cells before dragging a button onto them. **Blend** smooths transitions only within the selected range. Select a smaller range and turn Blend off to separate it from its neighbors. **Reset all cells** restores the theme across the strip.
 
+When you resize the window, color cells stay aligned with their buttons. The empty spaces between button groups grow or shrink with the window.
+
 Select **Highlight color** to load the current accent in the hex field. Changing it updates active buttons, switches and selection outlines across the app. **Clear color** restores the theme highlight. **Set default highlight** applies **Full**, **Border** or **Bottom** across the navbar, including buttons you add later. The default is **Border**. You can still right-click an individual button to change its style.
 
 To preview alternate Settings and Profile layouts without changing any preferences, run `python tools/design_preview.py`.

@@ -435,7 +435,6 @@ function renderNavbarItem(id, side) {
 // Store button centres in toolbar coordinates. The packed widths are a lower
 // bound, never a saved layout. Growing the window restores the exact anchors.
 function navbarSlots(bar, expanded = false) {
-  const positions = motion.navbar_layout.positions || {};
   const style = getComputedStyle(navbar);
   const spacing = parseFloat(style.columnGap) || 0;
   const entries = navbarPositions.flatMap(side => {
@@ -458,12 +457,19 @@ function navbarSlots(bar, expanded = false) {
   }
   const width = x - spacing + parseFloat(style.paddingRight);
   const slack = Math.max(0,bar.width - width);
+  positionNavbarSlots(items, motion.navbar_layout.positions, bar.width, slack);
+  return {items, width:Math.max(bar.width,width), slack};
+}
+
+// The color strip also needs the slot positions at its saved width. Calculate
+// those from the same packed measurements without resizing or reflowing the DOM.
+function positionNavbarSlots(items, positions = {}, width, slack) {
   let pivot = 0;
   const priority = Object.keys(positions);
   for (const [i,item] of items.entries()) {
     const fraction = positions[item.id];
     item.extra = Number.isFinite(fraction) ?
-      Math.min(slack,Math.max(0,bar.width * fraction - item.center)) :
+      Math.min(slack,Math.max(0,width * fraction - item.center)) :
       item.side === 'right' ? slack : 0;
     if (priority.indexOf(item.id) > priority.indexOf(items[pivot].id)) pivot = i;
   }
@@ -478,7 +484,6 @@ function navbarSlots(bar, expanded = false) {
   // Move neighbours just enough to fit. The last dragged item takes priority.
   for (let i=pivot-1;i>=0;i--) items[i].extra = Math.min(items[i].extra,items[i+1].extra);
   for (let i=pivot+1;i<items.length;i++) items[i].extra = Math.max(items[i].extra,items[i-1].extra);
-  return {items, width:Math.max(bar.width,width), slack};
 }
 
 function placeNavbarItems() {
