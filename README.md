@@ -132,16 +132,20 @@ You can also use **Import deck…** to open an `.apkg` package. Once your cards 
 
 The [deck overview](docs/screenshots/anki-overview.png) includes subdecks. The first percentage column counts all cards. The second excludes suspended cards. **Done in** estimates when you will see the last new card at the current daily limit. **Total** and **Past Total** both show all-time study time. **Past Week** starts at Monday's study-day rollover.
 
-**Anki settings** opens from the sliders above the deck list. Set **Next day starts at** to the hour when a new study day begins. This is Anki's collection setting and syncs with your other Anki clients. The choice of two or four answer buttons stays local to this profile.
+Select the sliders above the deck list to open **Anki settings**. The seven tabs cover Appearance, Review, Editing, Syncing, Backups, Third-Party Services and Experiments. Changes save as you go. Choose **?** for help with the current tab.
 
-To open **Deck options**, hover over a deck or select it, then click the gear that appears on its row. The list slides left to make room for Anki's [deck editor](https://docs.ankiweb.net/manual/deck-options). On narrow panes the editor fills the pane. Editing a shared preset affects every deck using it. Clone the preset for separate settings, or choose **This deck** or **Today only** for a daily limit.
+Under **Review**, **Next day starts at** defaults to midnight (00:00) for a new Ukijiten collection. Existing collections keep their own hour. If your AnkiWeb collection uses 02:00, that time carries over when you download it. Changes to the hour sync with the collection. Answer keys and the choice of two or four buttons belong to this local profile.
+
+![Review preferences for a new collection, with the study day starting at midnight](docs/screenshots/anki-settings.png)
+
+To open **Deck options**, hover over a deck or select it, then click the gear that appears on its row. The list slides left to make room for Anki's [deck editor](https://docs.ankiweb.net/manual/deck-options). On narrow panes the editor fills the pane. Editing a shared preset affects every deck using it. Clone the preset for separate settings, or choose **This deck** or **Today only** for a daily limit. Choose **Save** to apply deck edits. At the discard prompt, press **Escape** to return to your edits.
 
 ![Anki deck options beside the selected deck in the Tavern theme](docs/screenshots/anki-options.png)
 
 Anki chooses the next card, calculates intervals and records each rating. The scheduler uses FSRS when enabled in the collection.
 
 - In the overview, **Space** starts studying and **Escape** returns to the selected deck.
-- On a card, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. **R** replays audio.
+- On a card, **Space** shows the answer. For a typed answer, enter your response and press **Enter**. With **Spacebar (or enter) also answers card** enabled, pressing either key again rates the card Good. **R** replays audio.
 - By default, **1** is **Fail** (Again) and **2** is **Pass** (Good). Turn on **Four answer buttons** to use **1–4** for Again, Hard, Good and Easy.
 - After setting question or answer times in Deck options, use **Auto Advance** or **Shift+A** during review. Leaving the pane stops Auto Advance.
 - **Browse** searches the selected deck using Anki's search syntax. Flip cards or move with the arrow keys without recording any reviews.

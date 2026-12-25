@@ -44,6 +44,18 @@ def run_client():
             mw.pm.set_custom_sync_url(endpoint)
         mw.pm.save()
         assert action == 'offline' or mw.pm.sync_endpoint() == endpoint
+        if action == 'settings':
+            # Exercise the real sign-in form and storage without making a
+            # request to the third-party service.
+            def login(id, password):
+                assert id == 'test-user' and password == 'test-password'
+                return 'test-token'
+
+            def logout(token):
+                assert token == 'test-token'
+
+            mw.col.ankihub_login = login
+            mw.col.ankihub_logout = logout
         original(self)
 
     anki_companion.Companion.ready = ready
@@ -106,7 +118,10 @@ def answer_prompts(reviewer, action, waiting=None):
             return
         answer = dict(id=spec['id'], choice=spec['cancel'])
         if spec['kind'] == 'login':
-            if action != 'cancel' and not attempted:
+            if action == 'settings':
+                assert spec['service'] == 'AnkiHub'
+                answer.update(choice=1, email='test-user', password='test-password')
+            elif action != 'cancel' and not attempted:
                 assert action in ('upload', 'download', 'decline', 'close', 'quit', 'invalid')
                 password = 'incorrect' if action == 'invalid' else os.environ['TEST_SYNC_PASSWORD']
                 answer.update(choice=1, email='fixture', password=password)
@@ -142,7 +157,7 @@ def device(root, action):
         try:
             before = reviewer.request('home')
             yield reviewer, before
-            if action in ('cancel', 'invalid', 'decline', 'close', 'logout', 'reopen', 'offline'):
+            if action in ('cancel', 'invalid', 'decline', 'close', 'logout', 'reopen', 'offline', 'settings'):
                 assert not events
             else:
                 assert finished.wait(15) and not any(event.get('notice') for event in events), events
@@ -197,6 +212,55 @@ def quit_during_confirmation(root):
         assert not before['decks']
 
 
+def check_preferences(root):
+    with device(root, 'settings') as (client, before):
+        assert before['preferences']['rollover'] == 0
+        info = client.request('settings')
+        assert info['values']['rollover'] == 0 and not info['values']['fourButtons']
+        assert info['values']['videoDriver'] in dict(info['choices']['videoDriver'])
+        assert 'ja_JP' in dict(info['choices']['language'])
+        assert info['limits']['backupMinutes'] == [5, 9999]
+        assert not client.sync_on_open and not info['hubConnected']
+        expected = dict(
+            language='ja_JP', theme=2, uiScale=140, reduceMotion=False,
+            hideTop=True, hideBottom=True, hideTopMode=1, hideBottomMode=1, minimalist=True,
+            fourButtons=True, answer1='J', answer2='K', answer3='L', answer4='Shift+F',
+            rollover=2, learnAhead=19, timeLimit=45, playButtons=False, interrupt=False,
+            remaining=False, intervals=False, spaceRates=False, urlSchemes='mailto tel',
+            pastePng=True, pastePlain=True, currentDeck=False, defaultSearch='is:due',
+            ignoreAccents=True, syncMedia=False, periodicMedia=True, timeout=92,
+            backupMinutes=9, dailyBackups=7, weeklyBackups=15, monthlyBackups=6, svelteEditor=True)
+        if 'style' in info['choices']:
+            expected['style'] = 1
+        saved = client.request('settings', expected)
+        assert saved['labels']['appearance'] != info['labels']['appearance']
+        for name, value in expected.items():
+            assert saved['values'][name] == value, name
+        assert client.request('settings', {'fullSync': True})['values']['fullSync']
+        assert not client.request('settings', {'fullSync': False})['values']['fullSync']
+        for invalid in ({'rollover': 10, 'dailyBackups': -1}, {'answer3': 123},
+                        {'theme': True}, {'backupMinutes': 4}, {'timeout': 29},
+                        {'syncUrl': 'file:///tmp/'}, {'syncUrl': 'https://user:pw@localhost/'},
+                        {'urlSchemes': 'test:'}, {'videoDriver': 'invalid'}, {'syncKey': 'denied'}):
+            try:
+                client.request('settings', invalid)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(invalid)
+        assert client.request('settings', 'resetWindows')['values'] == saved['values']
+        client.request('ankihub', True)
+        hub = client.request('settings')
+        assert hub['hubConnected'] and hub['hubUser'] == 'test-user'
+        assert 'test-token' not in str(hub) and 'test-password' not in str(hub)
+        client.request('ankihub', False)
+        assert not client.request('settings')['hubConnected']
+    with device(root, 'settings') as (client, before):
+        assert before['preferences']['rollover'] == 2
+        assert before['preferences']['answerKeys'] == ['J','K','L','Shift+F']
+        assert client.request('settings')['values'] == saved['values']
+
+
 def check_sync(root):
     from anki.collection import Collection
     from word_audio import add_word
@@ -206,8 +270,8 @@ def check_sync(root):
     with device(a, 'upload') as (first, before):
         assert not first.connected and before['decks']['Practice'] == [3, 0, 0]
         assert before['preferences']['fourButtons'] is False
-        assert first.request('preference', 'fourButtons', True)['preferences']['fourButtons']
-        assert first.request('preference', 'rollover', 2)['preferences']['rollover'] == 2
+        page = first.request('settings', {'fourButtons': True, 'rollover': 2})
+        assert page['values']['rollover'] == 2 and page['values']['fourButtons']
         assert first.request('sync') == 'Synced' and first.connected
     for action, msg in [('cancel', 'Sign-in was not completed'), ('invalid', 'Sign-in was not completed'),
                         ('decline', 'Sync did not finish'), ('close', 'Sync did not finish')]:
@@ -225,6 +289,7 @@ def check_sync(root):
     quit_during_confirmation(root / 'quit')
     with device(b, 'download') as (second, before):
         assert not before['decks'] and not second.connected
+        assert before['preferences']['rollover'] == 0
         assert second.request('sync') == 'Synced' and second.connected
         after = second.request('home')
         assert after['decks']['Practice'] == [3, 0, 0]
@@ -272,7 +337,46 @@ def check_sync(root):
         assert '空' in card_data['front'] and 'sky' in card_data['back']
         media_name = card_data['audio']['a'][0]
     with device(a, 'unchanged') as (first, before):
+        assert first.request('settings')['user'] == 'fixture'
+        try:
+            first.request('settings', {'syncUrl': 'https://example.invalid/'})
+        except ValueError as error:
+            assert 'Sign out' in str(error)
+        else:
+            raise AssertionError('Cannot change endpoints with a live session key')
+        first.request('settings', {'syncMedia': False})
         assert first.request('sync') == 'Synced'
+        assert first.request('home')['decks'] == before['decks']
+        # Closing this private runtime should now sync a settings-only change.
+        first.request('settings', {'autoSync': True, 'rollover': 7})
+    with device(b, 'pull') as (second, before):
+        assert second.request('sync') == 'Synced'
+        assert second.request('home')['preferences']['rollover'] == 7
+    with device(a, 'pull') as (first, before):
+        assert first.sync_on_open
+        first.request('settings', {'autoSync': False})
+        assert first.request('sync') == 'Synced'
+    # Request a one-way sync on an otherwise unchanged collection. The app
+    # must offer both directions and allow cancelling without a transfer.
+    with device(a, 'decline') as (first, before):
+        choices = []
+
+        def cancel_full(spec):
+            if spec:
+                choices.append(spec['buttons'])
+                first.respond({'id': spec['id'], 'choice': spec['cancel']})
+
+        first.prompt = cancel_full
+        first.request('settings', {'fullSync': True})
+        try:
+            first.request('sync')
+        except ValueError as error:
+            assert 'Sync did not finish' in str(error)
+        else:
+            raise AssertionError('A forced sync must wait for a direction')
+        assert len(choices) == 1 and set(choices[0]) == {
+            'Upload to AnkiWeb', 'Download from AnkiWeb', 'Cancel'}
+        assert not first.request('settings')['values']['fullSync']
         assert first.request('home')['decks'] == before['decks']
     with device(a, 'logout') as (first, before):
         assert first.connected
@@ -299,4 +403,5 @@ if __name__ == '__main__':
         run_client()
     else:
         with TemporaryDirectory() as folder, sync_server(Path(folder)):
+            check_preferences(Path(folder) / 'preferences')
             check_sync(Path(folder))

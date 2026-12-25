@@ -278,6 +278,9 @@ class CollectionTests(unittest.TestCase):
     def test_settings_change_only_the_requested_preference(self):
         from unittest.mock import Mock
         pm = Mock(profile={})
+        pm.uiScale.return_value = 1
+        pm.theme.return_value = pm.top_bar_hide_mode.return_value = pm.bottom_bar_hide_mode.return_value = 0
+        pm.get_answer_key.side_effect = str
         session = ReviewSession(self.col, pm)
         before = session.preferences()
         self.assertFalse(before['fourButtons'])

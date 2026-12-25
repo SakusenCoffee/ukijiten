@@ -346,17 +346,6 @@
   #uki-anki .anki-breakdown td {overflow-wrap:anywhere}
 }
 #uki-anki .anki-remaining {font-variant-numeric:tabular-nums;font-size:13px;color:var(--anki-quiet)}
-#uki-anki #anki-preferences {
-  display:flex;
-  flex-wrap:wrap;
-  gap:12px 24px;
-  align-items:center;
-  max-height:45cqh;
-  flex-shrink:0;
-  overflow:auto;
-  padding:0 0 15px;
-  border-bottom:1px solid var(--anki-line);
-}
 #uki-anki :is(#anki-preferences,#anki-filtered) label {
   display:inline-flex;
   flex-wrap:wrap;

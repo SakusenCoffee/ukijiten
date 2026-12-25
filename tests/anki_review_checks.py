@@ -303,6 +303,9 @@ def check_deck_options(window, js, wait_until):
         folder.mkdir(parents=True)
         col = Collection(str(folder / 'collection.anki2'))
         col.set_config('fsrs', True)
+        existing = col.get_preferences()
+        existing.scheduling.rollover = 6
+        col.set_preferences(existing)
         preset = col.decks.get_config(1)
         preset['autoplay'] = False
         col.decks.update_config(preset)
@@ -408,12 +411,56 @@ def check_deck_options(window, js, wait_until):
             click('#anki-options-close')
             wait_until(lambda: pane.mode == 'home' and not pane.busy)
             click('#anki-settings')
+            wait_until(lambda: pane.mode == 'settings' and not pane.busy and
+                       js("document.querySelectorAll('#anki-preferences [role=tab]').length") == 7)
+            assert not js("document.querySelector('.anki-workspace').offsetWidth")
+            assert js("""[...document.querySelectorAll('#anki-preferences [role=tab]')]
+                    .map(b=>b.innerText).join('|')""") == (
+                        'Appearance|Review|Editing|Syncing|Backups|Third-Party Services|Experiments')
+            assert set(json.loads(js("""JSON.stringify([...document.querySelectorAll('[data-pref]')]
+                    .map(el=>el.dataset.pref))"""))) == set(pane.settings_page['values'])
+            for tab, control in [('appearance','language'), ('editing','pastePng'),
+                                 ('syncing','syncMedia'), ('backups','dailyBackups'),
+                                 ('services',None), ('experiments','svelteEditor'), ('review','rollover')]:
+                click('#anki-pref-tab-' + tab)
+                selector = '[data-pref=' + control + ']' if control else '#anki-pref-hub'
+                assert js(f"document.querySelector('{selector}').offsetWidth>0")
+            assert not js("document.querySelector('#anki-pref-panel-appearance').offsetWidth")
             assert js("document.querySelector('[data-pref=fourButtons]').checked") is False
-            click('[data-pref=fourButtons]')
-            wait_until(lambda: pane.preferences['fourButtons'] and not pane.busy)
-            js("""(()=>{const f=document.querySelector('[data-pref=rollover]');
-                f.value='2';f.dispatchEvent(new Event('change',{bubbles:true}))})()""")
-            wait_until(lambda: pane.preferences['rollover'] == 2 and not pane.busy)
+            assert js("document.querySelector('[data-pref=rollover]').selectedOptions[0].text") == '06:00'
+            # Changes committed in a single event loop turn must all survive.
+            js("""for (const name of ['fourButtons','spaceRates','remaining']) {
+                document.querySelector('[data-pref='+name+']').click();
+            }""")
+            wait_until(lambda: pane.preferences['fourButtons'] and not pane.preferences['spaceRates']
+                       and not pane.preferences['remaining'] and not pane.busy)
+            js("""for (const [key,value] of [['rollover','2'],['answer3','Shift+G']]) {
+                const f=document.querySelector('[data-pref='+key+']');
+                f.value=value;f.dispatchEvent(new Event('change',{bubbles:true}));
+            }""")
+            wait_until(lambda: pane.preferences['rollover'] == 2 and not pane.busy
+                       and pane.preferences['answerKeys'][2] == 'Shift+G')
+            click('#anki-pref-tab-services')
+            click('#anki-pref-hub')
+            wait_until(lambda: pane.view and pane.view.isVisible())
+            assert pane.view.login and pane.view.spec['service'] == 'AnkiHub' and not pane.view.isWindow()
+            pane.view.answer(0)
+            wait_until(lambda: not pane.busy and not pane.view)
+            assert pane.mode == 'settings'
+            click('#anki-pref-tab-syncing')
+            pane.media_progress({'media': 'Transferring attachments…'})
+            wait_until(lambda: js("document.getElementById('anki-pref-progress').textContent") == 'Transferring attachments…')
+            pane.media_progress({'media': '', 'mediaLog': 'Complete.'})
+            wait_until(lambda: js("document.getElementById('anki-pref-progress').textContent") == 'Complete.')
+            assert js("document.getElementById('anki-pref-abort').hidden")
+            click('#anki-pref-tab-editing')
+            js("document.querySelector('[data-pref=defaultSearch]').focus()")
+            wait_until(lambda: js("document.activeElement.dataset.pref") == 'defaultSearch')
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_X)
+            wait_until(lambda: js("document.activeElement.value") == 'x')
+            QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Escape)
+            wait_until(lambda: pane.mode == 'home' and not pane.busy)
+            assert pane.preferences['defaultSearch'] == 'x'
             click(row)
             wait_until(lambda: js("document.activeElement.id") == 'anki-overview-study')
             QTest.keyClick(window.web.focusProxy(), Qt.Key.Key_Space)
@@ -422,6 +469,9 @@ def check_deck_options(window, js, wait_until):
             click('#anki-flip')
             wait_until(lambda: pane.back and pane.card_ready)
             assert js("document.querySelectorAll('.anki-ratings button').length") == 4
+            QTest.keyClick(pane.view.focusProxy() or pane.view, Qt.Key.Key_Space)
+            QTest.qWait(100)
+            assert not pane.reviewer.reviewed and pane.back and pane.card_ready
             old, identity = pane.reviewer.process, pane.card.id
             click('#dictionary-home')
             wait_until(lambda: not pane.token)
@@ -429,9 +479,23 @@ def check_deck_options(window, js, wait_until):
             wait_until(lambda: old.poll() is not None, 12)
             assert pane.suspended and pane.view is None and pane.reviewer.process is None
             click('#anki-button')
-            wait_until(lambda: pane.back and pane.card_ready and not pane.busy, 25)
+            wait_until(lambda: pane.back and pane.card_ready and not pane.busy
+                       and pane.positioned and pane.view.isVisible(), 25)
             assert pane.card.id == identity and pane.reviewer.reviewed == 0
             assert pane.preferences['fourButtons'] and pane.preferences['rollover'] == 2
+            # Both focus targets must honor the profile's new shortcut, even
+            # after the private process restarts. Do not grade a real card.
+            with patch.object(pane, 'rate') as rate:
+                target = pane.view.focusProxy() or pane.view
+                QTest.keyClick(target, Qt.Key.Key_3)
+                rate.assert_not_called()
+                QTest.keyClick(target, Qt.Key.Key_G, Qt.KeyboardModifier.ShiftModifier)
+                rate.assert_called_once_with(2)
+                rate.reset_mock()
+                js("""document.getElementById('uki-anki').dispatchEvent(
+                    new KeyboardEvent('keydown',{key:'G',shiftKey:true,bubbles:true}))""")
+                wait_until(lambda: rate.called)
+                rate.assert_called_once_with(2)
             click('#dictionary-home')
             wait_until(lambda: not pane.token)
         finally:

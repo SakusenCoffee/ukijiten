@@ -11,6 +11,7 @@ from anki.search_pb2 import SearchNode
 from anki.utils import ids2str
 
 from anki_card_content import PLAY
+from anki_preferences import collection_values, review_values, update_collection
 
 
 class ReviewSession:
@@ -61,41 +62,17 @@ class ReviewSession:
                     preferences=self.preferences())
 
     def preferences(self):
-        prefs = self.col.get_preferences()
-        return dict(fourButtons=bool(self.pm and self.pm.profile.get('ukijitenFourButtons')),
-                    rollover=prefs.scheduling.rollover,
-                    learnAhead=prefs.scheduling.learn_ahead_secs // 60,
-                    timeLimit=prefs.reviewing.time_limit_secs // 60,
-                    playButtons=not prefs.reviewing.hide_audio_play_buttons,
-                    interrupt=prefs.reviewing.interrupt_audio_when_answering,
-                    intervals=prefs.reviewing.show_intervals_on_buttons,
-                    remaining=prefs.reviewing.show_remaining_due_counts)
+        values = collection_values(self.col)
+        if self.pm:
+            values.update(review_values(self.pm))
+        return values
 
     def set_preference(self, name, value):
-        # The layout is local. Anki owns the collection preferences, including
-        # the day rollover shared with other clients through an ordinary sync.
         if name == 'fourButtons' and type(value) is bool and self.pm:
             self.pm.profile['ukijitenFourButtons'] = value
             self.pm.save()
         else:
-            prefs = self.col.get_preferences()
-            if name == 'rollover' and type(value) is int and 0 <= value <= 23:
-                prefs.scheduling.rollover = value
-            elif name == 'learnAhead' and type(value) is int and 0 <= value <= 999:
-                prefs.scheduling.learn_ahead_secs = value * 60
-            elif name == 'timeLimit' and type(value) is int and 0 <= value <= 9999:
-                prefs.reviewing.time_limit_secs = value * 60
-            elif name == 'playButtons' and type(value) is bool:
-                prefs.reviewing.hide_audio_play_buttons = not value
-            elif name == 'interrupt' and type(value) is bool:
-                prefs.reviewing.interrupt_audio_when_answering = value
-            elif name == 'intervals' and type(value) is bool:
-                prefs.reviewing.show_intervals_on_buttons = value
-            elif name == 'remaining' and type(value) is bool:
-                prefs.reviewing.show_remaining_due_counts = value
-            else:
-                raise ValueError('Check the Anki preference and try again.')
-            self.col.set_preferences(prefs)
+            update_collection(self.col, {name: value})
         return self.home()
 
     def select(self, deck):

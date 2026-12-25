@@ -173,11 +173,13 @@ class InlinePrompt(_InlineSurface):
         self.initial = None
         if self.login:
             self.email = QLineEdit()
-            self.email.setPlaceholderText('Email address')
-            self.email.setAccessibleName('AnkiWeb email address')
+            service = spec.get('service', 'AnkiWeb')
+            username = 'Username or email' if service == 'AnkiHub' else 'Email address'
+            self.email.setPlaceholderText(username)
+            self.email.setAccessibleName(service + ' ' + username.lower())
             self.password = QLineEdit()
             self.password.setPlaceholderText('Password')
-            self.password.setAccessibleName('AnkiWeb password')
+            self.password.setAccessibleName(service + ' password')
             self.password.setEchoMode(QLineEdit.EchoMode.Password)
             for field in (self.email, self.password):
                 field.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)

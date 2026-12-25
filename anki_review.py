@@ -85,6 +85,7 @@ class Reviewer:
         self.inbox = None
         self.deck_assets = None
         self.connected = False
+        self.sync_on_open = False
         self.reviewed = 0
 
     def _listen(self, process, inbox, deck_progress):
@@ -143,6 +144,7 @@ class Reviewer:
             self.stop()
             raise ValueError((message or {}).get('error') or UNAVAILABLE)
         self.deck_assets = Path(message['deckAssets']) if message.get('deckAssets') else None
+        self.sync_on_open = bool(message.get('autoSync'))
 
     def editor_progress(self, method):
         # Anki supports concurrent progress/abort during FSRS calculations.

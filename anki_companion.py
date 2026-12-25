@@ -33,13 +33,14 @@ def prepare_profile(base):
         manager.setLang('en_US')
     manager.create(PROFILE)
     manager.load(PROFILE)
-    # This Qt application runs offscreen. Avoid allocating an extra GPU context.
-    manager.set_video_driver(VideoDriver.Software)
-    # Sync only when requested, including when the dictionary closes.
-    manager.profile['autoSync'] = False
-    manager.set_periodic_sync_media_minutes(0)
-    manager.set_update_check(False)
-    manager.set_check_for_addon_updates(False)
+    if result.firstTime:
+        # Seed private defaults once. Reopening the pane must preserve any
+        # changes made in Preferences, including the chosen renderer.
+        manager.set_video_driver(VideoDriver.Software)
+        manager.profile['autoSync'] = False
+        manager.set_periodic_sync_media_minutes(0)
+        manager.set_update_check(False)
+        manager.set_check_for_addon_updates(False)
     manager.save()
     manager.db.close()
 
@@ -52,6 +53,9 @@ class Companion:
         self.stream = stream
         self.window = None
         self.session = None
+        self.new_collection = not (base / PROFILE / 'collection.anki2').exists()
+        self.hub = False
+        self.update_notices = {}
         self.closing = False
         self.syncing = self.started = self.media_started = False
         self.login_idle = 0
@@ -70,6 +74,7 @@ class Companion:
         self.window = aqt.mw
         self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self.window.app.setQuitOnLastWindowClosed(False)
+        self.route_update_notices()
         companion = self
 
         class SyncDialogs(QObject):
@@ -126,7 +131,13 @@ class Companion:
                         return
                     self.choices = []
                     self.cancel = 0
-                    spec = dict(kind='login', title='Log in to AnkiWeb', text=companion.notice)
+                    service = 'AnkiHub' if companion.hub else 'AnkiWeb'
+                    info = companion.notice
+                    if not companion.hub and (server := companion.window.pm.custom_sync_url()):
+                        info = (server + '\n' + info).strip()
+                        service = 'sync server'
+                    spec = dict(kind='login', title='Log in to ' + service, text=info,
+                                service=service)
                 self.current = dialog
                 self.key = uuid4().hex
                 companion.send(prompt=dict(id=self.key, cancel=self.cancel, **spec))
@@ -168,11 +179,12 @@ class Companion:
                     self.current = None
                     self.choices = []
                     companion.send(prompt=None)
-                if not companion.syncing:
+                if not companion.syncing and not companion.closing:
                     return False
                 if kind == QEvent.Type.Show:
                     if companion.closing:
-                        self.dismiss(widget)
+                        if not self.dismiss(widget) and widget.findChildren(QLineEdit):
+                            QTimer.singleShot(0, widget, widget.reject)
                     else:
                         self.present(widget)
                 if kind == QEvent.Type.Close and self.dismiss(widget):
@@ -183,6 +195,30 @@ class Companion:
         self.dialogs = SyncDialogs(self.window)
         self.window.app.installEventFilter(self.dialogs)
 
+    def route_update_notices(self):
+        """Keep the optional Anki update checks, with no hidden desktop prompts."""
+        import aqt.addons
+        import aqt.update
+
+        def program(mw, ver):
+            notice = f'Anki {ver} is available.'
+            self.update_notices['program'] = notice
+            self.send(progress=notice)
+
+        def addons(parent, mgr, updated_addons, on_done, requested_by_user=True):
+            names = [mgr.addon_meta(str(item.id)) for item in updated_addons]
+            names = [meta.human_name() for meta in names if requested_by_user or meta.update_enabled]
+            if names:
+                notice = 'Anki add-on updates available for ' + ', '.join(names) + '.'
+                self.update_notices['addons'] = notice
+                self.send(progress=notice)
+            on_done([])
+
+        # This interpreter hosts just the private profile. Do not launch
+        # a browser, open a desktop updater, or install code during a check.
+        aqt.update.prompt_to_update = program
+        aqt.addons.prompt_to_update = addons
+
     def opened(self):
         from aqt.qt import QTimer
         from anki_deck_options import DeckOptions
@@ -191,6 +227,18 @@ class Companion:
         mw = self.window
         if Path(mw.col.path).resolve() != self.base / PROFILE / 'collection.anki2':
             raise RuntimeError('Unexpected Anki profile.')
+        if self.new_collection:
+            # A subsequent AnkiWeb download replaces this with the learner's
+            # actual day start. Never reseed on an existing collection.
+            from anki_preferences import update_collection
+            update_collection(mw.col, {'rollover': 0})
+            self.new_collection = False
+        # On open, defer automatic sync until the pane can show the user's
+        # decisions. On close Anki may sync unattended, with dialogs declined.
+        can_auto_sync = mw.can_auto_sync
+        self.sync_on_open = can_auto_sync()
+        mw.can_auto_sync = lambda: (self.closing and not self.syncing and can_auto_sync()
+                                    and not mw.pm.profile.get('ukijitenForceFullSync'))
         self.session = ReviewSession(mw.col, mw.pm)
         self.editor = DeckOptions(mw.col)
         self.editing = False
@@ -201,7 +249,8 @@ class Companion:
 
     def ready(self):
         from aqt.utils import aqt_data_path
-        self.send(ready=True, deckAssets=str(aqt_data_path() / 'web' / 'sveltekit'))
+        self.send(ready=True, deckAssets=str(aqt_data_path() / 'web' / 'sveltekit'),
+                  autoSync=self.sync_on_open)
         threading.Thread(target=self.read, name='ukijiten-input', daemon=True).start()
 
     def read(self):
@@ -247,6 +296,22 @@ class Companion:
                 return
             if method == 'sync':
                 self.sync(*params)
+                return
+            if method == 'ankihub':
+                self.ankihub(*params)
+                return
+            if method == 'settings':
+                from anki_preferences import apply_changes, reset_window_sizes, settings_page
+                if params:
+                    if params[0] == 'resetWindows':
+                        reset_window_sizes(self.window.pm)
+                    elif params[0] == 'abortMedia':
+                        self.window.media_syncer.abort()
+                    else:
+                        apply_changes(self.window, params[0])
+                page = settings_page(self.window)
+                page['updateNotices'] = list(self.update_notices.values())
+                self.reply(page)
                 return
             if method == 'logout':
                 if self.window.media_syncer.is_syncing():
@@ -316,6 +381,51 @@ class Companion:
             self.syncing = False
             raise
 
+    def ankihub(self, login):
+        """Use Anki's sign-in dialog and API. Credentials never enter WebEngine."""
+        from aqt.ankihub import get_id_and_pass_from_user
+
+        mw = self.window
+        if self.syncing or bool(mw.pm.ankihub_token()) == login:
+            raise ValueError('Refresh Anki settings and try again.')
+        self.hub = self.syncing = True
+        self.notice = ''
+
+        def finish(error=''):
+            self.hub = self.syncing = False
+            mw.pm.save()
+            self.reply(error=error)
+
+        def sign_in(user, password):
+            if not user or not password:
+                finish()
+                return
+
+            def logged_in(future):
+                if future.exception() or not (token := future.result()):
+                    finish('Could not sign in to AnkiHub. Check your credentials and connection.')
+                    return
+                mw.pm.set_ankihub_token(token)
+                mw.pm.set_ankihub_username(user)
+                finish()
+
+            mw.taskman.run_in_background(
+                lambda: mw.col.ankihub_login(id=user, password=password), logged_in)
+
+        def logged_out(future):
+            if future.exception():
+                finish('Could not sign out of AnkiHub. Check your connection and try again.')
+                return
+            mw.pm.set_ankihub_token(None)
+            mw.pm.set_ankihub_username(None)
+            finish()
+
+        if login:
+            get_id_and_pass_from_user(mw, sign_in)
+        else:
+            token = mw.pm.ankihub_token()
+            mw.taskman.run_in_background(lambda: mw.col.ankihub_logout(token=token), logged_out)
+
     def check_login(self):
         # Anki has no sync hook when the user dismisses the login prompt.
         from aqt.qt import QDialog
@@ -333,6 +443,15 @@ class Companion:
     def started_sync(self):
         self.poll.stop()
         self.started = True
+        if self.window.pm.profile.get('ukijitenForceFullSync') and not self.closing:
+            # Anki will ask which direction to use. Never choose for the user.
+            self.window.col.mod_schema(check=False)
+            # mod_schema updates only scm. On an otherwise clean collection
+            # Anki checks the matching modification time first and can skip
+            # negotiation entirely. Advertise the schema change in that case.
+            self.window.col.db.execute('UPDATE col SET mod=scm WHERE mod<=ls AND scm>ls')
+            self.window.pm.profile.pop('ukijitenForceFullSync')
+            self.window.pm.save()
         self.send(progress='Syncing…')
 
     def finished_sync(self):
@@ -363,9 +482,9 @@ class Companion:
         if self.window.media_syncer.is_syncing():
             self.send(media=str(text))
         elif text == tr.sync_media_complete():
-            self.send(media='')
+            self.send(media='', mediaLog=str(text))
         else:
-            self.send(media='', notice='Media sync was interrupted. Sync again to finish.')
+            self.send(media='', mediaLog=str(text), notice='Media sync was interrupted. Sync again to finish.')
 
     def shutdown(self):
         self.closing = True

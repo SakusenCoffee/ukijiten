@@ -1,0 +1,186 @@
+/* The same transparent canvas, typography and controls as the other app pages. */
+#uki-anki #anki-preferences {
+  width:min(100%,960px);
+  margin:0 auto;
+  flex:1;
+  min-height:0;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  overflow:auto;
+  scrollbar-width:thin;
+  container:anki-settings / size;
+}
+#uki-anki .anki-pref-tabs {
+  display:flex;
+  align-items:baseline;
+  flex-wrap:wrap;
+  column-gap:clamp(12px,2.6cqw,24px);
+  row-gap:4px;
+  border-bottom:1px solid var(--anki-line);
+}
+html #inline-settings #uki-anki .anki-pref-tabs button[role=tab] {
+  font:600 14px/1.45 var(--ui-heading-font,var(--font))!important;
+  color:var(--anki-quiet)!important;
+  padding:4px 1px 10px;
+  border:none!important;
+  background:none!important;
+  box-shadow:none!important;
+  text-shadow:none!important;
+  border-radius:0;
+  max-width:100%;
+  overflow-wrap:anywhere;
+  min-height:30px;
+  position:relative;
+}
+html #inline-settings #uki-anki .anki-pref-tabs button[role=tab]:is(:hover,[aria-selected=true]) {
+  color:var(--ui-heading,var(--anki-ink))!important;
+}
+#uki-anki .anki-pref-tabs [aria-selected=true]::after {
+  content:"";
+  position:absolute;
+  background:color-mix(in srgb,var(--anki-accent) 70%,var(--ui-heading,var(--anki-ink)));
+  inset:auto 0 -1px;
+  height:3px;
+  border-radius:3px;
+}
+#uki-anki .anki-pref-body {
+  flex:1;
+  overflow:auto;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+  padding:clamp(16px,3.5cqh,28px) 5px 24px;
+}
+#uki-anki .anki-pref-panel {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:clamp(28px,6cqw,64px);
+  row-gap:26px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+#uki-anki .anki-pref-panel.anki-pref-single {display:block;max-width:580px}
+#uki-anki .anki-pref-column, #uki-anki .anki-pref-group {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+}
+#uki-anki .anki-pref-column {gap:26px}
+#uki-anki .anki-pref-group {gap:13px}
+#inline-settings #uki-anki .anki-pref-group h3 {
+  font-size:16px;
+  font-weight:650;
+  line-height:1.45;
+  letter-spacing:normal;
+  margin:0 0 3px;
+  padding:0 0 9px;
+  border-bottom:1px solid var(--anki-line);
+  color:var(--ui-heading,var(--anki-ink));
+}
+#inline-settings #uki-anki #anki-preferences .anki-pref-row {
+  display:flex;
+  align-items:center;
+  flex-wrap:nowrap;
+  min-height:26px;
+  min-width:0;
+  gap:10px;
+  font:inherit;
+  margin:0;
+}
+#uki-anki .anki-pref-caption {min-width:0;flex:1}
+#inline-settings #uki-anki #anki-preferences .anki-pref-stacked {flex-direction:column;align-items:stretch;gap:7px}
+#uki-anki #anki-preferences .anki-pref-checkbox {cursor:pointer}
+#uki-anki #anki-preferences .anki-pref-unit {min-width:2em;color:var(--anki-quiet);font-size:13px}
+#uki-anki #anki-preferences .anki-pref-row input[type=checkbox] {flex:none}
+#inline-settings #uki-anki #anki-preferences .anki-pref-row :is(input:not([type=checkbox]),select) {
+  min-width:0;
+  box-sizing:border-box;
+  max-width:100%;
+  margin:0;
+  min-height:32px;
+  font-size:14px;
+}
+#inline-settings #uki-anki #anki-preferences .anki-pref-row select {
+  width:61%;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  padding-right:25px;
+}
+#inline-settings #uki-anki #anki-preferences .anki-pref-row :is(input[type=number],[data-pref=rollover]) {
+  width:7em;
+  font-variant-numeric:tabular-nums;
+}
+#inline-settings #uki-anki #anki-preferences input[type=number] {text-align:right}
+#inline-settings #uki-anki #anki-preferences :is(.anki-pref-stacked,.anki-pref-compact) :is(input,select) {width:100%}
+#inline-settings #uki-anki #anki-preferences .anki-pref-group > button {align-self:flex-start}
+#inline-settings #uki-anki #anki-preferences button {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#uki-anki #anki-preferences .anki-pref-keys {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px 24px;
+}
+#inline-settings #uki-anki #anki-preferences .anki-pref-keys input {width:54%;text-align:center}
+#uki-anki .anki-pref-note {
+  color:var(--anki-quiet);
+  font:400 13px/1.6 var(--font);
+  margin:0;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+#uki-anki .anki-pref-body > .anki-pref-note {
+  padding-inline-start:12px;
+  border-inline-start:2px solid var(--anki-accent);
+  margin-bottom:16px;
+}
+#uki-anki .anki-pref-hide {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#uki-anki .anki-pref-hide .anki-pref-checkbox {flex:1 1 100%}
+#uki-anki .anki-pref-hide .anki-pref-compact {flex:1 1 8em}
+#uki-anki :is(.anki-pref-schemes,.anki-pref-log) {margin:0;min-width:0}
+#uki-anki :is(.anki-pref-schemes,.anki-pref-log) summary {
+  cursor:pointer;
+  color:var(--ui-heading,var(--anki-ink));
+  font-weight:550;
+}
+#uki-anki :is(.anki-pref-schemes,.anki-pref-log)[open] > * + * {margin-top:9px}
+#uki-anki .anki-pref-account, #uki-anki .anki-pref-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#uki-anki .anki-pref-account span {flex:1;min-width:80px;overflow-wrap:anywhere}
+#uki-anki .anki-pref-confirm {display:grid;gap:10px}
+#uki-anki .anki-pref-actions {justify-content:flex-end}
+@container anki-settings (max-width:725px) {
+  #uki-anki .anki-pref-panel {grid-template-columns:minmax(0,1fr)}
+}
+@container anki-settings (max-width:385px) {
+  #uki-anki .anki-pref-tabs {column-gap:12px;row-gap:0}
+  html #inline-settings #uki-anki .anki-pref-tabs button[role=tab] {font-size:13px!important;padding:4px 1px}
+  #uki-anki #anki-preferences .anki-pref-keys {grid-template-columns:minmax(0,1fr)}
+  #inline-settings #uki-anki #anki-preferences .anki-pref-row.anki-pref-select:not(:has([data-pref=rollover])) {
+    flex-direction:column;
+    align-items:stretch;
+    gap:5px;
+  }
+  #inline-settings #uki-anki #anki-preferences .anki-pref-row select {width:100%}
+}
+@container anki-settings (max-width:227px) {
+  #inline-settings #uki-anki #anki-preferences .anki-pref-row:is(.anki-pref-number,:has([data-pref=rollover]),.anki-pref-keys label) {
+    flex-wrap:wrap;
+    gap:5px;
+  }
+  #uki-anki #anki-preferences .anki-pref-row:is(.anki-pref-number,:has([data-pref=rollover]),.anki-pref-keys label) .anki-pref-caption {flex-basis:100%}
+  #inline-settings #uki-anki #anki-preferences .anki-pref-keys input {width:100%}
+}
+@container anki-settings (max-height:350px) {
+  #uki-anki .anki-pref-tabs {flex-shrink:0}
+  #uki-anki .anki-pref-body {overflow:visible;flex:none}
+}
+
+/* Review distractions. Leave a hover/focus target so controls are recoverable
+   on a device without review shortcuts. No layer overlaps the card surface. */
+#uki-anki.anki-still *, #uki-anki.anki-still *::before {transition:none!important;animation:none!important}
+#uki-anki.anki-minimal[data-mode=study] :is(.anki-head,.anki-controls) {border-color:transparent}
+#uki-anki.anki-minimal[data-mode=study] :is(.anki-deck,.anki-position) {display:none}
+#uki-anki.anki-hide-top:not(:has(.anki-head:is(:hover,:focus-within),.anki-summary:is(:hover,:focus-within))) :is(.anki-head,.anki-summary),
+#uki-anki.anki-hide-bottom .anki-controls:not(:hover,:focus-within) {
+  opacity:0;
+  transition:opacity .15s;
+}

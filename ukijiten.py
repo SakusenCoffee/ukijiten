@@ -2163,12 +2163,14 @@ class FloatingDictionary(QWidget):
         scripts += '\n' + (ROOT / 'capture_games.js').read_text() + '\n' + (ROOT / 'screen_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'manga_ocr.js').read_text()
         scripts += '\n' + (ROOT / 'word_actions.js').read_text()
+        scripts += '\n' + (ROOT / 'anki_preferences.js').read_text()
         scripts += '\n' + (ROOT / 'anki_pane.js').read_text()
         scripts += '\n' + (ROOT / 'theme_editor.js').read_text()
         scripts += '\n' + (ROOT / 'font_presets.js').read_text()
         scripts += '\n' + (ROOT / 'pane_animation.js').read_text()
         markup = markup.replace('</style>', (ROOT / 'word_actions.css').read_text() +
-                                (ROOT / 'anki_pane.css').read_text() + '</style>', 1)
+                                (ROOT / 'anki_pane.css').read_text() +
+                                (ROOT / 'anki_preferences.css').read_text() + '</style>', 1)
         markup = markup.replace('</body>', '<script>' + scripts + '</script></body>')
         self.web.setHtml(markup, QUrl.fromLocalFile(str(ROOT) + '/'))
 
