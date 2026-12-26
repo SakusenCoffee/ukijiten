@@ -94,9 +94,10 @@ for (const [side, group] of Object.entries({...navbarGroups, disabled: navbarDis
 
 function renderNavbarIcon(id, side) {
   const icon = motion.navbar_layout.icons[id];
+  const inLibrary = side === 'disabled';
   const button = document.createElement('button');
   button.type = 'button';
-  if(side !== 'disabled')button.id = id;
+  if (!inLibrary) button.id = id;
   button.className = 'navbar-custom-icon';
   button.classList.toggle('navbar-ignore-color',!!icon.ignore_color);
   if (icon.action === navbarMoreId) button.setAttribute('aria-haspopup','dialog');
@@ -108,7 +109,8 @@ function renderNavbarIcon(id, side) {
   const action = navbarButtons.get(icon.action);
   const title = icon.action === 'command' ? 'Run command' : icon.action === 'manga-ocr-button' ? 'Screen tab' :
     action?.getAttribute('aria-label') || action?.title || 'Custom icon';
-  button.title = navbarEditing ? `${title} · Right-click to edit` : title;
+  button.title = inLibrary ? `${title} · Right-click to change or remove` :
+    navbarEditing ? `${title} · Right-click to edit` : title;
   button.setAttribute('aria-label', title);
   const image = document.createElement('img');
   image.alt = '';
@@ -117,21 +119,19 @@ function renderNavbarIcon(id, side) {
   image.classList.toggle('mirrored', icon.flipped);
   button.append(image);
   button.onclick = () => {
-    if (side === 'disabled') {
+    if (inLibrary) {
       openNavbarIconMenu(id, button);
       return;
     }
     invokeNavbarAction(id,icon.action,button);
   };
-  button.oncontextmenu = event => {
+  const item = inLibrary ? navbarOptionTile(button,id) : button;
+  item.oncontextmenu = event => {
     event.preventDefault();
-    if (side === 'disabled') {
-      closeNavbarIconMenu();
-      openNavbarIconEditor(id, true);
-    } else openNavbarIconMenu(id, button, {compact:true});
+    if (inLibrary) openNavbarImageMenu(id, button);
+    else openNavbarIconMenu(id, button, {compact:true});
   };
-  if (side !== 'disabled') return button;
-  return navbarOptionTile(button,id);
+  return item;
 }
 
 function navbarOptionTile(button,id) {
@@ -183,6 +183,75 @@ function closeNavbarIconMenu() {
   hideNavbar();
 }
 
+function positionNavbarIconMenu(menu, anchor) {
+  const id = menu.dataset.icon;
+  const source = anchor.isConnected ? anchor : document.getElementById(id) || navbarDisabled.querySelector('[data-navbar-button="'+id+'"]');
+  if (!source) return;
+  const rect = source.getBoundingClientRect();
+  const bounds = panel.getBoundingClientRect();
+  menu.style.left = Math.max(bounds.left + 6, Math.min(rect.left, bounds.right - menu.offsetWidth - 6)) + 'px';
+  menu.style.top = (rect.bottom + menu.offsetHeight + 11 <= bounds.bottom ?
+    rect.bottom + 5 : Math.max(bounds.top + 6, rect.top - menu.offsetHeight - 5)) + 'px';
+}
+
+function showNavbarIconMenu(menu, anchor, initial) {
+  navbarIconMenu = menu;
+  menu.className = 'navbar-icon-menu';
+  menu.setAttribute('popover', 'manual');
+  if (navbar.contains(anchor)) revealNavbar();
+  document.body.append(menu);
+  menu.showPopover();
+  positionNavbarIconMenu(menu, anchor);
+  initial?.focus({preventScroll:true});
+}
+
+function removeNavbarIcon(id) {
+  const previous = motion.navbar_layout;
+  const icons = {...previous.icons};
+  const positions = {...previous.positions};
+  delete icons[id];
+  delete positions[id];
+  if (navbarOriginalLayout?.positions) delete navbarOriginalLayout.positions[id];
+  closeNavbarIconMenu();
+  const designs = {...previous.designs};
+  for (const [key,value] of Object.entries(designs)) {
+    if (value.image === id) designs[key] = {...value,image:null};
+  }
+  saveNavbarLayout({...previous, icons, positions, designs, icon_order: previous.icon_order.filter(icon => icon !== id),
+    left: previous.left.filter(item => item !== id), right: previous.right.filter(item => item !== id)});
+  if (navbarIconAdd.isConnected) navbarIconAdd.focus();
+}
+
+function openNavbarImageMenu(id, anchor) {
+  closeNavbarIconMenu();
+  const menu = document.createElement('div');
+  menu.dataset.icon = id;
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Custom icon');
+  menu.innerHTML = '<button type="button" role="menuitem" class="navbar-icon-change">' + navbarPencil + 'Change</button>' +
+    '<button type="button" role="menuitem" class="navbar-icon-remove">' +
+    navbarPath('M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7') + 'Remove</button>';
+  const [change, remove] = menu.children;
+  change.onclick = () => {
+    closeNavbarIconMenu();
+    anchor.focus({preventScroll:true});
+    openNavbarIconEditor(id, true);
+  };
+  remove.onclick = () => removeNavbarIcon(id);
+  menu.onkeydown = event => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      (event.target === change ? remove : change).focus();
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      event.stopPropagation();
+      if (event.key === 'Escape') event.preventDefault();
+      closeNavbarIconMenu();
+      anchor.focus({preventScroll:true});
+    }
+  };
+  showNavbarIconMenu(menu, anchor, change);
+}
+
 const navbarHighlightOptions = [
   ['full','Full','Full button'], ['border','Border','Border only'], ['bottom','Bottom','Bottom border only']
 ];
@@ -218,7 +287,6 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   }
   closeNavbarIconMenu();
   const menu = document.createElement('div');
-  menu.className = 'navbar-icon-menu';
   menu.dataset.icon = id;
   menu.dataset.compact = compact;
   const key = isNavbarIcon(id) ? 'icons' : 'designs';
@@ -226,7 +294,6 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   if (design) menu.setAttribute('data-design','');
   menu.setAttribute('role', 'dialog');
   menu.setAttribute('aria-label', design ? 'Button design' : 'Icon settings');
-  menu.setAttribute('popover', 'manual');
   const grid = document.createElement('div');
   grid.className = 'navbar-icon-actions';
   grid.hidden = compact;
@@ -309,23 +376,6 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
     styles.append(button);
   }
   updateHighlightStyles();
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'navbar-icon-remove';
-  remove.textContent = 'Remove';
-  remove.onclick = () => {
-    const previous = motion.navbar_layout;
-    const icons = {...previous.icons};
-    delete icons[id];
-    closeNavbarIconMenu();
-    const designs = {...previous.designs};
-    for (const [key,value] of Object.entries(designs)) {
-      if (value.image === id) designs[key] = {...value,image:null};
-    }
-    saveNavbarLayout({...previous, icons, designs, icon_order: previous.icon_order.filter(icon => icon !== id),
-      left: previous.left.filter(item => item !== id), right: previous.right.filter(item => item !== id)});
-    if (navbarIconAdd.isConnected) navbarIconAdd.focus();
-  };
   const actionToggle = document.createElement('button');
   actionToggle.type = 'button';
   actionToggle.className = 'navbar-function-toggle';
@@ -339,14 +389,7 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   }
   if (compact) showCurrentAction(current.action ?? (isNavbarLabel(id) ? navbarTitleId : ''));
   actionToggle.setAttribute('aria-expanded', 'false');
-  const position = () => {
-    const source = anchor.isConnected ? anchor : document.getElementById(id) || navbarDisabled.querySelector('[data-navbar-button="'+id+'"]');
-    if (!source) return;
-    const rect = source.getBoundingClientRect();
-    menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - menu.offsetWidth - 6)) + 'px';
-    menu.style.top = (rect.bottom + menu.offsetHeight + 6 <= innerHeight ?
-      rect.bottom + 5 : Math.max(6, rect.top - menu.offsetHeight - 5)) + 'px';
-  };
+  const position = () => positionNavbarIconMenu(menu, anchor);
   actionToggle.onclick = () => {
     grid.hidden = !grid.hidden;
     actionToggle.setAttribute('aria-expanded', String(!grid.hidden));
@@ -369,13 +412,15 @@ function openNavbarIconMenu(id, anchor, {compact=false,design=false} = {}) {
   syncDirection();
   menu.append(ignoreRow,mirrorRow);
   if (!isNavbarDivider(id)) menu.append(highlightRow,styles);
-  if (!compact && isNavbarIcon(id)) menu.append(remove);
-  navbarIconMenu = menu;
-  if (navbar.contains(anchor)) revealNavbar();
-  document.body.append(menu);
-  menu.showPopover();
-  position();
-  (compact ? actionToggle : grid.querySelector('[aria-pressed=true]'))?.focus({preventScroll:true});
+  if (!compact && isNavbarIcon(id)) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'navbar-icon-remove';
+    remove.textContent = 'Remove';
+    remove.onclick = () => removeNavbarIcon(id);
+    menu.append(remove);
+  }
+  showNavbarIconMenu(menu, anchor, compact ? actionToggle : grid.querySelector('[aria-pressed=true]'));
 }
 
 function renderNavbarItem(id, side) {
@@ -831,7 +876,7 @@ document.addEventListener('pointerdown', event => {
     if (navbarRecentClicks.length >= 3) highlightNavbarCheck();
   }
   if (navbarIconMenu && !navbarIconMenu.contains(event.target) &&
-      !event.target.closest('.navbar-icon-options,.navbar-custom-icon')) closeNavbarIconMenu();
+      (navbarIconMenu.matches('[role=menu]') || !event.target.closest('.navbar-icon-options,.navbar-custom-icon'))) closeNavbarIconMenu();
   if (!navbarEditing || event.button !== 0 || event.target.closest('input,.navbar-label-edit')) return;
   const anchor = event.target.closest('[draggable=true]');
   const lane = anchor?.closest('[data-navbar-lane]');

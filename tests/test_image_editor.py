@@ -75,6 +75,35 @@ class ImageEditorTests(unittest.TestCase):
             self.assertEqual(result.convert('RGBA').getpixel((30,10)),(255,0,0,255))
             result.seek(1);self.assertEqual(result.convert('RGBA').getpixel((30,10)),(0,0,255,255))
 
+    def test_navbar_gif_applies_edits_to_every_frame(self):
+        source = self.root/'icon.gif'
+        frames = []
+        for x, color in [(40, 'red'), (160, 'blue')]:
+            frame = Image.new('RGBA', (240, 120))
+            frame.paste(color, (x, 36, x+40, 84))
+            frames.append(frame)
+        frames[0].save(source, save_all=True, append_images=frames[1:], duration=[90, 150], loop=0, disposal=2)
+        before = source.read_bytes()
+        target = self.root/'icon.png'
+        dialog = ImageEditDialog(str(source), {}, 'navbar-icon')
+        self.addCleanup(dialog.deleteLater)
+        dialog.canvas.crop = QRectF(24, 12, 192, 96)
+        dialog.crop_check.setChecked(True)
+        dialog.transform_image('horizontal')
+        dialog.save_navbar_icon(target)
+        self.assertEqual(source.read_bytes(), before)
+        with Image.open(target) as result:
+            self.assertEqual(result.size, (96, 48))
+            self.assertEqual(result.n_frames, 2)
+            self.assertEqual(result.info['loop'], 0)
+            self.assertEqual(result.info['duration'], 90)
+            self.assertEqual(result.getpixel((78, 24)), (255, 0, 0, 255))
+            self.assertEqual(result.getpixel((18, 24))[3], 0)
+            result.seek(1)
+            self.assertEqual(result.info['duration'], 150)
+            self.assertEqual(result.getpixel((78, 24))[3], 0)
+            self.assertEqual(result.getpixel((18, 24)), (0, 0, 255, 255))
+
     def test_fill_anchors_top_bottom_and_reveals_with_more_room(self):
         image=QSize(400,1200)
         top={'avatar_fill_pane':True,'split_orientation':'vertical','avatar_top':True}

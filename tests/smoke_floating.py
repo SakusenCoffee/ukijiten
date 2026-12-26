@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from pathlib import Path
+from PIL import Image
 import sqlite3
 import subprocess
 import sys
@@ -2470,8 +2471,20 @@ with tempfile.TemporaryDirectory() as directory:
         wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='translation-button')
         js("document.querySelector('.navbar-icon-menu [data-action=settings]').click()")
         wait_until(lambda:window.settings['navbar_layout']['icons'][first]['action']=='settings')
-        js(f"iconTile('{second}').click();document.querySelector('.navbar-icon-remove').click()")
+        with patch.object(QFileDialog,'getOpenFileName',return_value=('','')) as picker:
+            # Left-click still opens the full settings. Right-clicking the same
+            # tile replaces that dialog with just the two image commands.
+            js(f"iconTile('{second}').click()")
+            assert js("!!navbarIconMenu.querySelector('.navbar-icon-mirror')")
+            js("""window.iconContext = id => iconTile(id).dispatchEvent(
+                new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}))""")
+            assert js(f"!iconContext('{second}')")
+            assert js("""navbarIconMenu.matches('[role=menu]:popover-open') &&
+                [...navbarIconMenu.querySelectorAll('[role=menuitem]')].map(b=>b.textContent).join() === 'Change,Remove'""")
+            js("navbarIconMenu.querySelector('.navbar-icon-remove').click()")
+            picker.assert_not_called()
         wait_until(lambda:second not in window.settings['navbar_layout']['icons'])
+        assert image_path.exists() and first in window.settings['navbar_layout']['icons']
         navbar_checks = js(Path(__file__).with_name('navbar_interactions.js').read_text())
         assert navbar_checks == 'passed', navbar_checks
         # Save through the real preference bridge, then change the layout and
@@ -2489,12 +2502,23 @@ with tempfile.TemporaryDirectory() as directory:
         assert js(f"""document.getElementById('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}));
             document.querySelector('.navbar-icon-actions').hidden && !document.querySelector('.navbar-icon-remove')""")
         previous_icon_file = window.settings['navbar_layout']['icons'][first]['file']
-        with patch.object(QFileDialog,'getOpenFileName',return_value=(str(image_path),'')), patch.object(floating.ImageEditDialog,'exec',accept_icon):
+        moving_icon = root/'custom-icon.gif'
+        Image.new('RGB',(40,30),'red').save(moving_icon, save_all=True, duration=[100,150], loop=0,
+                                             append_images=[Image.new('RGB',(40,30),'blue')])
+        with patch.object(QFileDialog,'getOpenFileName',return_value=(str(moving_icon),'')) as picker, patch.object(floating.ImageEditDialog,'exec',accept_icon):
             js(f"document.getElementById('settings').click()")
             wait_until(lambda:js("!!document.querySelector('.navbar-editor')"))
             js("navbarEditToggle.click()")
-            js(f"iconTile('{first}').dispatchEvent(new MouseEvent('contextmenu',{{bubbles:true,cancelable:true}}))")
+            assert js(f"!iconContext('{first}') && !navbarIconAdd.disabled && !!navbarIconMenu")
+            picker.assert_not_called()
+            js("navbarIconMenu.querySelector('.navbar-icon-change').click()")
             wait_until(lambda:window.settings['navbar_layout']['icons'][first]['file']!=previous_icon_file)
+            picker.assert_called_once()
+        assert not (root/'navbar-icons'/previous_icon_file).exists()
+        replacement = window.settings['navbar_layout']['icons'][first]['file']
+        with Image.open(root/'navbar-icons'/replacement) as stored:
+            assert stored.n_frames == 2 and stored.info['loop'] == 0
+        wait_until(lambda:js(f"document.querySelector('#{first} img')?.naturalWidth===40 && iconTile('{first}').querySelector('img').naturalWidth===40"))
         assert first in window.settings['navbar_layout']['right']
         js('closeSettings()')
         js(f"document.getElementById('{first}').click()")

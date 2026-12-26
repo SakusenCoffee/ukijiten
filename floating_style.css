@@ -1114,6 +1114,11 @@ html #inline-settings #dictionary-presets button:is(:hover,:focus-visible,[aria-
 .navbar-image-design img,.navbar-icon-actions img { width:21px;height:21px;object-fit:contain;pointer-events:none; }
 .navbar-mirrored > :is(span,img,svg) { scale:-1 1; }
 .navbar-icon-menu { min-width:180px;overscroll-behavior:contain; }
+.navbar-icon-menu[role=menu] { min-width:114px;padding:4px; }
+.navbar-icon-menu > [role=menuitem] {
+  display:flex;align-items:center;gap:9px;width:100%;padding:6px 9px;color:inherit;text-align:left;
+}
+.navbar-icon-menu > [role=menuitem] svg { width:16px;height:16px; }
 .navbar-icon-menu .navbar-icon-actions button { width:32px;height:32px; }
 .navbar-icon-menu :where(.navbar-icon-actions) button:hover { background:#8883; }
 .navbar-hide-direction { display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);margin-top:6px;padding:8px 6px 0; }

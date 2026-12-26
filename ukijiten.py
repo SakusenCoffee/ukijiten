@@ -65,7 +65,7 @@ from desktop_support import application_icon, detect_desktop, blur_available
 from dataclasses import replace
 
 import shiboken6
-from PySide6.QtCore import QByteArray, QBuffer, QEvent, QIODevice, QObject, QPoint, QProcess, QPropertyAnimation, QVariantAnimation, QEasingCurve, QRect, QSaveFile, QSize, Qt, QTimer, Signal, Slot, QUrl
+from PySide6.QtCore import QByteArray, QBuffer, QEvent, QIODevice, QObject, QPoint, QProcess, QPropertyAnimation, QVariantAnimation, QEasingCurve, QRect, QSaveFile, Qt, QTimer, Signal, Slot, QUrl
 from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QKeyEvent, QPainter, QPixmap, QRegion, QDesktopServices
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -3372,15 +3372,10 @@ class FloatingDictionary(QWidget):
                     continue
                 filename = uuid4().hex + '.png'
                 target = directory / filename
-                image = editor.canvas.image.copy(editor.crop_rect())
-                size = QSize(editor.output_width.value(), editor.output_height.value())
-                if max(size.width(), size.height()) > 96:
-                    size.scale(QSize(96, 96), Qt.AspectRatioMode.KeepAspectRatio)
-                size = size.expandedTo(QSize(1, 1))
-                image = image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                output = QSaveFile(str(target))
-                if not output.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(output, 'PNG') or not output.commit():
-                    editor.notice.setText('Could not save the navbar icon.')
+                try:
+                    editor.save_navbar_icon(target)
+                except (OSError, ValueError) as error:
+                    editor.notice.setText(str(error))
                     continue
                 layout = copy.deepcopy(previous)
                 layout['icons'][identifier] = {'file': filename, 'action': action.currentData(),

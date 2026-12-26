@@ -1,10 +1,11 @@
-"""Alpha-preserving, non-destructive image edits for avatars and backgrounds."""
+"""Alpha-preserving, non-destructive image edits for panes and navbar icons."""
 import hashlib
 import json
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageOps, ImageSequence
-from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QIODevice, QPointF, QRect, QRectF, QSaveFile, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QImageReader, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout,
     QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget)
@@ -25,6 +26,51 @@ def source_and_edit(path):
     return str(path),{}
 
 
+def _edited_frames(original, operations, crop, size):
+    frames, durations = [], []
+    count = getattr(original, 'n_frames', 1)
+    for frame in ImageSequence.Iterator(original):
+        if frame.tell() == 0 and frame.info.get('default_image'):
+            continue  # APNG cover images are not part of the animation.
+        image = ImageOps.exif_transpose(frame).convert('RGBA')
+        for operation in operations:
+            image = image.transpose(OPERATIONS[operation])
+        if crop:
+            x, y, width, height = map(int, crop)
+            if x < 0 or y < 0 or width < 1 or height < 1 or x+width > image.width or y+height > image.height:
+                raise ValueError('The crop is outside the image.')
+            image = image.crop((x, y, x+width, y+height))
+        if size:
+            width, height = map(int, size)
+            if width < 1 or height < 1 or width * height > 64_000_000:
+                raise ValueError('Choose a smaller output size.')
+            if image.size != (width, height):
+                image = image.resize((width, height), Image.Resampling.LANCZOS)
+        if image.width * image.height * count > 128_000_000:
+            raise ValueError('Choose a smaller output size for this animation.')
+        frames.append(image)
+        durations.append(max(10, frame.info.get('duration', 100)))
+    if not frames:
+        raise ValueError('Could not read the image.')
+    return frames, durations
+
+
+def _navbar_animation(source, edit):
+    """Keep a self-contained PNG for WebEngine, including all edited frames."""
+    with Image.open(source) as original:
+        if not getattr(original, 'is_animated', False):
+            return None
+        frames, durations = _edited_frames(original, edit['operations'], edit['crop'], edit['size'])
+        # Pillow has already composited each frame. Reapplying the source's
+        # disposal, palette transparency or blend rules can leave ghost pixels.
+        for frame in frames:
+            frame.info.clear()
+        data = BytesIO()
+        frames[0].save(data, format='PNG', save_all=True, append_images=frames[1:],
+                       duration=durations, loop=0)
+        return data.getvalue()
+
+
 def export_edit(source,edit,directory):
     """Render copies, preserving alpha and animation. Never overwrite the source."""
     operations=edit.get('operations',[]);crop=edit.get('crop');size=edit.get('size')
@@ -32,21 +78,7 @@ def export_edit(source,edit,directory):
     with Image.open(source) as original:
         if not operations and not crop and (not size or tuple(size)==original.size) and original.getexif().get(274,1)==1:
             return str(Path(source).resolve())
-        frames=[];durations=[];count=getattr(original,'n_frames',1)
-        for frame in ImageSequence.Iterator(original):
-            image=ImageOps.exif_transpose(frame).convert('RGBA')
-            for operation in operations:image=image.transpose(OPERATIONS[operation])
-            if crop:
-                x,y,width,height=map(int,crop)
-                if x<0 or y<0 or width<1 or height<1 or x+width>image.width or y+height>image.height:raise ValueError('The crop is outside the image.')
-                image=image.crop((x,y,x+width,y+height))
-            if size:
-                width,height=map(int,size)
-                if width<1 or height<1 or width*height>64000000:raise ValueError('Choose a smaller output size.')
-                if image.size!=(width,height):image=image.resize((width,height),Image.Resampling.LANCZOS)
-            if image.width*image.height*count>128000000:raise ValueError('Choose a smaller output size for this animation.')
-            frames.append(image);durations.append(max(10,frame.info.get('duration',100)))
-        if not frames:raise ValueError('Could not read the image.')
+        frames, durations = _edited_frames(original, operations, crop, size)
         if not operations and not crop and frames[0].size==original.size:return str(Path(source).resolve())
         source_path=Path(source).resolve();stamp=source_path.stat()
         digest=hashlib.sha256(json.dumps([str(source_path),stamp.st_mtime_ns,stamp.st_size,edit],sort_keys=True).encode()).hexdigest()[:20]
@@ -147,7 +179,9 @@ class CropCanvas(QWidget):
 class ImageEditDialog(QDialog):
     def __init__(self,path,settings,kind='avatar',parent=None):
         super().__init__(parent);self.kind=kind;self.source,edit=source_and_edit(path)
-        reader=QImageReader(self.source);reader.setAutoTransform(True);self.original=reader.read()
+        reader=QImageReader(self.source);reader.setAutoTransform(True)
+        self.source_format = bytes(reader.format()).lower()
+        self.original=reader.read()
         if self.original.isNull():raise ValueError('Could not read this image.')
         self.setWindowTitle({'avatar':'Edit avatar','background':'Edit dictionary background','navbar-icon':'Edit navbar icon','border':'Edit border image'}[kind]);self.resize(760,650)
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -220,6 +254,32 @@ class ImageEditDialog(QDialog):
     def specification(self):
         crop=self.crop_rect()
         return {'operations':list(self.operations),'crop':[crop.x(),crop.y(),crop.width(),crop.height()] if self.canvas.crop_enabled else None,'size':[self.output_width.value(),self.output_height.value()]}
+
+    def save_navbar_icon(self, target):
+        edit = self.specification()
+        size = QSize(*edit['size'])
+        if max(size.width(), size.height()) > 96:
+            size.scale(QSize(96, 96), Qt.AspectRatioMode.KeepAspectRatio)
+        size = size.expandedTo(QSize(1, 1))
+        edit['size'] = size.toTuple()
+        animation = None
+        if self.source_format in (b'gif', b'webp', b'png'):
+            try:
+                animation = _navbar_animation(self.source, edit)
+            except (Image.DecompressionBombError, SyntaxError, EOFError) as error:
+                raise ValueError('Could not read the navbar animation.') from error
+        output = QSaveFile(str(target))
+        if not output.open(QIODevice.OpenModeFlag.WriteOnly):
+            raise OSError(output.errorString())
+        if animation:
+            saved = output.write(animation) == len(animation)
+        else:
+            # Keep Qt's static renderer, including SVG support.
+            image = self.canvas.image.copy(self.crop_rect())
+            image = image.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            saved = image.save(output, 'PNG')
+        if not saved or not output.commit():
+            raise OSError('Could not save the navbar icon.')
 
     def options(self):
         values={self.kind+'_auto_mirror_sides':self.auto_sides.isChecked(),self.kind+'_auto_mirror_vertical':self.auto_vertical.isChecked()}

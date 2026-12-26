@@ -134,7 +134,7 @@ html[data-pane-theme=xp] :is(#inline-settings, .navbar-icon-menu,dialog,.recordi
   .stats-spark *,.stats-mini-chart *,.stats-cpm-plot *,.stats-section-toggle,.entry-column-height,[data-font-preset],
   .navbar-edit-label,.navbar-icon-dot,.navbar-icon-add,.navbar-color-samples *,.navbar-color-grid *,
   .navbar-icon-options,.navbar-label-edit,.profile-avatar,.anki-gear,.anki-option,.anki-result,.swatch-lens,
-  #dictionary-presets *,.palette-menu *,.download-license)) {
+  #dictionary-presets *,.palette-menu *,.navbar-icon-menu [role=menuitem],.download-license)) {
   --ui-on:black;--ui-selected:var(--ui-control);
   background:var(--ui-control) !important;color:#000 !important;
   font:12px/1.25 var(--xp-font);padding:3px 10px;min-height:23px;
@@ -227,7 +227,8 @@ html[data-pane-theme=xp] :is(#inline-settings .palette-menu,#dictionary-presets,
   background:var(--ui-panel);color:black;border:1px solid #aca899;border-radius:1px;
   box-shadow:inset 1px 1px white,2px 3px 4px #0004;font:12px var(--xp-font);
 }
-html[data-pane-theme=xp] #inline-settings :is(#dictionary-presets,.palette-menu) {
+html[data-pane-theme=xp] #inline-settings :is(#dictionary-presets,.palette-menu),
+html[data-pane-theme=xp] .navbar-icon-menu[role=menu] {
   background:white;padding:2px;
   & button { min-height:21px;color:black;background:white;border-radius:0; }
   & button:is(:hover,:focus-visible,[aria-pressed=true]):enabled { background:#316ac5;color:white; }
