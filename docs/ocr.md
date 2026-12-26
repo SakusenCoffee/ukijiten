@@ -37,6 +37,12 @@ gst-inspect-1.0 pipewiresrc  # Screen share and shared browser windows
 gst-inspect-1.0 ximagesrc    # X11 desktop capture
 ```
 
+### Paste a screenshot
+
+Copy an image and press **Ctrl+V** (**⌘V** on macOS), right-click a search box and choose **Paste**, or drop the image onto the dictionary. A single scan searches the recognized text. You can leave continuous capture off.
+
+An empty dictionary search box gets the result first. If several are empty, the selected one takes priority. When all are filled, pasting in a dictionary replaces just that search. Pasting from another view opens a dictionary to its right. A failed scan leaves the layout and searches unchanged.
+
 Use `tesseract --list-langs` to check for `jpn` and `jpn_vert`. Pasted images go through a one-shot Tesseract process. A clipboard image in Screen uses this same path. A direct image URL uses the OCR model and releases the worker once the scan finishes.
 
 ## Game capture

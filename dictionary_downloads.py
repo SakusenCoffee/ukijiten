@@ -190,7 +190,7 @@ class DownloadManager(QObject):
             return
         if action == 'refresh':
             self.phase = 'loading'
-            self._progress('Checking for new releases…')
+            self._progress('Checking for new releases…' if self.items else 'Loading…')
             self._start(catalog)
         elif action == 'install' and key in self.items:
             self.current = item = self.items[key]

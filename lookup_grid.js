@@ -155,6 +155,13 @@ function activateLookupCell(id) {
   cell.root.classList.add('lookup-active-pane');
 }
 
+function lookupMenuAt(x, y) {
+  const pane = document.elementFromPoint(x,y)?.closest('.lookup-pane');
+  if (!pane || !lookupArea.contains(pane) || pane.classList.contains('lookup-has-view')) return '';
+  activateLookupCell(Number(pane.dataset.lookupId));
+  return motion.lookup_split ? 'split' : 'single';
+}
+
 function loadLookupView(view, identifier = '', initial = null) {
   if (!lookupPaneFrame || !app) return;
   const revision = (lookupPaneFrame.viewRevision || 0) + 1;
@@ -170,6 +177,8 @@ function loadLookupView(view, identifier = '', initial = null) {
       openReadingHistory(args[1], () => loadLookupView('capture'));
     } else if (view === 'capture' && initial) {
       openScreenOcr(...args, initial);
+    } else if (view === 'translation' && initial?.translation) {
+      openTranslation(...args, initial.translation);
     } else {
       window[lookupViewRenderers.get(view)](...args);
       if (view === 'settings') syncNavbarEditor();
@@ -233,6 +242,11 @@ function syncLookupPaneView(cell) {
   cell.detail = null;
   cell.output.replaceChildren();
   const title = lookupViewChoices.get(view).label;
+  const loadView = () => {
+    const initial = initialLookupViews.get(cell.id);
+    initialLookupViews.delete(cell.id);
+    cell.frame.contentWindow.loadLookupView?.(initial?.route || lookupPaneView(cell), '', initial);
+  };
   if (!cell.frame) {
     if (!lookupViewDocument) {
       const scripts = [...document.querySelectorAll('body > script')].map(script => script.outerHTML).join('');
@@ -245,16 +259,16 @@ function syncLookupPaneView(cell) {
     frame.className = 'lookup-view-frame';
     frame.dataset.lookupId = cell.id;
     frame.addEventListener('load', () => {
+      if (frame !== cell.frame) return;
       frame.contentWindow.applyThemeStyles?.(currentThemeStyles);
-      const initial = initialLookupViews.get(cell.id);
-      initialLookupViews.delete(cell.id);
-      frame.contentWindow.loadLookupView?.(initial?.route || lookupPaneView(cell), '', initial);
+      loadView();
     });
     frame.srcdoc = lookupViewDocument;
     cell.frame = frame;
     cell.root.append(frame);
-  } else if (cell.frame.dataset.view !== view) {
-    cell.frame.contentWindow.loadLookupView?.(view);
+  } else if (cell.frame.contentWindow.loadLookupView &&
+             (cell.frame.dataset.view !== view || initialLookupViews.has(cell.id))) {
+    loadView();
   }
   cell.frame.dataset.view = view;
   cell.frame.title = title;
@@ -339,10 +353,29 @@ function submitLookup(id){
   const cell=lookupCells.get(id);if(!cell||!app)return;
   rememberLookupQuery(cell);
   closeLookupDetail(id);
+  if(id===0)clearTimeout(timer);
   clearTimeout(cell.timer);
   if(id===0)app.search(cell.input.value);
   else if(id===1)app.search_secondary(cell.input.value);
   else app.search_pane(id,cell.input.value);
+}
+
+function imageSearchPane(origin) {
+  // OCR finishes asynchronously. Use the pane selected at paste time if it
+  // still exists, but check for empty search fields only when we have text.
+  activateLookupCell(origin);
+  const selected = lookupCells.get(activeLookup);
+  if (!document.getElementById('inline-settings')) {
+    const dictionaries = [...lookupGridSlots(motion.lookup_grid)]
+      .map(({id}) => lookupCells.get(id))
+      .filter(cell => cell && !cell.root.hidden && lookupPaneView(cell) === 'dictionary');
+    const empty = cell => !cell.input.value.trim();
+    if (dictionaries.includes(selected) && empty(selected)) return selected;
+    const vacant = dictionaries.find(empty);
+    if (vacant) return vacant;
+    if (dictionaries.includes(selected)) return selected;
+  }
+  return addLookupDimension('column', {forSearch:true});
 }
 
 function lookupScannedTextInSplit(text) {
@@ -836,7 +869,7 @@ function balanceLookupSplit(tracks,weights,id,axis,position,rememberedView){
   return {tracks:updated,weights:sizes};
 }
 
-function addLookupDimension(axis){
+function addLookupDimension(axis, {forSearch=false}={}){
   const area=document.getElementById('inline-settings');
   const columnSplit=axis==='column';
   let transfer=null, vacant=null;
@@ -845,6 +878,7 @@ function addLookupDimension(axis){
     const view=['popup','collapse-defaults'].includes(route)?'dictionaries':route;
     if(lookupViewChoices.has(view)){
       transfer={view,route};
+      if(view==='translation')transfer.translation=translationState;
       if(view==='capture'){
         transfer.tab=screenOcrTab;
         transfer.section=captureSection;
@@ -853,6 +887,10 @@ function addLookupDimension(axis){
       const grid=motion.lookup_grid;
       vacant=grid.flat().map(id=>lookupCells.get(id)).find(cell=>cell&&!cell.root.hidden&&
         lookupPaneView(cell)==='dictionary'&&!cell.input.value.trim()&&!cell.output.childElementCount);
+      if(forSearch){
+        const existing=[...lookupCells.values()].find(cell=>!cell.root.hidden&&lookupPaneView(cell)===view);
+        vacant=existing ?? vacant ?? lookupCells.get(activeLookup);
+      }
       const edge=columnSplit?grid[0].at(-1):grid.at(-1)[0];
       if(vacant)activateLookupCell(vacant.id);
       else activateLookupCell(edge);
@@ -884,7 +922,8 @@ function addLookupDimension(axis){
   const row=columnSplit?Number(lookupRow):boundary;
   const column=columnSplit?boundary:Number(lookupColumn);
   const position=`${row+1}x${column+1}`;
-  const view=motion.lookup_slot_views[position];
+  // A scan needs a dictionary even if another page used to occupy this slot.
+  const view=forSearch ? undefined : motion.lookup_slot_views[position];
   if(lookupViewChoices.has(view)){
     if(Object.values(motion.lookup_pane_views).includes(view)){
       if(forgetLookupSlot(position))saveLookupSlots();
@@ -899,7 +938,8 @@ function addLookupDimension(axis){
   const grid=columnSplit?balanced.tracks[0].map((_,r)=>balanced.tracks.map(track=>track[r])):balanced.tracks;
   motion[key]=balanced.weights;
   saveLookupGrid(grid,{moveSearches:true,restoreMovedSearches:true});
-  restoreLookupQuery(lookupCells.get(id));
+  if(!forSearch)restoreLookupQuery(lookupCells.get(id));
+  return lookupCells.get(id);
 }
 function resetLookupGrid(){
   motion.lookup_column_weights=[1];motion.lookup_row_weights=[1];

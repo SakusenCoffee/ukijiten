@@ -38,7 +38,7 @@ button.active { background: rgba(255,255,255,.17); color: var(--text); }
 .rotate-icon { display: inline-block; transform: rotate(90deg); }
 .searchbar { display: flex; align-items: center; margin: 7px 16px 12px; border: 1px solid var(--panel-border); border-bottom: 2px solid color-mix(in srgb, var(--text) 48%, transparent); border-radius: 14px; background: rgba(255,255,255,.07); transition: border-color 140ms ease; }
 .searchbar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent); }
-#ocr-status { position:absolute;top:calc(100% + 5px);right:8px;z-index:9;max-width:min(360px,75vw);padding:5px 9px;border:1px solid var(--panel-border);border-radius:8px;background:rgba(28,28,34,.94);color:var(--muted);font:12px var(--font);box-shadow:0 4px 16px rgba(0,0,0,.24);pointer-events:none; }
+#ocr-status { position:absolute;bottom:18px;left:50%;transform:translateX(-50%);z-index:250;width:max-content;max-width:min(360px,75vw);padding:6px 12px;border:1px solid var(--panel-border);border-radius:8px;background:var(--ui-panel,#1c1c22);color:var(--ui-fg,#f1f2f6);font:13px var(--font);box-shadow:0 4px 16px rgba(0,0,0,.24);pointer-events:none; }
 #ocr-status[hidden] { display:none!important; }
 .search-icon { color: var(--muted); padding: 0 5px 0 13px; font-size: 24px; }
 .searchbar button { flex:none;width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:6px; }
@@ -1229,6 +1229,11 @@ html #toolbar#toolbar#toolbar#toolbar button.navbar-ignore-color.navbar-highligh
 }
 :is(#dictionary-downloads,#dictionary-collection)[open] { display:flex;flex-direction:column; }
 .download-list { overflow:auto;min-height:74px;scrollbar-width:thin; }
+#dictionary-downloads .download-list:empty { display:none; }
+#dictionary-downloads:has(.download-list:empty) .download-progress {
+  min-height:80px;justify-content:center;text-align:center;
+  border-top:1px solid var(--edge);font-size:14px;
+}
 :is(#dictionary-downloads,#dictionary-collection)::backdrop { background:#0006; }
 .download-head,.download-progress,.download-filters { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
 :is(#download-title,#collection-title) { flex:1;margin:0;font:700 20px var(--ui-heading-font,var(--font));color:var(--ui-heading,var(--text)); }

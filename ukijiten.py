@@ -73,7 +73,7 @@ from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QDialog, QF
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile
 from anki_card_view import register_card_scheme
-from web_menu import DictionaryView
+from web_menu import DictionaryView, LookupView
 from app_paths import config_path, data_path, gsm_directory
 
 from yomitan_goldendict import Window as DictionaryManager, connect, DB_PATH
@@ -82,6 +82,9 @@ if QApplication.instance() is None:
     register_card_scheme()
 
 ROOT = Path(__file__).resolve().parent
+IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
+IMAGE_MIME_TYPES = {'image/' + suffix[1:] for suffix in IMAGE_EXTENSIONS}
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
 CONFIG_DIR = config_path('yomitan-floating')
 CONFIG_FILE = CONFIG_DIR / 'settings.json'
 STYLE_FILE = CONFIG_DIR / 'style.css'
@@ -1346,11 +1349,12 @@ class FloatingDictionary(QWidget):
         self.tray_media = None
         self.avatar_files = []
         self.configure_avatar_rotation()
-        self.web = DictionaryView()
+        self.web = LookupView(self.paste_image)
         self.web.setAcceptDrops(True)
         self.web.installEventFilter(self)
         self.installEventFilter(self)
         self.avatar.installEventFilter(self)
+        QApplication.instance().focusChanged.connect(self.watch_paste_target)
         QApplication.instance().applicationStateChanged.connect(self.popup_application_state)
         web_policy = self.web.sizePolicy()
         web_policy.setRetainSizeWhenHidden(True)
@@ -3753,22 +3757,33 @@ class FloatingDictionary(QWidget):
             overlay.raise_()
             self.update_resize_edges()
 
+    def watch_paste_target(self, _previous, widget):
+        # WebEngine sends paste to a render widget, which can be replaced on
+        # reload. Include the embedded card surface, but leave other apps and
+        # native dialogs alone.
+        if (widget is not None and isinstance(widget.parentWidget(), DictionaryView)
+                and self.web.isAncestorOf(widget)):
+            widget.installEventFilter(self)
+
     def eventFilter(self, watched, event):
         if (watched is getattr(self, 'avatar', None) and event.type() in
                 (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.TabletPress)
                 and (not self.last_active or self._activation_timer.isActive())):
             self._avatar_activation_until = monotonic() + .25
-        if watched in (getattr(self, 'avatar', None), getattr(self, 'web', None)) and isinstance(event, QKeyEvent) and event.type() == QEvent.Type.KeyPress:
-            modifiers = event.modifiers()
-            paste_modifier = Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier
-            blocked_modifiers = Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.AltModifier
-            if (event.key() == Qt.Key.Key_V and modifiers & paste_modifier
-                    and not modifiers & blocked_modifiers):
-                image_bytes = self.clipboard_image_bytes()
-                if image_bytes:
-                    self.start_image_ocr(image_bytes)
+        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress) and isinstance(event, QKeyEvent)
+                and (event.matches(QKeySequence.StandardKey.Paste)
+                     or event.key() == Qt.Key.Key_V and event.modifiers() == Qt.KeyboardModifier.MetaModifier)
+                and (watched in (self.avatar, self.web) or self.web.isAncestorOf(watched))):
+            # Chromium can dispatch its own paste during ShortcutOverride,
+            # before the native KeyPress. Claim only image pastes here.
+            if event.type() == QEvent.Type.ShortcutOverride:
+                mime = QApplication.clipboard().mimeData()
+                if mime and self.mime_may_contain_image(mime):
                     event.accept()
                     return True
+            elif self.paste_image():
+                event.accept()
+                return True
         if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove, QEvent.Type.Drop):
             archives = [Path(url.toLocalFile()) for url in event.mimeData().urls()
                         if url.isLocalFile() and url.toLocalFile().lower().endswith('.zip')]
@@ -4127,10 +4142,9 @@ class FloatingDictionary(QWidget):
 
     @staticmethod
     def mime_may_contain_image(mime):
-        if mime.hasImage():
+        if mime.hasImage() or not IMAGE_MIME_TYPES.isdisjoint(mime.formats()):
             return True
-        image_extensions = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
-        return any(url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in image_extensions
+        return any(url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in IMAGE_EXTENSIONS
                    for url in mime.urls())
 
     @classmethod
@@ -4139,15 +4153,20 @@ class FloatingDictionary(QWidget):
             payload = cls.qimage_png_bytes(mime.imageData())
             if payload:
                 return payload
-        image_extensions = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'}
+        # Some screenshot tools offer encoded image bytes without a Qt image.
+        for fmt in mime.formats():
+            if fmt in IMAGE_MIME_TYPES:
+                data = mime.data(fmt)
+                if 0 < data.size() <= MAX_IMAGE_BYTES:
+                    return bytes(data)
         for url in mime.urls():
             if not url.isLocalFile():
                 continue
             path = Path(url.toLocalFile())
-            if path.suffix.lower() not in image_extensions:
+            if path.suffix.lower() not in IMAGE_EXTENSIONS:
                 continue
             try:
-                if path.stat().st_size <= 32 * 1024 * 1024:
+                if path.stat().st_size <= MAX_IMAGE_BYTES:
                     return path.read_bytes()
             except OSError:
                 continue
@@ -4156,11 +4175,18 @@ class FloatingDictionary(QWidget):
     def clipboard_image_bytes(self):
         clipboard = QApplication.clipboard()
         mime = clipboard.mimeData()
-        if mime and mime.hasImage():
+        if mime and self.mime_may_contain_image(mime):
             payload = self.image_bytes_from_mime(mime)
             if payload:
                 return payload
         return self.qimage_png_bytes(clipboard.image())
+
+    def paste_image(self):
+        image_bytes = self.clipboard_image_bytes()
+        if not image_bytes:
+            return False
+        self.start_image_ocr(image_bytes)
+        return True
 
     def handle_ocr_data_url(self, image_data):
         try:
@@ -4181,7 +4207,7 @@ class FloatingDictionary(QWidget):
             self.show_ocr_status('Could not read the image.')
             return
         self.ocr_busy = True
-        self.show_ocr_status('Reading image…')
+        self.web.page().runJavaScript('beginOcrSearch()')
         self.image_ocr.run(image_bytes)
 
     @Slot(str)
@@ -4195,12 +4221,7 @@ class FloatingDictionary(QWidget):
         if not getattr(self, 'page_loaded', False):
             return
         text = ' '.join(line['text'] for line in result['data']) if not error else ''
-        if error:
-            self.web.page().runJavaScript('setOcrStatus(' + json.dumps('OCR failed: ' + error, ensure_ascii=False) + ', 8000)')
-        elif text.strip():
-            self.web.page().runJavaScript('applyOcrSearchText(' + json.dumps(text, ensure_ascii=False) + ')')
-        else:
-            self.web.page().runJavaScript('setOcrStatus("No text was recognized.", 5000)')
+        self.web.page().runJavaScript('applyOcrSearchText(...' + json.dumps([text, error], ensure_ascii=False) + ')')
 
     def closeEvent(self, event):
         # Settle the splitter before saving its ratio or retiring the web page.

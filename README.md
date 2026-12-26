@@ -55,7 +55,9 @@ Ukijiten reads the collection locally and stores the selected dictionaries in it
 | Match one character | Use `?`, as in `先?`. |
 | Look up a kanji | Click the character in a headword. |
 | Reopen a search | Click the magnifying glass beside the input and select a history entry. |
-| Compare searches | Focus a pane, then split right or down. Drag a divider to resize. |
+| Compare searches | Right-click inside a dictionary and choose **Split right** or **Split down**, or use the navbar buttons. Drag a divider to resize. |
+| Return to one pane | Right-click a dictionary and choose **Close all splits** to keep the top-left pane. |
+| Search from a screenshot | Paste an image with **Ctrl+V** or drop it on the dictionary. [Image OCR](docs/ocr.md#paste-a-screenshot) uses an empty search box first. |
 | Use different dictionaries side by side | Choose a named preset at the top right of each split pane. A single pane uses the preset selected in **Dictionaries**. |
 | Change or move a pane | Use the pane menu to switch views or drag the handle to swap two panes. |
 | Return from a full-page view | Click **浮き辞典** or a button assigned to **Dictionary search**. |

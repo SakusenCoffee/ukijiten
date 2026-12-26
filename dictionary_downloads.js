@@ -95,14 +95,14 @@ function openDownloadDialog() {
   dialog.innerHTML = `
     <div class="download-head">
       <h2 id="download-title">Download dictionaries</h2>
-      <button data-refresh>Refresh</button>
+      <button data-refresh disabled>Refresh</button>
       <button data-close aria-label="Close">×</button>
     </div>
     <div class="download-filters">
-      <label>Word language<select data-source></select></label>
-      <label>Definitions in<select data-target></select></label>
+      <label>Word language<select data-source disabled></select></label>
+      <label>Definitions in<select data-target disabled></select></label>
     </div>
-    <div class="download-progress"><span role="status"></span><button data-cancel hidden>Cancel</button></div>
+    <div class="download-progress"><span role="status">Loading…</span><button data-cancel hidden>Cancel</button></div>
     <div class="download-list"></div>
     <small data-errors></small>`;
   const element = selector => dialog.querySelector(selector);
@@ -154,8 +154,13 @@ function openDownloadDialog() {
   element('[data-cancel]').onclick = () => action('cancel');
   element('[data-close]').onclick = () => dialog.close();
   showDictionaryTransfer(dialog);
-  dialog.update();
-  action('refresh');
+  // Paint the dialog before starting the first catalog request and building
+  // the language lists. Reopening during a download still needs its state.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (!dialog.open) return;
+    action('refresh');
+    dialog.update();
+  }));
 }
 
 function updateDownloadDialog() {

@@ -59,13 +59,13 @@
     </div>
   </header>
   <div id="navbar-reveal" aria-hidden="true"></div>
+  <span id="ocr-status" role="status" aria-live="polite" hidden></span>
   <div id="lookup-area">
   <section class="lookup-pane" id="primary-lookup">
   <div class="searchbar">
     <button class="search-icon" type="button" title="Search history" aria-label="Search history" aria-haspopup="dialog" aria-expanded="false">⌕</button>
     <input id="query" type="text" placeholder="" value="INITIAL_QUERY" autocomplete="off" autofocus>
     <button id="clear-query" class="search-clear" type="button" title="Clear search" aria-label="Clear search">×</button>
-    <span id="ocr-status" role="status" aria-live="polite" hidden></span>
   </div>
   <div id="results" class="results"></div>
   </section>
@@ -1079,6 +1079,12 @@ function setQuery(word) {
 }
 const query = document.getElementById('query');
 let ocrStatusTimer = 0;
+let ocrOrigin;
+function beginOcrSearch() {
+  ocrOrigin = activeLookup;
+  showPanel();
+  setOcrStatus('Reading image…');
+}
 function setOcrStatus(message, duration = 0) {
   const status = document.getElementById('ocr-status');
   if (!status) return;
@@ -1087,17 +1093,21 @@ function setOcrStatus(message, duration = 0) {
   status.hidden = !message;
   if (message && duration > 0) ocrStatusTimer = setTimeout(() => { status.hidden = true; }, duration);
 }
-function applyOcrSearchText(text) {
+function applyOcrSearchText(text, error='') {
+  const origin = ocrOrigin ?? activeLookup;
+  ocrOrigin = undefined;
+  if (error) { setOcrStatus('OCR failed: ' + error, 8000); return; }
   const value = String(text || '').replace(/\s+/g, ' ').trim();
   setOcrStatus('');
   if (!value) { setOcrStatus('No text was recognized.', 5000); return; }
-  query.value = value;
-  updateClearButton();
+  const cell = imageSearchPane(origin);
+  cell.input.value = value;
+  cell.clear.hidden = false;
+  submitLookup(cell.id);
   showPanel();
-  query.focus({preventScroll:true});
-  query.setSelectionRange(value.length, value.length);
-  if (app) app.search(value);
-  else query.dispatchEvent(new Event('input', {bubbles:true}));
+  cell.input.focus({preventScroll:true});
+  cell.input.setSelectionRange(value.length, value.length);
+  cell.search.scrollIntoView({block:'nearest', inline:'nearest'});
 }
 function sendImageToOcr(file) {
   if (!file || !file.type.startsWith('image/')) return false;

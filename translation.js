@@ -1,8 +1,10 @@
 let translationConfig=null,translationDraft=null,translationModels=[],translationSequence=0,translationDetectTimer=null,translationModelsRequest=null;
 const translationState={text:'',output:'',language:'',target:'en',busy:false,request:'',notice:''};
 function translationId(){return lookupViewRequestKey+String(++translationSequence);}
-function openTranslation(config){
-  translationConfig=config;translationDraft=structuredClone(config);translationState.target=config.target;
+function openTranslation(config, previous=null){
+  translationConfig=config;translationDraft=structuredClone(config);
+  if(previous)Object.assign(translationState,previous);
+  else translationState.target=config.target;
   closeSettings();
   const area=createAppPage('Translation','translation');
   const pane=document.createElement('div');pane.className='translation-pane';area.append(pane);

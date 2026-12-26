@@ -1477,11 +1477,33 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("document.querySelector('#dictionary-add').parentNode.contains(document.getElementById('dictionary-import'))")
         assert js("document.querySelector('#dictionary-popup-settings').parentNode.contains(document.getElementById('dictionary-audio'))")
         from dictionary_downloads import Release
+        from threading import Event
         catalog = {code: Release(code, 'Wiktionary', 'Wiktionary', 'ja', code, '2026-01-01', '1 MB', '')
                    for code in ('ja','en')}
-        with patch('dictionary_downloads.catalog', return_value=(catalog, [])):
-            js("document.getElementById('dictionary-download').click()")
+        release_catalog = Event()
+
+        def slow_catalog():
+            release_catalog.wait(10)
+            return catalog, []
+
+        with patch('dictionary_downloads.catalog', side_effect=slow_catalog) as fetch:
+            try:
+                assert js("""document.getElementById('dictionary-download').click();
+                    document.querySelector('#dictionary-downloads[open] [role=status]').textContent""") == 'Loading…'
+                wait_until(lambda:fetch.called)
+                assert js("""document.querySelector('#dictionary-downloads [role=status]').textContent === 'Loading…'
+                    && document.querySelectorAll('#dictionary-downloads select:disabled').length === 2
+                    && document.querySelector('#dictionary-downloads [data-refresh]').disabled""")
+                js("document.querySelector('#dictionary-downloads [data-close]').click()")
+                wait_until(lambda:js("!document.getElementById('dictionary-downloads')"))
+                with patch.object(window.downloads, 'state', wraps=window.downloads.state) as state:
+                    js("document.getElementById('dictionary-download').click()")
+                    wait_until(lambda:state.called)
+                    assert fetch.call_count == 1
+            finally:
+                release_catalog.set()
             wait_until(lambda:js("!!document.querySelector('#dictionary-downloads [data-install=en]')"))
+            assert js("!document.querySelector('#dictionary-downloads [role=status]').textContent")
             js("""const language = document.querySelector('#dictionary-downloads [data-target]');
                 language.value='ja';language.dispatchEvent(new Event('change'))""")
             wait_until(lambda:js("!!document.querySelector('#dictionary-downloads [data-install=ja]')"))
@@ -2811,6 +2833,8 @@ with tempfile.TemporaryDirectory() as directory:
         assert js("[...lookupCells.values()].every(cell=>!cell.input.placeholder)")
         from appearance_checks import check_appearance
         check_appearance(window,root,js,wait_until)
+        from lookup_checks import check_image_paste_and_menu
+        check_image_paste_and_menu(window,js,wait_until)
         assert not js_errors,js_errors
         print('Floating UI smoke passed, including statistics, dictionary and settings.')
     finally:
